@@ -386,6 +386,20 @@ const coverOf = d => (d && safeUrl(d.coverURL)) || "";
    A tiny custom player — acid play button, seek bar, time, mute — bound to a
    hidden <audio>. One global click pauses every other player so two songs
    never play at once. Falls back gracefully if a src is missing. */
+/* v18: ONE slim player bar pinned to the bottom of the screen for every
+   song (project tracks AND profile singles/posts). In-row spots show only
+   a small play button; clicking it loads the bar and plays. The bar is
+   created once OUTSIDE #view/#app re-renders, so playback never dies when
+   a realtime paint rebuilds the page. */
+let spState = { src: "", title: "", lastSrc: "", lastTitle: "", playing: false };
+function spIco(p) { return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${p}" fill="currentColor"/></svg>`; }
+const SP_PLAY = "M8 5.5v13l11-6.5z";
+const SP_PAUSE = "M7 5h3.6v14H7zM13.4 5H17v14h-3.6z";
+const SP_VOL = "M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm12.2.1l-.7.7a4.5 4.5 0 0 1 0 4l.7.7a5.6 5.6 0 0 0 0-5.4zm1.7-2.3l-.7.7a7.9 7.9 0 0 1 0 6.6l.7.7a9 9 0 0 0 0-8z";
+const SP_MUTE = "M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm13.9 2.1 2.2-2.2-1.4-1.4-2.2 2.2-2.2 2.2 1.4 1.4 2.2 2.2-2.2 2.2 1.4 1.4 2.2 2.2 1.4 1.4-2.2 2.2z";
+function spPlayBtnHTML(src, title) {
+  return `<button type="button" class="sp-minibtn" data-playbtn data-src="${esc(src)}" data-title="${esc(title || "")}" aria-label="Play ${esc(title || "song")}">${spIco(SP_PLAY)}</button>`;
+}
 function playerHTML(d, opts = {}) {
   const src = opts.src || audioSrcOf(d);
   const title = opts.title || (d && (d.title || d.fileName)) || "song";
@@ -395,14 +409,82 @@ function playerHTML(d, opts = {}) {
   const pauseIco = ico("M7 5h3.6v14H7zM13.4 5H17v14h-3.6z");
   const volIco = ico("M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm12.2.1l-.7.7a4.5 4.5 0 0 1 0 4l.7.7a5.6 5.6 0 0 0 0-5.4zm1.7-2.3l-.7.7a7.9 7.9 0 0 1 0 6.6l.7.7a9 9 0 0 0 0-8z");
   const muteIco = ico("M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm13.9 2.1 2.2-2.2-1.4-1.4-2.2 2.2-2.2-2.2-1.4 1.4 2.2 2.2-2.2 2.2 1.4 1.4 2.2-2.2 2.2 2.2 1.4-1.4-2.2-2.2z");
-  return `<div class="sp-player" data-player data-src="${esc(src)}" data-title="${esc(title)}">
-    <button type="button" class="sp-play" data-play aria-label="Play ${esc(title)}">${playIco}</button>
-    <span class="sp-time">0:00 / 0:00</span>
-    <span class="sp-seekwrap"><input type="range" class="sp-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek"></span>
-    <button type="button" class="sp-mute" data-mute aria-label="Mute">${volIco}</button>
-    <span hidden data-icos data-paused-ico="${esc(playIco)}" data-playing-ico="${esc(pauseIco)}" data-vol-ico="${esc(volIco)}" data-mute-ico="${esc(muteIco)}"></span>
-    <audio preload="metadata" src="${esc(src)}"></audio>
-  </div>`;
+  return spPlayBtnHTML(src, title);
+}
+function ensureSpBar() {
+  let bar = $("#spBar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "spBar";
+    bar.className = "sp-bar";
+    bar.hidden = true;
+    bar.innerHTML = `<button type="button" class="sp-play" id="spPlay" aria-label="Play">${spIco(SP_PLAY)}</button>
+      <div class="sp-bar-meta"><span class="sp-bar-cover" id="spBarCover"></span><span class="sp-bar-title" id="spBarTitle"></span></div>
+      <span class="sp-time" id="spTime">0:00 / 0:00</span>
+      <span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeek" min="0" max="100" value="0" step="0.1" aria-label="Seek"></span>
+      <button type="button" class="sp-mute" id="spMute" aria-label="Mute">${spIco(SP_VOL)}</button>
+      <button type="button" class="sp-close" id="spClose" aria-label="Close player">✕</button>
+      <audio id="spAudio" preload="metadata"></audio>`;
+    document.body.appendChild(bar);
+    wireSpBar(bar);
+  }
+  return bar;
+}
+function wireSpBar(bar) {
+  const au = bar.querySelector("#spAudio"), playBtn = bar.querySelector("#spPlay"),
+    seek = bar.querySelector("#spSeek"), time = bar.querySelector("#spTime"),
+    muteBtn = bar.querySelector("#spMute"), closeBtn = bar.querySelector("#spClose");
+  const paint = () => {
+    const dur = isFinite(au.duration) ? au.duration : 0;
+    const pct = dur ? (au.currentTime / dur) * 100 : 0;
+    if (time) time.textContent = fmtClock(au.currentTime) + " / " + fmtClock(dur);
+    if (seek) { if (dur) seek.value = String(pct); seek.style.setProperty("--fill", pct + "%"); }
+    if (playBtn) { playBtn.innerHTML = spIco(au.paused ? SP_PLAY : SP_PAUSE); playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
+    if (muteBtn) { muteBtn.innerHTML = spIco(au.muted ? SP_MUTE : SP_VOL); muteBtn.classList.toggle("is-muted", !!au.muted); muteBtn.setAttribute("aria-label", au.muted ? "Unmute" : "Mute"); }
+    document.querySelectorAll("[data-playbtn]").forEach(b => {
+      const on = b.dataset.src === spState.src && spState.src;
+      b.classList.toggle("playing", !!(on && !au.paused));
+      b.innerHTML = spIco(on && !au.paused ? SP_PAUSE : SP_PLAY);
+      b.setAttribute("aria-label", (on && !au.paused ? "Pause " : "Play ") + (b.dataset.title || "song"));
+    });
+  };
+  if (playBtn) playBtn.onclick = async () => { if (au.paused) { try { await au.play(); } catch (_) {} } else au.pause(); paint(); };
+  if (seek) seek.oninput = () => { if (isFinite(au.duration) && au.duration) au.currentTime = (seek.value / 100) * au.duration; paint(); };
+  if (muteBtn) muteBtn.onclick = () => { au.muted = !au.muted; paint(); };
+  if (closeBtn) closeBtn.onclick = () => hideSpBar(true);
+  au.addEventListener("loadedmetadata", paint);
+  au.addEventListener("timeupdate", paint);
+  au.addEventListener("play", paint);
+  au.addEventListener("pause", paint);
+  au.addEventListener("ended", paint);
+  bar._paint = paint;
+}
+function paintSpBar() { const bar = $("#spBar"); if (bar && bar._paint) bar._paint(); }
+function hideSpBar(stop) {
+  const bar = $("#spBar"); if (!bar) return;
+  const au = bar.querySelector("#spAudio");
+  if (stop && au) { try { au.pause(); } catch (_) {} }
+  bar.hidden = true;
+  document.body.classList.remove("sp-on");
+  spState.src = ""; spState.playing = false;
+  paintSpBar();
+}
+function playSong(src, title, coverUrl) {
+  if (!src) return;
+  const bar = ensureSpBar();
+  const au = bar.querySelector("#spAudio");
+  const titleEl = bar.querySelector("#spBarTitle"), coverEl = bar.querySelector("#spBarCover");
+  spState.lastSrc = src; spState.lastTitle = title || "song"; spState.src = src; spState.title = title || "song";
+  if (titleEl) titleEl.textContent = title || "song";
+  if (coverEl) coverEl.innerHTML = coverUrl ? `<img src="${esc(coverUrl)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">♪</span>`;
+  bar.hidden = false;
+  document.body.classList.add("sp-on");
+  if (au.dataset.src !== src) {
+    au.src = src; au.dataset.src = src;
+    const seek = bar.querySelector("#spSeek"); if (seek) { seek.value = "0"; seek.style.setProperty("--fill", "0%"); }
+  }
+  au.play().then(() => { spState.playing = true; paintSpBar(); }).catch(() => { spState.playing = false; paintSpBar(); });
+  paintSpBar();
 }
 function fmtClock(sec) {
   if (!isFinite(sec)) return "0:00";
@@ -410,7 +492,37 @@ function fmtClock(sec) {
   const m = Math.floor(sec / 60), s = sec % 60;
   return m + ":" + String(s).padStart(2, "0");
 }
+/* v18: composer previews (momentary File/blob URLs) keep a compact INLINE
+   preview player — they aren't published yet, so the shared bottom bar
+   can't own them. Same borderless seek styling as the bar. */
+function prevPlayerHTML(d, opts = {}) {
+  const src = opts.src || audioSrcOf(d);
+  const title = opts.title || (d && (d.title || d.fileName)) || "song";
+  if (!src) return "";
+  return `<div class="sp-prev" data-player data-prevplayer data-src="${esc(src)}" data-title="${esc(title)}">
+    <button type="button" class="sp-minibtn" data-play aria-label="Preview play">${spIco(SP_PLAY)}</button>
+    <span class="sp-time">0:00 / 0:00</span>
+    <span class="sp-seekwrap"><input type="range" class="sp-seek" min="0" max="100" value="0" step="0.1" aria-label="Preview seek"></span>
+    <button type="button" class="sp-mute" data-mute aria-label="Mute preview">${spIco(SP_VOL)}</button>
+    <span hidden data-icos data-paused-ico="${esc(spIco(SP_PLAY))}" data-playing-ico="${esc(spIco(SP_PAUSE))}" data-vol-ico="${esc(spIco(SP_VOL))}" data-mute-ico="${esc(spIco(SP_MUTE))}"></span>
+    <audio preload="metadata" src="${esc(src)}"></audio>
+  </div>`;
+}
+function spMiniHTML(src, title) { return spPlayBtnHTML(src, title); }
 function wirePlayer(rootEl) {
+  /* v18: mini play buttons hand off to the shared bottom bar (inline
+     previews marked data-prevplayer still play in place, below). */
+  (rootEl || document).querySelectorAll("[data-playbtn]").forEach(b => {
+    if (b.dataset.wired) return; b.dataset.wired = "1";
+    b.onclick = () => {
+      const src = b.dataset.src, title = b.dataset.title || "song";
+      if (!src) return;
+      const bar = $("#spBar"), au = bar && bar.querySelector("#spAudio");
+      if (spState.src === src && au && !au.paused) { au.pause(); paintSpBar(); return; }
+      playSong(src, title, b.dataset.cover || "");
+    };
+  });
+  paintSpBar();
   (rootEl || document).querySelectorAll("[data-player]").forEach(box => {
     if (box.dataset.wired) return; box.dataset.wired = "1";
     const au = box.querySelector("audio"); if (!au) return;
@@ -634,7 +746,7 @@ function wireComposer(box, onPosted) {
       songData = await prepareSongFile(f, `posts/${email.replace(/[^a-z0-9@.]/gi, "_")}/audio`, box);
       songData._file = f;
       const prev = box.querySelector("[data-csongprev]");
-      if (prev) prev.innerHTML = `${playerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
+      if (prev) prev.innerHTML = `${prevPlayerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
       wirePlayer(prev);
     } catch (err) { toast(err.message || String(err), true); sf.value = ""; songData = null; }
   };
@@ -805,10 +917,60 @@ async function pushNotification(toEmail, type, data = {}) {
     });
   } catch (_) {}
 }
+/* ---------- v18: per-person notification mutes ----------
+   Stored ONLY on MY profile (users/{me}.notifyMuted = { [email]: true }),
+   so a mute costs one read of my own doc — never a read of theirs. It is a
+   preference, not a wall: pushNotification re-checks the recipient's global
+   type prefs, and this map simply stops ME sending "posts" pushes to people
+   I've muted. Everyone stays ON by default; mute is opt-out. */
+function mutedSetOf(p) {
+  const src = (p && p.notifyMuted) || {};
+  return Object.keys(src).filter(k => src[k] === true);
+}
+const isMutedFor = (p, q) => !!((p && p.notifyMuted) || {})[q];
+let myMuted = new Set();
+function refreshMyMuted() {
+  try {
+    const snapP = myProfile && myProfile.notifyMuted;
+    myMuted = new Set(Object.keys(snapP || {}).filter(k => snapP[k] === true));
+  } catch (_) { myMuted = new Set(); }
+}
+async function setNotifyMuted(target, muted) {
+  if (!target || target === email) return;
+  const next = { ...((myProfile && myProfile.notifyMuted) || {}) };
+  if (muted) next[target] = true; else delete next[target];
+  await setDoc(doc(db, "users", email), { notifyMuted: next, updatedAt: serverTimestamp() }, { merge: true });
+  if (myProfile) myProfile.notifyMuted = next;
+  refreshMyMuted();
+}
+function mutedBtnHTML(target, muted) {
+  return muted
+    ? `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="true">🔕 Muted</button>`
+    : `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="false">🔔 Notify me</button>`;
+}
+function wireMuteButtons(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll("[data-mute-btn]").forEach(b => {
+    if (b.dataset.wired) return; b.dataset.wired = "1";
+    b.onclick = async () => {
+      const was = b.getAttribute("aria-pressed") === "true";
+      const target = b.dataset.muteBtn;
+      await run(b, async () => {
+        try {
+          await setNotifyMuted(target, !was);
+          document.querySelectorAll(`[data-mute-btn="${CSS.escape(target)}"]`).forEach(x => { x.outerHTML = mutedBtnHTML(target, !was); });
+          const nb = document.querySelector(`[data-mute-btn="${CSS.escape(target)}"]`);
+          if (nb) wireMuteButtons(nb.parentElement || document);
+          toast(!was ? "Muted — you won't get post alerts from them." : "Unmuted — post alerts back on.");
+        } catch (err) { toast(errText(err), true); }
+      });
+    };
+  });
+}
 async function notifyFollowers() {
   try {
     const snap = await getDocs(collection(db, "users", email, "followers"));
-    const people = snap.docs.map(d => d.id);
+    const people = snap.docs.map(d => d.id).filter(p => !myMuted.has(p)); /* v18: skip people I've muted */
     return Promise.all(people.map(p => pushNotification(p, "posts", { postKind: "", postTitle: "", link: "#/profile/" + encodeURIComponent(email) })));
   } catch (_) {}
 }
@@ -957,7 +1119,9 @@ async function ensureProfile() {
     if (access !== "admin") delete data.verified;
     await setDoc(ref, data, { merge: true });
     myName = data.displayName; myProfile = data;
-  } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; }
+    /* v18: seed the mute map from the stored profile whenever I sign in */
+    refreshMyMuted();
+  } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); }
 }
 async function saveMyProfile(patch) {
   const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
@@ -974,7 +1138,10 @@ async function saveMyProfile(patch) {
     socials: cleanSocials(patch.socials ?? myProfile.socials),
     accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16"),
     /* v14: per-type notification opt-outs — absent = on (defaults all on). */
-    notifyPrefs: notifyPrefsOf(patch.notifyPrefs ?? myProfile.notifyPrefs)
+    notifyPrefs: notifyPrefsOf(patch.notifyPrefs ?? myProfile.notifyPrefs),
+    /* v18: carry the per-person mute map through every profile save, so the
+       editor (which doesn't own this field) can never wipe it. */
+    notifyMuted: (myProfile && myProfile.notifyMuted) || {}
   };
   /* The tick is admin-granted only — a profile save must never set it. */
   clean.verified = myProfile.verified === true;
@@ -1227,6 +1394,8 @@ function profileEditorHTML() {
         <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
         ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
         <p class="note" style="margin-top:6px">Untick a type and that alert stops arriving — saves with the profile below.</p>
+        <div class="pf-social-edit-h">Muted people <small>(you won't get post alerts from them)</small></div>
+        <div id="pfMutedList"></div>
       </div>
       <div class="note" style="margin-top:10px">Uploads are resized in your browser and stored in Firebase Storage. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
       <p id="pfMsg" class="msg"></p>
@@ -1310,6 +1479,25 @@ function openProfileEditor() {
   const bannerClearBtn = $("#pfBannerClear");
   if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerPrev(); paintEditorPreview(); };
   paintEditorPreview();
+  /* v18: muted-people list — unmute in place (saves immediately). Names
+     resolve from the profiles map when loaded; email shown otherwise. */
+  const paintMutedList = () => {
+    const el = $("#pfMutedList"); if (!el) return;
+    const muted = [...myMuted];
+    el.innerHTML = muted.length
+      ? muted.sort((a, b) => a.localeCompare(b)).map(em => `<div class="row"><div class="grow"><b>${esc((myProfile && myProfile._mutedNames && myProfile._mutedNames[em]) || em.split("@")[0])}</b><small>${esc(em)}</small></div>${mutedBtnHTML(em, true)}</div>`).join("")
+      : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>🔕 Muted</b> to stop their post alerts here.</p>`;
+    wireMuteButtons(el);
+  };
+  paintMutedList();
+  loadProfiles().then(mp => {
+    try {
+      const names = {};
+      mutedSetOf(myProfile).forEach(em => { if (mp[em] && mp[em].displayName) names[em] = mp[em].displayName; });
+      if (myProfile) myProfile._mutedNames = names;
+    } catch (_) {}
+    paintMutedList();
+  }).catch(() => {});
   $("#pfPhotoFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     try { const b = await imageToBlob(f, 512); $("#pfPhoto").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/avatar`, b) : await fileToDataUrl(f, 512); photoPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
@@ -1384,15 +1572,23 @@ function openProfileMenu() {
   $("#pmView").onclick = cleanup;
   pop.querySelector('a[href="#/friends"]').onclick = cleanup;
   pop.querySelectorAll('a[href="#/messages"], a[href="#/notes"]').forEach(a => a.onclick = cleanup);
-  $("#pmOut").onclick = () => { cleanup(); signOut(auth); };
+  $("#pmOut").onclick = () => { cleanup(); hideSpBar(true); signOut(auth); };
 }
 /* ---------- v9: What's New (patch notes) ---------- */
 /* Add a release block at the top of WHATS_NEW each version. The modal
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v16";
+const APP_VERSION = "v18";
 const WHATS_NEW = [
+  {
+    version: "v18 — One player, fixed covers, per-person mutes", date: "13 Dec 2026",
+    items: [
+      "<b>Project covers no longer vanish</b> — hitting Save cover with an empty URL box used to wipe the cover. Now Save only saves a real URL (or an upload), and removing a cover has its own explicit <b>Remove cover</b> button.",
+      "<b>One player at the bottom</b> — songs in projects and singles on profiles now show a small ▶ button beside the title. Press it and a slim player bar appears at the bottom of the screen and keeps playing while you navigate. The ugly white rectangle around the scrubber is gone everywhere.",
+      "<b>Mute people individually</b> — on anyone's profile, next to Follow, hit <b>🔕 Muted</b> and you stop getting post alerts from them only. Unmute the same way, or from Edit profile → Notifications → Muted people. Your global notification types still apply on top."
+    ]
+  },
   {
     version: "v17 — Storage uploads fixed properly + scrubber softened", date: "13 Dec 2026",
     items: [
@@ -1539,6 +1735,9 @@ function renderLayout() {
       </nav>
       <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications">🔔<span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
+  /* v18: the shared bottom player lives on <body>, outside this layout's
+     innerHTML, so navigating/re-rendering never kills playback. */
+  ensureSpBar();
   paintWho();
   const bell = $("#bellBtn");
   if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
@@ -1979,23 +2178,46 @@ function paintProjectCover() {
     ${canEdit ? `<input type="text" id="projCoverUrl" placeholder="Cover image URL…" value="${esc(p.coverURL || "")}" style="flex:1;min-width:180px" aria-label="Project cover URL">
       <input type="file" id="projCoverFile" accept="image/*" style="display:none" aria-label="Project cover file">
       <button type="button" class="small" id="projCoverUpload">Upload image</button>
-      <button type="button" class="small hot" id="projCoverSave">Save cover</button>` : ""}
+      <button type="button" class="small hot" id="projCoverSave">Save cover</button>
+      ${p.coverURL ? `<button type="button" class="small danger" id="projCoverRemove">Remove cover</button>` : ""}` : ""}
   </div>`;
   const up = slot.querySelector("#projCoverUpload"), fi = slot.querySelector("#projCoverFile");
   if (up && fi) up.onclick = () => fi.click();
   const save = async url => {
-    const clean = safeUrl(url);
+    /* v18: an empty field must NEVER wipe the cover — the old Save-cover
+       click wrote coverURL:"" whenever the URL box was empty (it re-renders
+       blank on every realtime paint), so the cover vanished. Now an empty
+       or invalid URL is ignored with a hint; removal needs the explicit
+       Remove button below. */
+    const raw = String(url || "").trim();
+    if (!raw) { toast("Paste a cover image URL, or use Upload image — nothing changed.", true); return; }
+    const clean = safeUrl(raw);
+    if (!clean) { toast("That doesn't look like an image URL — starts with https:// or upload a file.", true); return; }
     if (roleOf(p) === "owner") {
-      try { await updateDoc(doc(db, "projects", p.id), { coverURL: clean }); toast(clean ? "Project cover saved." : "Cover removed."); }
+      try { await updateDoc(doc(db, "projects", p.id), { coverURL: clean }); toast("Project cover saved."); }
       catch (err) { toast(errText(err), true); }
     } else {
-      await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: clean }, summary: clean ? "Set project cover" : "Remove project cover" });
+      await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: clean }, summary: "Set project cover" });
     }
   };
   const saveBtn = slot.querySelector("#projCoverSave");
   if (saveBtn) saveBtn.onclick = e => run(e.currentTarget, async () => { const inp = slot.querySelector("#projCoverUrl"); await save(inp ? inp.value.trim() : ""); });
   if (fi) fi.onchange = async () => { const f = fi.files && fi.files[0]; fi.value = ""; if (!f) return;
     await run(saveBtn, async () => { const prepped = await prepareCover(f); const url = await uploadCover(prepped, `covers/projects/${p.id}`, slot); await save(url); }); };
+  /* v18: removing a cover is now its own explicit button (confirm-gated) —
+     Save cover can no longer clear it by accident. */
+  const rmBtn = slot.querySelector("#projCoverRemove");
+  if (rmBtn) rmBtn.onclick = () => {
+    if (!confirmClick(rmBtn, "Remove cover?")) return;
+    void (async () => {
+      if (roleOf(p) === "owner") {
+        try { await updateDoc(doc(db, "projects", p.id), { coverURL: "" }); toast("Cover removed."); }
+        catch (err) { toast(errText(err), true); }
+      } else {
+        await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: "" }, summary: "Remove project cover" });
+      }
+    })();
+  };
 }
 function curProject() { return projects.find(x => x.id === pj.id); }
 function tracksTable() {
@@ -2565,11 +2787,32 @@ function renderMyProfilePage() {
         <a class="button" href="#/messages"><button>Messages</button></a>
         <a class="button" href="#/notes"><button>Notes</button></a>
       </div>
+      <div class="pf-followline">
+        <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowingMine">— following</button></span>
+        <span id="pfFollowMuteSlot"></span>
+      </div>
       ${profileSectionsHTML(email, true)}
     </div>`;
   $("#viewEditBtn").onclick = openProfileEditor;
   const bioLink = $("#bioEditLink"); if (bioLink) bioLink.onclick = openProfileEditor;
   wireProfileSections(email, { isMine: true, profiles: { [email]: p } });
+  /* v18: follow counts + a per-person mute toggle for anyone you follow */
+  (async () => {
+    try {
+      const c = await followCounts(email);
+      const f = $("#fcFollowersMine"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
+      const g = $("#fcFollowingMine"); if (g) g.textContent = `${c.following} following`;
+      const slot = $("#pfFollowMuteSlot");
+      if (slot) {
+        const snap = await getDocs(collection(db, "users", email, "following"));
+        const people = snap.docs.map(d => d.id).sort();
+        slot.innerHTML = people.length
+          ? `<span class="pf-mute-row">${people.map(pr2 => mutedBtnHTML(pr2, isMutedFor(myProfile, pr2))).join("")}</span>`
+          : `<span class="note" style="margin:0">Follow someone and their mute toggle lands here.</span>`;
+        wireMuteButtons(slot);
+      }
+    } catch (_) {}
+  })();
   /* live counts (best-effort; rules already allow these exact queries) */
   try {
     onSnapshot(query(collection(db, "notes"), where("ownerEmail", "==", email)), snap => {
@@ -2668,7 +2911,7 @@ function wireProfileSections(target, opts = {}) {
     const sCi = document.querySelector("[data-single-coverimg]");
     const showC = u => { if (sCi) { sCi.src = u || ""; sCi.style.display = u ? "" : "none"; } };
     if (sFile) sFile.onchange = async () => { const f = sFile.files && sFile.files[0]; if (!f) return;
-      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${playerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
+      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${prevPlayerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
       catch (err) { toast(err.message || String(err), true); sFile.value = ""; sData = null; } };
     if (sCf) sCf.onchange = async () => { const f = sCf.files && sCf.files[0]; if (!f) return;
       try { sCover = await prepareCover(f); if (sCu) sCu.value = ""; showC(coverPreviewUrl(sCover)); } catch (err) { toast(err.message || String(err), true); } };
@@ -2778,6 +3021,7 @@ function renderPublicProfile(rawEmail) {
         <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>
           ${followBtnHTML(false, target)}
+          ${mutedBtnHTML(target, isMutedFor(myProfile, target))}
           ${friendBtn}
           <a class="button" href="#/friends"><button>All friends</button></a>
           ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
@@ -2786,6 +3030,7 @@ function renderPublicProfile(rawEmail) {
       </div>`;
     wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
     wireFollowButton(target);
+    wireMuteButtons(view); /* v18: per-person mute toggle on the profile */
     refreshFollowCounts(target);
     const addB = $("#ppAdd");
     if (addB) addB.onclick = e => run(e.currentTarget, async () => {
