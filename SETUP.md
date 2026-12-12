@@ -1,6 +1,40 @@
-# SONG POOL v8 — setup & update
+# SONG POOL v9.1 — setup & update
 
-**What's new in v8:**
+**What's new in v9.1:**
+- **Blue verified tick** — admins (and you as site owner) get a new
+  **Admin → Verify accounts** tab: search by display name or email, hit
+  **Verify ✓**, and that account shows a blue tick beside its name
+  everywhere (top-right pill, profile page, Friends, Messages threads,
+  project Team). **Remove tick** takes it away. Only admins can grant it —
+  the `firestore.rules` enforce that a normal profile save can never set
+  or strip `verified`, so **publish the new rules for this one**.
+- **Unique display names** — like a @ handle, only one person can own an
+  exact name (case-insensitive). Saving a taken name shows a clear error
+  and writes nothing; names containing `@` are rejected too (that's the
+  email field). Existing duplicate names keep working until someone
+  re-saves — whoever saves first keeps the name.
+
+**What's new in v9 (carried over):**
+- **Profile polish pack** — the divider under your email in the profile
+  popover and banner is now a thin hairline (it was a heavy 2px ink line).
+  Socials render as **real brand logos** (Instagram, TikTok, X, YouTube,
+  SoundCloud, Spotify, website) with your @handle beside them on your profile
+  page — tap an icon to open that profile. Saving your profile now repaints
+  the profile page live, so new socials show **immediately, no refresh**.
+  The **SIGN-IN provider label is gone** from the profile facts line.
+- **Main link actually shows now** — v8 only rendered values starting with
+  `https://`, so a bare domain like `instagram.com/@you` silently vanished.
+  It now accepts a full URL or a bare domain and renders as a clickable
+  link (⤴ icon + real address) in the profile facts + under your email in
+  the editor preview.
+- **What's New patch notes** — a modal listing release notes pops up once
+  per browser after each update (dismiss with Got it), and stays reachable
+  anytime from your profile pill (top right → **What's New**). To add notes
+  for a future release, edit the `WHATS_NEW` list near the top of `app.js`
+  and bump `APP_VERSION`.
+- v9 itself needed no rules change; **v9.1 does** (the verified-tick guard).
+
+**What's new in v8 (carried over):**
 - **Deleting a note now drops it instantly** — deleting a note used to leave the
   card on screen until you refreshed the page (the app only ever *added* notes
   from its realtime listeners). Each listener now rebuilds its own lane, so
@@ -108,17 +142,17 @@ Features (unchanged):
 
 ---
 
-## If you already have v1–v7 set up — the short update path (5 minutes)
+## If you already have v1–v8 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v8` → **Commit changes**.
+   drag in all 6 files from `song-pool-v9` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules — REQUIRED again this time.** The case-insensitive owner
-   check lives in the rules, not the code. Open `firestore.rules` from this
-   download, make sure `you@example.com` near the top is still YOUR email, then
-   Firebase console →
-   Firestore Database → Rules → select all → paste → **Publish**.
+2. **Firebase rules — REQUIRED for v9.1.** The verified-tick guard lives in
+   the rules: only admins may change `verified`. Open `firestore.rules`
+   from this download, make sure `you@example.com` near the top is still YOUR
+   email, then Firebase console → Firestore Database → Rules → select all →
+   paste → **Publish**.
 3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
    your existing projects, team and notes carry over.
 

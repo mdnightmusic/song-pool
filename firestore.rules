@@ -1,6 +1,13 @@
 rules_version = '2';
 
-// SONG POOL v8 — Firestore security rules
+// SONG POOL v9.1 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v9.1 change (small, targeted):
+//   * Verified tick: `verified` on users/{email} can only be CHANGED by an
+//     admin (or site owner). A normal profile save must keep the field as
+//     it was — so nobody can tick themselves, even with a doctored client.
+//     (Unique display names are enforced in app.js save; rules can't scan
+//     every profile, so this stays app-level — the tick is the security part.)
 // ---------------------------------------------------------------------------
 // v8 changes (small, targeted):
 //   * Notes: ownership is now checked case-insensitively via isNoteOwner().
@@ -111,10 +118,28 @@ service cloud.firestore {
     }
 
     // ---- users/{email} — profiles people search for -------------------------
+    // v9.1 verified tick: only admins may change `verified`. The owner-write
+    // clause below additionally requires the tick field to be identical to
+    // the stored one, so a normal save can neither grant nor strip it.
     match /users/{em} {
       allow get, list: if approved();
-      allow create, update: if approved() && em == me()
-        && request.resource.data.email == me();
+      allow create: if approved() && em == me()
+        && request.resource.data.email == me()
+        && !(request.resource.data.verified == true);
+      allow update: if approved() && em == me()
+        && request.resource.data.email == me()
+        && (
+          // Admin editing own profile: tick may move either way.
+          isAdmin()
+          // Normal save: tick must be exactly what is already stored
+          // (absent stays absent-equivalent via get() with false default).
+          || request.resource.data.get("verified", false)
+             == resource.data.get("verified", false)
+        );
+      allow update: if isAdmin() && approved()
+        && request.resource.data.email == em
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["verified", "verifiedBy", "verifiedAt", "updatedAt"]);
       allow delete: if isSiteOwner();
 
       // Friends subcollection: either side of the friendship may write,

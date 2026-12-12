@@ -1,9 +1,9 @@
-// SONG POOL v8 · sign-in, allowlist, projects, live tracklist with owner approvals,
+// SONG POOL v9.1 · sign-in, allowlist, projects, live tracklist with owner approvals,
 // team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio/socials), Messages, Notes + comments.
-// v8 = notes-delete fix (comments cleaned first + case-insensitive owner rule),
-// public-note share links (#/notes/<id> deep link + Copy link), profile name/email
-// spacing, and clickable social icons (@ handles -> Instagram/TikTok/X/YouTube/
-// SoundCloud/Spotify/website) on the profile page.
+// v9 = profile polish: thin divider under email, real brand-logo social icons,
+// live repaint after saving (no refresh), Main link accepts bare domains,
+// What's New modal, blue verified tick (admin-granted), and unique display
+// names. v8 notes fixes + public-note links retained.
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -78,16 +78,35 @@ function subLabel(em, profiles = {}) {
   const name = displayLabel(em, profiles);
   return name && name !== em ? em : "";
 }
-const linkHref = u => { const s = safeUrl(u); if (!s) return ""; return /^https?:\/\//i.test(s) ? s : s; };
-/* ---------- v8: socials (handles -> clickable icon links) ---------- */
+/* Main link: accept a full URL or a bare domain ("instagram.com/@you").
+   v8 only rendered values starting with https://, so bare domains typed into
+   the box silently never showed on the profile page. */
+const linkHref = u => {
+  const s = String(u || "").trim(); if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return safeUrl(s);
+  if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(s)) return "https://" + s;
+  return "";
+};
+/* ---------- v9: socials (handles -> real brand-logo links) ---------- */
+/* Inline SVG brand marks (simple-icons style paths, currentColor fill).
+   No external requests — the logos always render, even offline. */
+const SOCIAL_SVG = {
+  instagram: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 2.2c3.2 0 3.6 0 4.9.07 1.2.05 1.8.25 2.2.41.6.23 1 .5 1.4.9.4.4.7.8.9 1.4.16.4.36 1 .41 2.2.06 1.3.07 1.7.07 4.9s0 3.6-.07 4.9c-.05 1.2-.25 1.8-.41 2.2-.23.6-.5 1-.9 1.4-.4.4-.8.7-1.4.9-.4.16-1 .36-2.2.4-1.3.07-1.7.07-4.9.07s-3.6 0-4.9-.07c-1.2-.05-1.8-.25-2.2-.41-.6-.23-1-.5-1.4-.9-.4-.4-.7-.8-.9-1.4-.16-.4-.36-1-.41-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.07-4.9c.05-1.2.25-1.8.41-2.2.23-.6.5-1 .9-1.4.4-.4.8-.7 1.4-.9.4-.16 1-.36 2.2-.41C8.4 2.2 8.8 2.2 12 2.2M12 0C8.7 0 8.3 0 7.1.06 5.9.12 5.1.31 4.3.6c-.8.3-1.4.7-2.1 1.3C1.5 2.6 1.1 3.2.8 4 .5 4.8.3 5.6.24 6.9 0 8.1 0 8.5 0 12s0 3.9.06 5.1c.06 1.2.25 2 .55 2.8.3.8.7 1.4 1.3 2.1.7.7 1.3 1.1 2.1 1.4.8.3 1.6.5 2.8.55C8.3 24 8.7 24 12 24s3.7 0 4.9-.06c1.2-.06 2-.25 2.8-.55.8-.3 1.4-.7 2.1-1.4.6-.7 1-1.3 1.3-2.1.3-.8.5-1.6.55-2.8C24 15.9 24 15.5 24 12s0-3.9-.06-5.1c-.06-1.2-.25-2-.55-2.8-.3-.8-.7-1.4-1.3-2.1-.7-.7-1.3-1.1-2.1-1.4-.8-.3-1.6-.5-2.8-.55C15.7 0 15.3 0 12 0zm0 5.9A6.1 6.1 0 1 0 18.1 12 6.1 6.1 0 0 0 12 5.9zm0 10.1A4 4 0 1 1 16 12a4 4 0 0 1-4 4zm7.8-10.4a1.4 1.4 0 1 1-1.4-1.4 1.4 1.4 0 0 1 1.4 1.4z"/></svg>',
+  tiktok: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M19.6 5.8a4.8 4.8 0 0 1-3.5-4.6H12.6v13.9a2.9 2.9 0 1 1-2-2.7V8.9a6.3 6.3 0 1 0 5.5 6.3V8.6a8.3 8.3 0 0 0 4.7 1.4V6.5c-.4 0-.8-.2-1.2-.7z"/></svg>',
+  twitter: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.4l-5.8-7.58-6.64 7.58H.47l8.6-9.83L0 1.15h7.6l5.24 6.93zm-1.29 19.5h2.04L6.48 3.24H4.3z"/></svg>',
+  youtube: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.6 15.6V8.4L15.8 12z"/></svg>',
+  soundcloud: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M.7 9.8v5.4h1.2V9.8zm2.6 0v5.4h1.1V9.8zm2.4.3v4.8h1.1v-4.8zm2.4-.4v5.2h1.2v-5.2zm2.3-1.7v7.4h5.5a2.9 2.9 0 0 0 2.7-4.1 4.3 4.3 0 0 0-3.7-2.5 5.6 5.6 0 0 0-1.9.4A6 6 0 0 0 10.4 8zm13.3 2.4a3.4 3.4 0 0 0-3 1.6 3.8 3.8 0 0 1 2 3.4 3.3 3.3 0 0 1-.4 1.8h.6a4.5 4.5 0 1 0 0-9z"/></svg>',
+  spotify: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zm5.5 17.3a.75.75 0 0 1-1 .25c-2.8-1.7-6.3-2.1-10.4-1.2a.75.75 0 0 1-.3-1.5c4.5-1 8.3-.5 11.4 1.4.4.2.5.7.3 1zm1.5-3.3a.94.94 0 0 1-1.3.3c-3.2-2-8-2.5-11.7-1.4a.94.94 0 0 1-.5-1.8c4.2-1.3 9.5-.7 13.2 1.6.4.3.5.9.3 1.3zm.2-3.4C15.3 8.3 8.8 7.9 5 9.1a1.1 1.1 0 0 1-.6-2.1c4.4-1.4 11.7-.9 16.4 1.9a1.1 1.1 0 0 1-1.6 1.7z"/></svg>',
+  website: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>'
+};
 const SOCIAL_DEFS = [
-  { key: "instagram", label: "Instagram", base: "https://instagram.com/", icon: "IG" },
-  { key: "tiktok", label: "TikTok", base: "https://tiktok.com/@", icon: "TT" },
-  { key: "twitter", label: "X (Twitter)", base: "https://x.com/", icon: "X" },
-  { key: "youtube", label: "YouTube", base: "https://youtube.com/@", icon: "YT" },
-  { key: "soundcloud", label: "SoundCloud", base: "https://soundcloud.com/", icon: "SC" },
-  { key: "spotify", label: "Spotify", base: "https://open.spotify.com/", icon: "SP" },
-  { key: "website", label: "Website", base: "", icon: "↗" }
+  { key: "instagram", label: "Instagram", base: "https://instagram.com/", icon: "IG", svg: SOCIAL_SVG.instagram },
+  { key: "tiktok", label: "TikTok", base: "https://tiktok.com/@", icon: "TT", svg: SOCIAL_SVG.tiktok },
+  { key: "twitter", label: "X (Twitter)", base: "https://x.com/", icon: "X", svg: SOCIAL_SVG.twitter },
+  { key: "youtube", label: "YouTube", base: "https://youtube.com/@", icon: "YT", svg: SOCIAL_SVG.youtube },
+  { key: "soundcloud", label: "SoundCloud", base: "https://soundcloud.com/", icon: "SC", svg: SOCIAL_SVG.soundcloud },
+  { key: "spotify", label: "Spotify", base: "https://open.spotify.com/", icon: "SP", svg: SOCIAL_SVG.spotify },
+  { key: "website", label: "Website", base: "", icon: "↗", svg: SOCIAL_SVG.website }
 ];
 function socialsOf(p) {
   const s = (p && p.socials && typeof p.socials === "object") ? p.socials : {};
@@ -109,8 +128,14 @@ function socialsHTML(p, withHandle = false) {
   const list = socialsOf(p);
   if (!list.length) return "";
   return `<span class="pf-socials">${list.map(s =>
-    `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${esc(s.label)}${withHandle ? " — " + esc(s.handle) : ""}" aria-label="${esc(s.label + ": " + s.handle)}"><span class="pf-social-ic" aria-hidden="true">${esc(s.icon)}</span>${withHandle ? `<span class="pf-social-h">${esc(s.handle)}</span>` : ""}</a>`
+    `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${esc(s.label)}${withHandle ? " — " + esc(s.handle) : ""}" aria-label="${esc(s.label + ": " + s.handle)}"><span class="pf-social-ic" aria-hidden="true">${s.svg || ""}</span>${withHandle ? `<span class="pf-social-h">${esc(s.handle)}</span>` : ""}</a>`
   ).join("")}</span>`;
+}
+function mainLinkHTML(p) {
+  const href = linkHref(p && p.link);
+  if (!href) return "";
+  const label = href.replace(/^https?:\/\//i, "").replace(/\/$/, "") || String(p.link || "");
+  return `<span class="pf-mainlink">${SOCIAL_SVG.website}<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(href)}">${esc(label)}</a></span>`;
 }
 function cleanSocials(raw) {
   const src = (raw && typeof raw === "object") ? raw : {};
@@ -277,6 +302,12 @@ async function onAuth(u) {
   if (!access) return renderNoAccess(seq);
   await ensureProfile();
   startProjects(); route();
+  /* v9: first-run What's New — one modal per new release, then never again
+     (until the next version bumps). Also reopenable from the profile popover. */
+  try {
+    const seen = localStorage.getItem("sp_whatsnew_v91");
+    if (!seen) setTimeout(() => { if (seq === authSeq) openWhatsNew(true); }, 650);
+  } catch (_) {}
 }
 async function resolveAccess() {
   const ref = doc(db, "allowlist", email);
@@ -295,19 +326,27 @@ async function ensureProfile() {
     const data = {
       email,
       displayName: existing.displayName || user.displayName || email.split("@")[0],
+      verified: existing.verified === true,
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
       socials: cleanSocials(existing.socials),
       accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
       updatedAt: serverTimestamp()
     };
+    /* v9.1: never re-grant or strip the tick from a normal sign-in write.
+       Only an admin (Admin → Verify accounts) can change `verified`. */
+    if (access !== "admin") delete data.verified;
     await setDoc(ref, data, { merge: true });
     myName = data.displayName; myProfile = data;
   } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; }
 }
 async function saveMyProfile(patch) {
+  const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
+  /* v9.1: display names are unique (case-insensitive). Throws a friendly
+     error the editor shows; nothing is written when the name is taken. */
+  await assertNameAvailable(wantedName);
   const clean = {
-    displayName: String(patch.displayName ?? myName).trim().slice(0, 60) || myName,
+    displayName: wantedName,
     bio: String(patch.bio ?? "").slice(0, 280),
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
@@ -316,9 +355,24 @@ async function saveMyProfile(patch) {
     socials: cleanSocials(patch.socials ?? myProfile.socials),
     accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16")
   };
+  /* The tick is admin-granted only — a profile save must never set it. */
+  clean.verified = myProfile.verified === true;
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
   paintWho();
+  /* v9: repaint the open profile page + profile popover live, so new socials
+     and the Main link show immediately — v8 left the stale page under the
+     editor until a hard refresh. */
+  try {
+    const p = parts();
+    if (p[0] === "profile") renderMyProfilePage();
+    const pm = $("#profilePop .pm-head .pm-comp");
+    if (pm) {
+      const comp = profileCompleteness(myProfile);
+      pm.textContent = `PROFILE ${comp.done}/6 — ${comp.pct}%`;
+      const bar = $("#profilePop .pm-head .bar i"); if (bar) bar.style.width = comp.pct + "%";
+    }
+  } catch (_) {}
 }
 
 /* v7 profile helpers: completeness + accent swatches + display initials. */
@@ -348,10 +402,43 @@ function avatarHTMLSwatch(pr, label, cls = "") {
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
+}
+/* ---------- v9.1: verified tick + unique display names ---------- */
+const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
+function verifiedTick(pr) {
+  return (pr && pr.verified === true)
+    ? ` <span class="pf-verified" title="Verified account" aria-label="Verified account">${VERIFIED_SVG}</span>`
+    : "";
+}
+const normName = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+/* Unique display names (case-insensitive). Checks every users/* doc —
+   small team scale, so a client-side scan is fine and needs no new index. */
+async function findNameOwner(name) {
+  const target = normName(name); if (!target) return null;
+  try {
+    const snap = await getDocs(collection(db, "users"));
+    for (const d of snap.docs) {
+      if (normName((d.data() || {}).displayName) === target) return d.id;
+    }
+  } catch (_) {}
+  return null;
+}
+async function assertNameAvailable(name, keepMineOk = true) {
+  const clean = String(name || "").trim();
+  if (!clean) throw new Error("Display name can't be empty.");
+  if (clean.length > 60) throw new Error("Display name is too long.");
+  if (/@/.test(clean)) throw new Error("Display names can't contain @ — that's the email field. Try yours without it.");
+  const owner = await findNameOwner(clean);
+  if (owner && owner !== email) throw new Error(`“${clean}” is already taken by someone else. Pick a different display name.` + (keepMineOk ? "" : ""));
+  return clean;
 }
 function displayLabel(em, profiles = {}) {
   const pr = profiles[em]; return (pr && pr.displayName) || (em === email ? myName : "") || em;
+}
+function displayNameHTML(em, profiles = {}) {
+  const pr = profiles[em] || (em === email ? myProfile : null);
+  return `${esc(displayLabel(em, profiles))}${verifiedTick(pr)}`;
 }
 function startProjects() {
   const q = query(collection(db, "projects"), where("members", "array-contains", email));
@@ -464,7 +551,7 @@ function profileEditorHTML() {
   const comp = profileCompleteness(p);
   return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
-      <div class="pf-meta"><b>${esc(myName || email)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p)}</div></div>
+      <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${mainLinkHTML(p)}${socialsHTML(p)}</div></div>
     <div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
@@ -473,12 +560,13 @@ function profileEditorHTML() {
     <div class="exp-pad" style="padding-top:6px">
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
+        <p class="note" style="margin-top:-4px">Unique to you (like a @ handle) — only one person can have this exact name. No @ needed, case doesn't matter.</p>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
       <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
-      <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="https://… (shown at the top of your profile)"></label>
+      <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="yoursite.com (shown on your profile — full URL or bare domain both work)"></label>
       <div class="pf-social-edit">
         <div class="pf-social-edit-h">Socials — put your @handle and an icon appears on your profile</div>
-        ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-soc-lab"><span class="pf-social-ic">${esc(d.icon)}</span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${esc((p.socials && p.socials[d.key]) || "")}" placeholder="${d.key === "website" ? "yoursite.com" : "@yourhandle"}"></label>`).join("")}
+        ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-soc-lab"><span class="pf-social-ic">${d.svg || ""}</span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${esc((p.socials && p.socials[d.key]) || "")}" placeholder="${d.key === "website" ? "yoursite.com" : "@yourhandle"}"></label>`).join("")}
         <p class="note" style="margin-top:6px">Paste a full URL instead of a handle if you prefer — either works. Tap an icon on your profile to check where it lands.</p>
       </div>
       <label>Profile picture URL<input id="pfPhoto" maxlength="600" value="${esc(p.photoURL || "")}" placeholder="https://… (or upload below)"></label>
@@ -523,11 +611,11 @@ function openProfileEditor() {
     const nm = ($("#pfName") ? $("#pfName").value : "") || myName || email;
     const prevSocials = cleanSocials(readSocials());
     const strip = $("#pfPrevPill");
-    if (strip) strip.innerHTML = `<span class="pf-pill" style="pointer-events:none">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm)}<span class="pf-who-txt"><span class="pf-name">${esc(nm)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span></span>${socialsHTML({ socials: prevSocials }, true)}`;
+    if (strip) strip.innerHTML = `<span class="pf-pill" style="pointer-events:none">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm)}<span class="pf-who-txt"><span class="pf-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span></span>${socialsHTML({ socials: prevSocials }, true)}`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
     if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
-    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML({ socials: prevSocials })}`;
+    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}${verifiedTick(myProfile)}</b><div class="pf-email">${esc(email)}</div>${mainLinkHTML({ link: $("#pfLink") ? $("#pfLink").value : "" })}${socialsHTML({ socials: prevSocials })}`;
     const comp = profileCompleteness({
       displayName: nm,
       bio: $("#pfBio") ? $("#pfBio").value : "",
@@ -590,12 +678,13 @@ function openProfileMenu() {
   pop.innerHTML = `
     <div class="pm-head">
       ${avatarHTMLSwatch(myProfile, myName || email, "md")}
-      <div class="pm-who"><b class="pm-name">${esc(myName || email)}</b>
+      <div class="pm-who"><b class="pm-name">${esc(myName || email)}${verifiedTick(myProfile)}</b>
       <small class="pm-email">${esc(email)}</small>
       <div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div></div></div>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
+    <button type="button" class="p-row" id="pmWhatsNew">✦<span>What's New<small>latest updates &amp; fixes</small></span></button>
     <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
     <a class="p-row" href="#/messages" style="text-decoration:none">✉<span>Messages<small>conversations</small></span></a>
     <a class="p-row" href="#/notes" style="text-decoration:none">☰<span>Notes<small>mine, shared, drafts</small></span></a>
@@ -607,11 +696,70 @@ function openProfileMenu() {
   setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
   profilePopCleanup = cleanup;
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
+  $("#pmWhatsNew").onclick = () => { cleanup(); openWhatsNew(false); };
   $("#pmView").onclick = cleanup;
   pop.querySelector('a[href="#/friends"]').onclick = cleanup;
   pop.querySelectorAll('a[href="#/messages"], a[href="#/notes"]').forEach(a => a.onclick = cleanup);
   $("#pmOut").onclick = () => { cleanup(); signOut(auth); };
 }
+/* ---------- v9: What's New (patch notes) ---------- */
+/* Add a release block at the top of WHATS_NEW each version. The modal
+   auto-shows once per browser per release (localStorage key below the
+   version) and stays reopenable from the profile popover. No build step —
+   edit this list, bump APP_VERSION + the storage key, ship it. */
+const APP_VERSION = "v91";
+const WHATS_NEW = [
+  {
+    version: "v9.1 — Verified tick + unique names", date: "13 Dec 2026",
+    items: [
+      "<b>Blue verified tick</b> — authentic accounts get a blue ✓ beside their name everywhere (profile pill, profile page, Friends, chats, team). It's granted by an admin only, from the <b>Admin → Verify accounts</b> panel — nobody can tick themselves.",
+      "<b>Display names are unique</b> — like a @ handle, only one person can own a name (case doesn't matter). If yours is taken when you save, you'll be told straight away and nothing changes until you pick another. Names can't contain @ either — that's the email field.",
+      "<b>Everything from v9</b> — real social logos, instant profile updates, Main link that actually shows, thin divider, and this panel."
+    ]
+  },
+  {
+    version: "v9 — Profile polish", date: "13 Dec 2026",
+    items: [
+      "<b>Socials are real logos now</b> — Instagram, TikTok, X, YouTube, SoundCloud, Spotify and website show as proper brand icons (with your @handle beside them on your profile). No more IG/TT text chips.",
+      "<b>Socials update instantly</b> — save your profile and the new icons (plus your Main link) appear right away. No hard refresh needed.",
+      "<b>Main link finally shows</b> — paste a full URL <i>or</i> a bare domain like yoursite.com; it renders as a clickable link on your profile with the real address.",
+      "<b>Thinner divider</b> — the heavy line under your email in the profile popover and banner is now a light hairline.",
+      "<b>This What's New panel</b> — new updates land here first time you sign in after a release, and you can reopen it anytime from your profile pill (top right)."
+    ]
+  },
+  {
+    version: "v8 — Notes + profile socials", date: "13 Dec 2026",
+    items: [
+      "<b>Notes delete instantly</b> — no more refreshing the page; the card vanishes and the list rebuilds live. Deletes also clean up the note's comments first.",
+      "<b>Public note share links</b> — make a note public and copy its link to send to friends; opening it lands on the highlighted note.",
+      "<b>Profile socials + spacing</b> — @handle fields for the major platforms, shown as clickable icons; display name and email now breathe properly everywhere."
+    ]
+  }
+];
+function openWhatsNew(markSeen = true) {
+  closeProfilePop();
+  if (markSeen) { try { localStorage.setItem("sp_whatsnew_" + APP_VERSION, "1"); } catch (_) {} }
+  const wrap = document.createElement("div");
+  wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+  wrap.innerHTML = `<div class="expbox wn-box" role="document">
+    <div class="wn-head"><div><div class="wn-kicker">Song Pool · Patch notes</div>
+      <h2 style="margin:4px 0 0">What's New</h2></div>
+      <button type="button" class="small" id="wnClose" aria-label="Close">Close ✕</button></div>
+    ${WHATS_NEW.map(r => `<section class="wn-rel"><div class="wn-relhead"><span class="badge">${esc(r.version)}</span><span class="wn-date">${esc(r.date)}</span></div>
+      <ul class="wn-list">${r.items.map(i => `<li>${i}</li>`).join("")}</ul></section>`).join("")}
+    <div style="display:flex;justify-content:flex-end;margin-top:16px"><button type="button" class="hot" id="wnGotIt">Got it</button></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const onClick = e => { if (e.target === wrap) close(); };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick);
+  profilePopCleanup = close;
+  $("#wnClose").onclick = close;
+  $("#wnGotIt").onclick = close;
+  const got = $("#wnGotIt"); if (got) got.focus();
+}
+
 function renderLayout() {
   root.innerHTML = `<div class="wrap">
     <header class="top">
@@ -1195,7 +1343,7 @@ function paintTeam(id) {
   const rows = (p.members || []).map(m => {
     const mr = roleOf(p, m), self = m === email;
     const nm = displayLabel(m, teamProfiles);
-    return `<div class="row">${avatarFor(m, teamProfiles)}<div class="grow"><b>${esc(nm)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
+    return `<div class="row">${avatarFor(m, teamProfiles)}<div class="grow"><b>${displayNameHTML(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
       ${r === "owner" && m !== p.owner ? `<button class="small" data-role="${esc(m)}">${mr === "editor" ? "Make viewer" : "Make editor"}</button><button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
   }).join("");
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
@@ -1260,7 +1408,7 @@ function renderFriends() {
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
     el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
-      <div class="grow"><b>${esc(displayLabel(em, profiles))}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
+      <div class="grow"><b>${displayNameHTML(em, profiles)}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a></div>`).join("")
       : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
   };
@@ -1270,7 +1418,7 @@ function renderFriends() {
     const out = reqs.filter(r => r.from === email && r.status === "pending");
     $("#reqCount").textContent = inc.length ? `(${inc.length})` : "";
     el.innerHTML = (inc.map(r => `<div class="row">${avatarFor(r.from, profiles)}
-        <div class="grow"><b>${esc(displayLabel(r.from, profiles))}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
+        <div class="grow"><b>${displayNameHTML(r.from, profiles)}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
         <button class="small ok" data-accept="${esc(r.from)}">Accept</button><button class="small" data-decline="${esc(r.from)}">Decline</button></div>`).join("")
       + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${esc(displayLabel(r.to, profiles))}</b><small>request sent${subLabel(r.to, profiles) ? " · " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
       || '<div class="empty">No requests waiting.</div>';
@@ -1347,14 +1495,13 @@ function renderMyProfilePage() {
     <h2>Profile</h2><p class="sub">What approved teammates see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
-      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p, true)}
+      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${mainLinkHTML(p)}${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
         ${p.location ? `<span>◎ ${esc(p.location)}</span>` : ""}
-        ${link ? `<span>↗ <a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.link)}</a></span>` : ""}
+        ${mainLinkHTML(p)}
         <span>member · ${esc(access || "")}</span>
-        <span>SIGN-IN <span style="color:var(--acid)">${esc((user && user.providerData && user.providerData[0] && user.providerData[0].providerId) || "email")}</span></span>
       </div>
       <section class="meters pf-meters" aria-label="Profile stats">
         <div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>
@@ -1405,7 +1552,7 @@ function renderMessages(openWith = null) {
       const other = t.participants.find(x => x !== email) || "";
       const nm = displayLabel(other, profiles);
       const sub = (nm !== other ? other : "") + (t.lastMessage ? (nm !== other ? " · " : "") + String(t.lastMessage).slice(0, 40) : "");
-      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(nm)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
+      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${displayNameHTML(other, profiles)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
   };
@@ -1427,7 +1574,7 @@ function renderMessages(openWith = null) {
     const mine = projects.filter(p => isMember(p));
     const otherName = displayLabel(active, profiles);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:2px solid var(--acid);display:flex;gap:10px;align-items:center">${avatarFor(active, profiles)}<div><b>${esc(otherName)}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute);font-family:var(--mono)">${esc(subLabel(active, profiles))}</small>` : ""}</div></div>
+      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarFor(active, profiles)}<div><b>${displayNameHTML(active, profiles)}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute);font-family:var(--mono)">${esc(subLabel(active, profiles))}</small>` : ""}</div></div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <form id="shareF" class="chatform" style="border-top:2px dashed #bbb">
         <select id="shareProj" aria-label="Project to send" style="flex:1;min-width:120px">${mine.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${roleOf(p) === "owner" ? " (yours)" : ""}</option>`).join("") || '<option value="">No projects yet</option>'}</select>
@@ -1444,7 +1591,7 @@ function renderMessages(openWith = null) {
     chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
       const el = $("#msgs"); if (!el) return;
       const msgs = snap.docs.map(d => d.data());
-      const stamp = m => `${esc(displayLabel(m.from, profiles))} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
+      const stamp = m => `${displayNameHTML(m.from, profiles)} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
       el.innerHTML = msgs.length ? msgs.map(m => {
         const cls = `bubble ${m.from === email ? "me" : "them"}`;
         if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
@@ -1819,7 +1966,7 @@ function renderNotes(openId = null) {
     panel.innerHTML = `
       <div class="sharepanel">
         <div class="sharepanel-h">SHARE THIS NOTE</div>
-        ${shared ? `<div class="share-now">${avatarFor(n.sharedWith, noteProfiles)}<div class="grow"><b>${esc((who && who.displayName) || n.sharedWith)}</b><small>${esc(n.sharedWith)}</small></div>
+        ${shared ? `<div class="share-now">${avatarFor(n.sharedWith, noteProfiles)}<div class="grow"><b>${esc((who && who.displayName) || n.sharedWith)}${verifiedTick(who)}</b><small>${esc(n.sharedWith)}</small></div>
           <button type="button" class="small danger" data-unshare>Unshare</button></div>
           <p class="note" style="margin-top:8px">Shared only with them. To change who sees it, unshare first, then share with someone else.</p>`
           : n.visibility === "public" ? `<p class="note" style="margin-top:0">This note is <b>public</b> \u2014 every approved member can see it. Sharing with one person makes it private to just them.</p>`
@@ -1939,6 +2086,11 @@ function renderNotes(openId = null) {
 function renderAdmin() {
   $("#view").innerHTML = `
     <h2>Admin</h2><p class="sub">Who is allowed in</p>
+    <div class="tabs" id="adminTabs">
+      <button type="button" data-atab="people" class="on">People</button>
+      <button type="button" data-atab="verify">Verify accounts</button>
+    </div>
+    <div id="adminPeople">
     <div class="grid2">
       <div class="card flush"><h3>Access requests <small id="rc"></small></h3><div id="reqs"><div class="empty">Loading…</div></div></div>
       <div class="card flush"><h3>Approved people</h3>
@@ -1946,7 +2098,22 @@ function renderAdmin() {
         <div id="allow"><div class="empty">Loading…</div></div>
       </div>
     </div>
-    <p class="note">Only people on this list can see anything. Removing someone doesn't delete their projects, it just locks them out. Your own account can't be removed or demoted.</p>`;
+    <p class="note">Only people on this list can see anything. Removing someone doesn't delete their projects, it just locks them out. Your own account can't be removed or demoted.</p>
+    </div>
+    <div id="adminVerify" style="display:none">
+      <div class="card flush"><h3>Verify accounts <small>admins only — the blue tick</small></h3>
+        <p class="note" style="margin-top:0">Search by display name or email, then hit <b>Verify</b>. Verified accounts show a blue tick beside their name everywhere. Only admins can grant or remove it — nobody can verify themselves, and the rules enforce that even if someone tampers with the app.</p>
+        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Display name or email…" aria-label="Search accounts to verify"><button class="hot">Search</button></form>
+        <div id="vresults"><div class="empty">Search above — try part of a name or an email.</div></div>
+      </div>
+      <div class="card"><h3>Verified accounts</h3><div id="vlist"><div class="empty">Loading…</div></div></div>
+    </div>`;
+  $("#adminTabs").onclick = ev => {
+    const b = ev.target.closest("button[data-atab]"); if (!b) return;
+    document.querySelectorAll("#adminTabs button").forEach(x => x.classList.toggle("on", x === b));
+    $("#adminPeople").style.display = b.dataset.atab === "people" ? "" : "none";
+    $("#adminVerify").style.display = b.dataset.atab === "verify" ? "" : "none";
+  };
   const reqEl = $("#reqs"), allowEl = $("#allow"); let allowed = [];
   const approve = async em => {
     const b = writeBatch(db);
@@ -1979,4 +2146,56 @@ function renderAdmin() {
     if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
     if (allowed.some(a => a.email === em)) return toast("Already approved.");
     try { await approve(em); $("#aem").value = ""; toast(`${em} approved.`); } catch (err) { toast(errText(err), true); } };
+  /* v9.1: Verify accounts — search by display name or email, toggle the tick. */
+  const vRes = $("#vresults"), vList = $("#vlist");
+  let vProfiles = {};
+  const renderVList = () => {
+    const verified = Object.entries(vProfiles).filter(([, p]) => p && p.verified === true)
+      .map(([em, p]) => ({ em, p })).sort((a, b) => normName(a.p.displayName || a.em).localeCompare(normName(b.p.displayName || b.em)));
+    vList.innerHTML = verified.length ? verified.map(({ em, p }) => `<div class="row">${avatarHTML(p, p.displayName || em)}
+      <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b><small>${esc(em)}</small></div>
+      <button class="small" data-unverify="${esc(em)}">Remove tick</button></div>`).join("")
+      : '<div class="empty">Nobody is verified yet. Use the search above.</div>';
+    vList.querySelectorAll("[data-unverify]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
+      const target = b.dataset.unverify;
+      try {
+        await updateDoc(doc(db, "users", target), { verified: false, verifiedBy: email, verifiedAt: serverTimestamp() });
+        if (target === email) { myProfile.verified = false; paintWho(); }
+        if (vProfiles[target]) vProfiles[target].verified = false;
+        renderVList(); toast("Tick removed.");
+      } catch (err) { toast(errText(err), true); }
+    }));
+  };
+  loadProfiles().then(m => { vProfiles = m; renderVList(); }).catch(() => { if (vList) vList.innerHTML = '<div class="empty">Couldn\'t load accounts.</div>'; });
+  routeSubs.push(onSnapshot(collection(db, "users"), snap => {
+    vProfiles = {}; snap.docs.forEach(d => { vProfiles[d.id] = d.data(); }); renderVList();
+  }, () => {}));
+  $("#verifyF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
+    const q = $("#vq").value.trim().toLowerCase(); if (!q) return;
+    vRes.innerHTML = '<div class="empty">Searching…</div>';
+    try { vProfiles = await loadProfiles(); } catch (err) { vRes.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; return; }
+    renderVList();
+    const hits = Object.entries(vProfiles)
+      .filter(([em, p]) => em.includes(q) || normName((p && p.displayName) || "").includes(normName(q)))
+      .map(([em, p]) => ({ em, p: p || {} }))
+      .sort((a, b) => normName(a.p.displayName || a.em).localeCompare(normName(b.p.displayName || b.em))).slice(0, 20);
+    if (!hits.length) { vRes.innerHTML = '<div class="empty">No approved accounts match that. They need a profile first (sign in once).</div>'; return; }
+    vRes.innerHTML = hits.map(({ em, p }) => {
+      const isV = p.verified === true;
+      return `<div class="row">${avatarHTML(p, p.displayName || em)}
+        <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b><small>${esc(em)}</small>${p.verifiedBy ? `<small>verified by ${esc(p.verifiedBy)}</small>` : ""}</div>
+        ${em === email ? '<span class="badge pending">that\'s you</span>' : isV
+          ? `<button class="small" data-unverify2="${esc(em)}">Remove tick</button>`
+          : `<button class="small hot" data-verify="${esc(em)}">Verify ✓</button>`}</div>`;
+    }).join("");
+    const toggleV = async (target, on) => {
+      await updateDoc(doc(db, "users", target), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() });
+      if (target === email) { myProfile.verified = on; paintWho(); }
+      if (vProfiles[target]) vProfiles[target].verified = on;
+      renderVList();
+      toast(on ? `${(vProfiles[target] && vProfiles[target].displayName) || target} verified ✓` : "Tick removed.");
+    };
+    vRes.querySelectorAll("[data-verify]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.verify, true)));
+    vRes.querySelectorAll("[data-unverify2]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.unverify2, false)));
+  }); };
 }
