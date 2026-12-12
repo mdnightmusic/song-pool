@@ -211,14 +211,23 @@ function storageErrText(e) {
 }
 function uploadTo(path, file, onProg) {
   return new Promise((resolve, reject) => {
-    if (!storage) return reject(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload."));
+    if (!storage) { showUploadError(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload.")); return reject(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload.")); }
     const task = uploadBytesResumable(sref(storage, path), file, { contentType: file.type || "application/octet-stream" });
+    /* v14: paint 0% immediately so small cover uploads never sit invisible,
+       ALWAYS resolve the bar (done or error), and let the download-URL
+       fetch fail loudly instead of parking forever after 100%. */
+    if (onProg) { try { onProg(0, file.size); } catch (_) {} }
     task.on("state_changed",
       snap => { if (onProg) { try { onProg(snap.bytesTransferred, snap.totalBytes); } catch (_) {} } },
-      err => reject(new Error(storageErrText(err))),
-      async () => { try { resolve(await getDownloadURL(task.snapshot.ref)); } catch (e) { reject(new Error(storageErrText(e))); } });
+      err => { const e2 = new Error(storageErrText(err)); showUploadError(e2); reject(e2); },
+      async () => {
+        try { const url = await getDownloadURL(task.snapshot.ref); showUploadDone(); resolve(url); }
+        catch (e) { const e2 = new Error(storageErrText(e)); showUploadError(e2); reject(e2); }
+      });
   });
 }
+function showUploadError(err) { endGlobalUpload(err); }
+function showUploadDone() { endGlobalUpload(null); }
 async function deleteStored(urlOrPath) {
   if (!storage || !urlOrPath) return;
   try {
@@ -228,17 +237,57 @@ async function deleteStored(urlOrPath) {
     if (r) await deleteObject(r);
   } catch (_) {}
 }
-function upProgEl(fileName, pct) {
-  return `<div class="upbar" role="status"><span class="upbar-name">Uploading ${esc(fileName || "file")}…</span><span class="upbar-track"><i style="width:${pct || 0}%"></i></span><span class="upbar-pct">${pct || 0}%</span></div>`;
+/* v14: ONE global upload bar lives outside #view so a re-render can never
+   strand it: uploadTo() paints through showGlobalUpload() and ALWAYS calls
+   endGlobalUpload() on success AND error — the old slot-mounted bar only
+   cleared on success, which is exactly why it sat at 100% forever when the
+   final doc write failed, and parked at 0% while small files raced through
+   onStateChanged before the bar was ever painted. Failures now surface in
+   the bar itself (dismissible) plus the toast, instead of vanishing. */
+const upState = { name: "", pct: 0, mode: "idle", msg: "" };
+function ensureUpBar() {
+  let bar = $("#globalUpbar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "globalUpbar"; bar.setAttribute("data-upbar", "1");
+    bar.innerHTML = `<div class="upbar" role="status" aria-live="polite"><span class="upbar-name"></span><span class="upbar-track"><i style="width:0%"></i></span><span class="upbar-pct"></span><button type="button" class="upbar-x" aria-label="Dismiss upload message">✕</button></div>`;
+    document.body.appendChild(bar);
+    bar.querySelector(".upbar-x").onclick = () => endGlobalUpload();
+  }
+  return bar;
+}
+function paintGlobalUpbar() {
+  const bar = ensureUpBar();
+  bar.classList.toggle("err", upState.mode === "error");
+  bar.classList.toggle("done", upState.mode === "done");
+  bar.querySelector(".upbar-name").textContent = upState.mode === "error" ? upState.msg : upState.name;
+  bar.querySelector(".upbar-track i").style.width = upState.pct + "%";
+  bar.querySelector(".upbar-pct").textContent = upState.mode === "uploading" ? upState.pct + "%" : (upState.mode === "done" ? "✓" : "");
+  bar.querySelector(".upbar-x").style.display = upState.mode === "idle" ? "none" : "";
+}
+function showGlobalUpload(name, done, total) {
+  upState.mode = "uploading"; upState.name = name || "file";
+  upState.pct = total ? Math.min(100, Math.max(0, Math.round(done / total * 100))) : 0;
+  upState.msg = "";
+  paintGlobalUpbar();
+}
+function endGlobalUpload(err) {
+  if (err) { upState.mode = "error"; upState.msg = "Upload failed — " + (err.message || String(err)); upState.pct = 0; }
+  else { upState.mode = "done"; upState.pct = 100; upState.msg = ""; }
+  paintGlobalUpbar();
+  clearTimeout(endGlobalUpload._t);
+  endGlobalUpload._t = setTimeout(() => {
+    if (upState.mode === "idle") return;
+    upState.mode = "idle"; upState.name = ""; upState.pct = 0; upState.msg = "";
+    paintGlobalUpbar();
+  }, err ? 12000 : 1600);
 }
 function paintUpBar(slotEl, fileName, done, total) {
-  if (!slotEl) return;
-  const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
-  const box = slotEl.querySelector("[data-upbar]") || (() => {
-    const d = document.createElement("div"); d.setAttribute("data-upbar", "1"); slotEl.appendChild(d); return d;
-  })();
-  box.innerHTML = upProgEl(fileName, pct);
+  /* v14: slotEl is accepted for call-site compatibility but ignored — the
+     global bar can never be wiped by a re-render mid-upload. */
+  showGlobalUpload(fileName, done, total);
 }
+function clearUpBar() { /* v14: success path — global bar handles its own lifecycle */ }
 /* Image -> Blob (keeps the v11 in-browser resize; the blob goes to
    Storage instead of a data URL going into the doc). Falls back to the
    raw file when the image can't be decoded. */
@@ -326,6 +375,58 @@ async function uploadCover(prepped, pathPrefix, slotEl) {
 }
 const coverPreviewUrl = c => !c ? "" : (typeof c === "string" ? c : URL.createObjectURL(c.blob));
 const coverOf = d => (d && safeUrl(d.coverURL)) || "";
+/* ---------- v14: dark themed player (replaces the white native strip) ----------
+   A tiny custom player — acid play button, seek bar, time, mute — bound to a
+   hidden <audio>. One global click pauses every other player so two songs
+   never play at once. Falls back gracefully if a src is missing. */
+function playerHTML(d, opts = {}) {
+  const src = opts.src || audioSrcOf(d);
+  const title = opts.title || (d && (d.title || d.fileName)) || "song";
+  if (!src) return "";
+  return `<div class="sp-player" data-player data-src="${esc(src)}" data-title="${esc(title)}">
+    <button type="button" class="sp-play" aria-label="Play ${esc(title)}">▶</button>
+    <span class="sp-time">0:00 / 0:00</span>
+    <input type="range" class="sp-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
+    <button type="button" class="sp-mute" aria-label="Mute">🔊</button>
+    <audio preload="metadata" src="${esc(src)}"></audio>
+  </div>`;
+}
+function fmtClock(sec) {
+  if (!isFinite(sec)) return "0:00";
+  sec = Math.max(0, Math.floor(sec));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return m + ":" + String(s).padStart(2, "0");
+}
+function wirePlayer(rootEl) {
+  (rootEl || document).querySelectorAll("[data-player]").forEach(box => {
+    if (box.dataset.wired) return; box.dataset.wired = "1";
+    const au = box.querySelector("audio"); if (!au) return;
+    const playBtn = box.querySelector(".sp-play"), seek = box.querySelector(".sp-seek"),
+      time = box.querySelector(".sp-time"), muteBtn = box.querySelector(".sp-mute");
+    const paint = () => {
+      const dur = isFinite(au.duration) ? au.duration : 0;
+      if (time) time.textContent = fmtClock(au.currentTime) + " / " + fmtClock(dur);
+      if (seek && dur) { seek.value = String((au.currentTime / dur) * 100); }
+      if (playBtn) { playBtn.textContent = au.paused ? "▶" : "❚❚"; playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
+      if (muteBtn) muteBtn.textContent = au.muted ? "🔇" : "🔊";
+    };
+    if (playBtn) playBtn.onclick = async () => {
+      if (au.paused) {
+        document.querySelectorAll("[data-player] audio").forEach(o => { if (o !== au && !o.paused) o.pause(); });
+        try { await au.play(); } catch (_) {}
+      } else au.pause();
+      paint();
+    };
+    if (seek) seek.oninput = () => { if (isFinite(au.duration) && au.duration) au.currentTime = (seek.value / 100) * au.duration; paint(); };
+    if (muteBtn) muteBtn.onclick = () => { au.muted = !au.muted; paint(); };
+    au.addEventListener("loadedmetadata", paint);
+    au.addEventListener("timeupdate", paint);
+    au.addEventListener("play", paint);
+    au.addEventListener("pause", paint);
+    au.addEventListener("ended", paint);
+    paint();
+  });
+}
 function coverHTML(d, cls = "songcover") {
   const url = coverOf(d);
   if (url) return `<img class="${esc(cls)}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'emptycover ${esc(cls)}\\' aria-hidden=\\'true\\'>♪</span>'">`;
@@ -359,7 +460,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   if (post.title && post.kind !== "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:17px;margin-top:8px">${esc(post.title)}</div>`;
   if (post.kind === "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:16px;margin-top:8px">${esc(post.title || post.fileName || "Untitled song")}</div>${post.fileName ? `<div style="color:var(--mute);font-size:12px;font-family:var(--mono)">${esc(post.fileName)} · ${esc(fmtSize(post.fileSize || 0))}</div>` : ""}`;
   if (post.text) body += `<div class="post-text">${esc(post.text)}</div>`;
-  if (post.kind === "song" && audioSrcOf(post)) body += `<audio controls preload="none" src="${esc(audioSrcOf(post))}" style="width:100%;margin-top:9px"></audio>`;
+  if (post.kind === "song" && audioSrcOf(post)) body += `<div style="margin-top:9px">${playerHTML(post, { title: post.title || post.fileName || "" })}</div>`;
   if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   return `<article class="postcard" data-post="${esc(post.id)}">
@@ -378,6 +479,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
 /* Wire like/comment/reshare/delete on a rendered list of post cards. */
 function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
+  wirePlayer(rootEl); /* v14: dark custom players inside song posts */
   rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = async () => {
     const id = b.dataset.like;
     const ref = postRefs.get(id); if (!ref) return;
@@ -385,6 +487,10 @@ function wirePostCards(rootEl, profiles, repaint) {
     const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
     try { await updateDoc(doc(db, "posts", id), { likes: next }); ref.likes = next; }
     catch (err) { toast(errText(err), true); }
+    /* v14: notify the post author on a NEW like (never on unlike). */
+    if (!cur.includes(email) && ref.authorEmail && ref.authorEmail !== email) {
+      pushNotification(ref.authorEmail, "likes", { postId: id, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: "#/profile/" + encodeURIComponent(ref.authorEmail) });
+    }
     if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
   });
   rootEl.querySelectorAll("[data-reshare]").forEach(b => b.onclick = async () => {
@@ -401,6 +507,10 @@ function wirePostCards(rootEl, profiles, repaint) {
         kind: "reshare", authorEmail: email, authorName: myName || email, text: "", title: "", reshareOf: snapshot,
         likes: [], commentCount: 0, createdAt: serverTimestamp()
       });
+      /* v14: notify the original author that their post was reshared. */
+      if (src.authorEmail && src.authorEmail !== email) {
+        pushNotification(src.authorEmail, "reshares", { postId: id, postKind: src.kind || "", postTitle: src.title || src.fileName || "", link: "#/profile/" + encodeURIComponent(src.authorEmail) });
+      }
       toast("Reshared to your profile.");
     } catch (err) { toast(errText(err), true); }
   });
@@ -454,7 +564,11 @@ function togglePostComments(postId, profiles = {}, repaint = null) {
       f.dataset.wired = "1";
       f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
         const txt = inp.value.trim(); if (!txt) return;
-        try { await addDoc(collection(db, "posts", postId, "comments"), { text: txt, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = ""; }
+        try { await addDoc(collection(db, "posts", postId, "comments"), { text: txt, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = "";
+          /* v14: notify the post author about the comment. */
+          const _p = postRefs.get(postId);
+          if (_p && _p.authorEmail && _p.authorEmail !== email) pushNotification(_p.authorEmail, "comments", { postId, postKind: _p.kind || "", postTitle: _p.title || _p.fileName || "", link: "#/profile/" + encodeURIComponent(_p.authorEmail) });
+        }
         catch (err) { toast(errText(err), true); }
       }); };
     }
@@ -497,7 +611,8 @@ function wireComposer(box, onPosted) {
       songData = await prepareSongFile(f, `posts/${email.replace(/[^a-z0-9@.]/gi, "_")}/audio`, box);
       songData._file = f;
       const prev = box.querySelector("[data-csongprev]");
-      if (prev) prev.innerHTML = `<audio controls src="${esc(audioSrcOf(songData) || URL.createObjectURL(f))}"></audio><div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
+      if (prev) prev.innerHTML = `${playerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
+      wirePlayer(prev);
     } catch (err) { toast(err.message || String(err), true); sf.value = ""; songData = null; }
   };
   const cf = box.querySelector("[data-ccoverfile]"), cu = box.querySelector("[data-ccoverurl]"), ci = box.querySelector("[data-ccoverimg]");
@@ -533,6 +648,8 @@ function wireComposer(box, onPosted) {
         post.text = text;
       }
       await addDoc(collection(db, "posts"), post);
+      /* v14: everyone who follows me gets a "new post" bell alert. */
+      notifyFollowers();
       toast("Posted.");
       txt.value = ""; songData = null; coverData = "";
       if (sf) sf.value = ""; if (cf) cf.value = ""; if (cu) cu.value = ""; showCover("");
@@ -627,6 +744,127 @@ const EXAMPLE_CHECKLIST = [
   'Cut the pool to 10–12, sign split sheets, then master'
 ];
 
+/* ---------- v14: follows, followers & notifications ----------
+   Follows are one-directional edges users/{me}/following/{them} + a mirror
+   users/{them}/followers/{me}. Notifications are written to the RECIPIENT's
+   inbox (users/{to}/notifications/{id}) and respect that person's opt-outs
+   in users/{to}.notifyPrefs — the rule set only checks the recipient owns
+   the inbox, so a writer can never spam an inbox that opted out unless
+   they bypass the app; the app always checks prefs first. */
+const NOTIF_TYPES = [
+  { key: "posts", label: "New posts", desc: "thoughts, songs or projects from people you follow" },
+  { key: "likes", label: "Likes", desc: "someone likes your post" },
+  { key: "comments", label: "Comments", desc: "someone replies to your post" },
+  { key: "reshares", label: "Reshares", desc: "someone reshares your post" },
+  { key: "follows", label: "New followers", desc: "someone follows you" }
+];
+function notifyPrefsOf(p) {
+  const src = (p && p.notifyPrefs) || {};
+  const out = {};
+  NOTIF_TYPES.forEach(t => { out[t.key] = src[t.key] !== false; });
+  return out;
+}
+async function fetchNotifyPrefs(targetEmail) {
+  try {
+    const snap = await getDoc(doc(db, "users", targetEmail));
+    return notifyPrefsOf(snap.exists() ? snap.data() : {});
+  } catch (_) { return notifyPrefsOf(null); }
+}
+async function pushNotification(toEmail, type, data = {}) {
+  try {
+    if (!toEmail || toEmail === email) return;
+    const prefs = await fetchNotifyPrefs(toEmail);
+    if (!prefs[type]) return; /* recipient opted out of this type — respect it */
+    await addDoc(collection(db, "users", toEmail, "notifications"), {
+      type, fromEmail: email, fromName: myName || email,
+      postId: data.postId || "", postKind: data.postKind || "", postTitle: data.postTitle || "",
+      link: data.link || "", read: false, createdAt: serverTimestamp()
+    });
+  } catch (_) {}
+}
+async function notifyFollowers() {
+  try {
+    const snap = await getDocs(collection(db, "users", email, "followers"));
+    const people = snap.docs.map(d => d.id);
+    return Promise.all(people.map(p => pushNotification(p, "posts", { postKind: "", postTitle: "", link: "#/profile/" + encodeURIComponent(email) })));
+  } catch (_) {}
+}
+function followEdgePath(a, b) { return doc(db, "users", a, "following", b); }
+function followerEdgePath(a, b) { return doc(db, "users", a, "followers", b); }
+async function isFollowingMe(theirEmail) {
+  try { return (await getDoc(followingEdgeMe(theirEmail))).exists(); } catch (_) { return false; }
+}
+function followingEdgeMe(theirEmail) { return doc(db, "users", email, "following", theirEmail); }
+async function followPerson(target) {
+  if (!target || target === email) return;
+  const batch = writeBatch(db);
+  batch.set(followEdgePath(email, target), { email: target, since: serverTimestamp() });
+  batch.set(followerEdgePath(target, email), { email, since: serverTimestamp() });
+  await batch.commit();
+  pushNotification(target, "follows", { link: "#/profile/" + encodeURIComponent(email) });
+  toast(`Following ${target}.`);
+}
+async function unfollowPerson(target) {
+  if (!target || target === email) return;
+  const batch = writeBatch(db);
+  batch.delete(followEdgePath(email, target));
+  batch.delete(followerEdgePath(target, email));
+  await batch.commit();
+  toast(`Unfollowed ${target}.`);
+}
+function followBtnHTML(following, target) {
+  return following
+    ? `<button type="button" class="small on" data-follow-btn="${esc(target)}">Following ✓</button>`
+    : `<button type="button" class="small hot" data-follow-btn="${esc(target)}">+ Follow</button>`;
+}
+async function wireFollowButton(target) {
+  const slot = document.querySelector("[data-follow-btn]");
+  if (!slot) return;
+  let following = false;
+  try { following = (await getDoc(doc(db, "users", email, "following", target))).exists(); } catch (_) {}
+  paintFollowState(target, following);
+  slot.onclick = async () => {
+    if (!slot.isConnected) return;
+    const now = slot.textContent.includes("Following");
+    await run(slot, async () => {
+      try {
+        if (now) await unfollowPerson(target); else await followPerson(target);
+        following = !now;
+        paintFollowState(target, following);
+        refreshFollowCounts(target);
+      } catch (err) { toast(errText(err), true); }
+    });
+  };
+}
+function paintFollowState(target, following) {
+  document.querySelectorAll(`[data-follow-btn="${CSS.escape(target)}"]`).forEach(b => {
+    b.outerHTML = followBtnHTML(following, target);
+  });
+  const nb = document.querySelector(`[data-follow-btn="${CSS.escape(target)}"]`);
+  if (nb) nb.onclick = async () => {
+    const now = following;
+    await run(nb, async () => {
+      try {
+        if (now) await unfollowPerson(target); else await followPerson(target);
+        following = !now;
+        paintFollowState(target, following);
+        refreshFollowCounts(target);
+      } catch (err) { toast(errText(err), true); }
+    });
+  };
+}
+async function refreshFollowCounts(target) {
+  const c = await followCounts(target);
+  const f = $("#fcFollowers"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
+  const g = $("#fcFollowing"); if (g) g.textContent = `${c.following} following`;
+}
+async function followCounts(target) {
+  let followers = 0, following = 0;
+  try { followers = (await getDocs(collection(db, "users", target, "followers"))).size; } catch (_) {}
+  try { following = (await getDocs(collection(db, "users", target, "following"))).size; } catch (_) {}
+  return { followers, following };
+}
+
 /* ---------- state ---------- */
 let auth, db, storage;
 let user = null, email = "", access = null;
@@ -711,7 +949,9 @@ async function saveMyProfile(patch) {
     photoURL: safeUrl(patch.photoURL ?? myProfile.photoURL),
     bannerURL: safeUrl(patch.bannerURL ?? myProfile.bannerURL),
     socials: cleanSocials(patch.socials ?? myProfile.socials),
-    accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16")
+    accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16"),
+    /* v14: per-type notification opt-outs — absent = on (defaults all on). */
+    notifyPrefs: notifyPrefsOf(patch.notifyPrefs ?? myProfile.notifyPrefs)
   };
   /* The tick is admin-granted only — a profile save must never set it. */
   clean.verified = myProfile.verified === true;
@@ -953,6 +1193,11 @@ function profileEditorHTML() {
       <label style="margin-top:14px">Avatar accent
         <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}</span>
         <span class="note" style="margin-top:2px">Colour behind your initials when you have no picture. The acid lime is the house colour.</span></label>
+      <div class="pf-notif-edit">
+        <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
+        ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
+        <p class="note" style="margin-top:6px">Untick a type and that alert stops arriving — saves with the profile below.</p>
+      </div>
       <div class="note" style="margin-top:10px">Uploads are resized in your browser and stored in Firebase Storage. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
       <p id="pfMsg" class="msg"></p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
@@ -1050,10 +1295,12 @@ function openProfileEditor() {
     try {
       const soc = {};
       SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) soc[d.key] = el.value; });
+      const np = {};
+      NOTIF_TYPES.forEach(t => { const el = document.getElementById("pfNotif_" + t.key); np[t.key] = el ? el.checked : true; });
       await saveMyProfile({
         displayName: $("#pfName").value, bio: $("#pfBio").value, location: $("#pfLoc").value,
         link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value,
-        accent: wrap._pickedAccent || pickedAccent
+        accent: wrap._pickedAccent || pickedAccent, notifyPrefs: np
       });
       toast("Profile saved."); close();
     } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
@@ -1114,8 +1361,19 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v13";
+const APP_VERSION = "v14";
 const WHATS_NEW = [
+  {
+    version: "v14 — Follow, notifications + upload fixes", date: "13 Dec 2026",
+    items: [
+      "<b>Follow people</b> — Follow / Following buttons on profiles, plus Followers and Following counts. Anyone you follow shows in a <b>Followers</b> tab on your profile.",
+      "<b>Notification bell</b> — the bell up top counts unread alerts: new posts from people you follow, followers, likes, comments and reshares. Click it to read them all.",
+      "<b>Your inbox, your rules</b> — Edit profile → Notifications: switch each type on or off — or mute everything. Changes apply straight away.",
+      "<b>Uploads fixed</b> — the progress bar is now one global bar that always clears (with your error shown if something fails). No more stuck at 0% or 100%.",
+      "<b>Project covers on your list</b> — your project cover now sits beside the project name on the Projects page, and the track target (10–12) is editable on the project page.",
+      "<b>Themed player</b> — audio players are now dark underground instead of the bright white browser default."
+    ]
+  },
   {
     version: "v13 — MP3-only uploads (for now)", date: "13 Dec 2026",
     items: [
@@ -1227,14 +1485,79 @@ function renderLayout() {
         <a href="#/notes" data-nav="notes">Notes</a>
         ${access === "admin" ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}
       </nav>
-      <div class="who"><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
+      <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications">🔔<span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
   paintWho();
-  $("#whoPill").onclick = e => { e.stopPropagation(); const open = !!$("#profilePop"); closeProfilePop(); if (!open) openProfileMenu(); };
+  const bell = $("#bellBtn");
+  if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
+  wireBellBadge();
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
     el.style.display = snap.empty ? "none" : ""; el.textContent = snap.size;
   }, () => {}));
+}
+/* ---------- v14: notification bell (badge + dropdown) ---------- */
+let bellUnread = 0;
+function paintBellBadge() {
+  const el = $("#bellCount"); if (!el) return;
+  el.style.display = bellUnread > 0 ? "" : "none";
+  el.textContent = bellUnread > 99 ? "99+" : String(bellUnread);
+  const btn = $("#bellBtn"); if (btn) btn.classList.toggle("has-unread", bellUnread > 0);
+}
+function wireBellBadge() {
+  const stop = onSnapshot(query(collection(db, "users", email, "notifications"), where("read", "==", false)), snap => {
+    bellUnread = snap.size; paintBellBadge();
+  }, () => {});
+  navUnsub.push(stop);
+}
+const NOTIF_ICONS = { posts: "✎", likes: "♥", comments: "💬", reshares: "↻", follows: "👤" };
+function notifLine(n) {
+  const who = esc(n.fromName || n.fromEmail || "Someone");
+  const title = n.postTitle ? ` “${esc(String(n.postTitle).slice(0, 60))}”` : "";
+  switch (n.type) {
+    case "likes": return `${who} liked your post${title}`;
+    case "comments": return `${who} commented on your post${title}`;
+    case "reshares": return `${who} reshared your post${title}`;
+    case "follows": return `${who} started following you`;
+    default: return `${who} posted${n.postKind ? " a " + esc(n.postKind) : ""}${title}`;
+  }
+}
+function toggleNotifPanel(anchorBtn) {
+  const existing = document.querySelector(".notifpanel");
+  if (existing) { existing.remove(); return; }
+  const rect = anchorBtn.getBoundingClientRect();
+  const panel = document.createElement("div");
+  panel.className = "notifpanel expbox popup";
+  panel.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(360px,calc(100vw - 24px))`;
+  panel.innerHTML = `<div class="notif-head"><b>Notifications</b><button type="button" class="small" id="notifClear">Mark all read</button></div><div id="notifBody"><div class="empty">Loading…</div></div>`;
+  document.body.appendChild(panel);
+  const cleanup = () => { panel.remove(); document.removeEventListener("mousedown", onDown2); };
+  const onDown2 = e => { if (!panel.contains(e.target) && e.target !== anchorBtn && !anchorBtn.contains(e.target)) cleanup(); };
+  setTimeout(() => document.addEventListener("mousedown", onDown2), 0);
+  const body = panel.querySelector("#notifBody");
+  const unsub = onSnapshot(query(collection(db, "users", email, "notifications"), orderBy("createdAt", "desc"), limit(30)), snap => {
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    if (!items.length) { body.innerHTML = `<div class="empty">Nothing yet — when people you follow post, or someone likes, comments, reshares or follows you, it lands here.</div>`; return; }
+    body.innerHTML = items.map(n => `<a class="notifrow${n.read ? "" : " unread"}" href="${esc(n.link || "#/")}" data-nid="${esc(n.id)}"><span class="notif-ic">${NOTIF_ICONS[n.type] || "•"}</span><span class="grow">${notifLine(n)}<small style="display:block;color:var(--mute)">${esc(fmtWhen(n.createdAt))}</small></span></a>`).join("");
+    body.querySelectorAll("[data-nid]").forEach(a => a.onclick = async () => {
+      cleanup();
+      try {
+        const n = items.find(x => x.id === a.dataset.nid);
+        if (n && !n.read) await updateDoc(doc(db, "users", email, "notifications", n.id), { read: true });
+      } catch (_) {}
+    });
+  }, e => { body.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  const old = toggleNotifPanel._unsub; if (old) old();
+  toggleNotifPanel._unsub = unsub;
+  panel.querySelector("#notifClear").onclick = async () => {
+    try {
+      const snap = await getDocs(query(collection(db, "users", email, "notifications"), where("read", "==", false)));
+      const batch = writeBatch(db);
+      snap.docs.forEach(d => batch.update(d.ref, { read: true }));
+      await batch.commit();
+      toast("All notifications marked read.");
+    } catch (err) { toast(errText(err), true); }
+  };
 }
 const parts = () => location.hash.replace(/^#/, "").split("/").filter(Boolean).map(decodeURIComponent);
 function route() {
@@ -1307,8 +1630,10 @@ function paintProjectList() {
   if (!projects.length) { el.innerHTML = '<div class="empty">No projects yet. Create your first one above.</div>'; return; }
   el.innerHTML = `<div class="grid">${projects.map(p => {
     const r = roleOf(p), n = (p.members || []).length;
-    return `<a class="pcard" href="#/p/${esc(p.id)}">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}<div class="pn">${esc(p.name)}</div>
-      <div class="pm"><span class="badge ${r}">${r}</span> &nbsp;${n} member${n === 1 ? "" : "s"}</div></a>`;
+    /* v14: cover sits BESIDE the name (Commander request) — a thumb on the
+       left, name + member line tight on its right. No cover yet = ♪ tile. */
+    return `<a class="pcard" href="#/p/${esc(p.id)}"><span class="pcard-row">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'pcard-cover emptycover\\'>♪</span>'">` : `<span class="pcard-cover emptycover">♪</span>`}<span class="pcard-meta"><span class="pn">${esc(p.name)}</span>
+      <span class="pm"><span class="badge ${r}">${r}</span> &nbsp;${n} member${n === 1 ? "" : "s"}</span></span></span></a>`;
   }).join("")}</div>`;
 }
 
@@ -1328,7 +1653,7 @@ function renderProject(id) {
       <a class="back" href="#/">← All projects</a>
       <div class="pj-head">
         <div><h1>${esc(p.name.toUpperCase())}</h1>
-        <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} · song pool &amp; tracklist picker · target 10–12 tracks · <span class="badge ${r}">${r}</span></div></div>
+        <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} · song pool &amp; tracklist picker · target <span id="targetWrap">${targetHTML(p, r)}</span> · <span class="badge ${r}">${r}</span></div></div>
         <div class="falcon" aria-hidden="true">🦅</div>
         <div class="stamp" id="pjStamp">LOADING</div>
       </div>
@@ -1383,7 +1708,7 @@ function renderProject(id) {
     wireProject(p);
   }
   paintTeam(id);
-  paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray(); paintProjectSongs(); paintProjectCover();
+  paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray(); paintProjectSongs(); paintProjectCover(); wireTarget(p, r);
 }
 const COL_DEFAULTS = [44, 220, 180, 120, 70, 90, 86, 190, 150, 190, 64];
 const COL_KEY = "sp-track-cols-v5";
@@ -1501,7 +1826,7 @@ function audioStripHTML(s, canEdit) {
   return `<div class="track-audio songcard" data-songstrip="${esc(s.id)}" style="margin:8px 0">
     ${coverHTML(s)}
     <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
-    <audio controls preload="none" src="${esc(audioSrcOf(s))}"></audio>
+    ${playerHTML(s)}
     ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
       <button type="button" class="small" data-song-cover="${esc(s.id)}">Cover…</button>
       <button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button>
@@ -1533,6 +1858,7 @@ async function publishSongAsSingle(songId) {
   } catch (err) { toast(errText(err), true); }
 }
 function wireSongStripActions(rootEl, p, canEdit) {
+  wirePlayer(rootEl); /* v14: dark players in track strips + standalone list */
   rootEl.querySelectorAll("[data-song-cover]").forEach(b => b.onclick = () => {
     const input = rootEl.querySelector(`[data-song-cover-file="${CSS.escape(b.dataset.songCover)}"]`);
     if (input) input.click();
@@ -1705,12 +2031,71 @@ async function submitProposal(p, prop) {
     toast("Sent to the project owner for approval.");
   } catch (err) { toast(errText(err), true); }
 }
+/* ---------- v14: editable track target (owner saves, editors propose) ----------
+   Target lives on the project doc: targetMin/targetMax (defaults 10/12).
+   Owners set it inline; editors' changes ride the same proposal tray as
+   split rules and track edits. */
+function targetRange(p) {
+  const mn = Number(p && p.targetMin), mx = Number(p && p.targetMax);
+  const lo = (isFinite(mn) && mn > 0) ? Math.round(mn) : 10;
+  const hi = (isFinite(mx) && mx >= lo) ? Math.round(mx) : 12;
+  return { lo, hi };
+}
+function targetHTML(p, role) {
+  const { lo, hi } = targetRange(p);
+  const label = lo === hi ? `${lo} tracks` : `${lo}–${hi} tracks`;
+  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">✎ edit</button><form id="targetForm" class="inline" style="display:none;margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">✎ suggest</button><form id="targetForm" class="inline" style="display:none;margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  return `<b>${esc(label)}</b>`;
+}
+function wireTarget(p, role) {
+  const btn = $("#targetEditBtn"); if (!btn) return;
+  btn.onclick = () => {
+    const f = $("#targetForm"); if (!f) return;
+    f.style.display = f.style.display === "none" ? "" : "none";
+    const m = $("#targetMin"); if (m && f.style.display !== "none") m.focus();
+  };
+  const cancel = $("#targetCancel");
+  if (cancel) cancel.onclick = () => { const f = $("#targetForm"); if (f) f.style.display = "none"; };
+  const form = $("#targetForm");
+  if (!form) return;
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const lo = Math.max(1, Math.round(Number($("#targetMin").value) || 10));
+    const hi = Math.max(lo, Math.round(Number($("#targetMax").value) || lo));
+    if (role === "owner") {
+      await run(form.querySelector("button[type=submit]"), async () => {
+        try {
+          await updateDoc(doc(db, "projects", p.id), { targetMin: lo, targetMax: hi, updatedBy: email, updatedAt: serverTimestamp() });
+          p.targetMin = lo; p.targetMax = hi;
+          const wrap = $("#targetWrap"); if (wrap) wrap.innerHTML = targetHTML(p, role);
+          wireTarget(p, role); paintStats();
+          toast(`Target set to ${lo}–${hi} tracks.`);
+        } catch (err2) { toast(errText(err2), true); }
+      });
+      return;
+    }
+    await run(form.querySelector("button[type=submit]"), async () => {
+      try {
+        await addDoc(collection(db, "projects", p.id, "proposals"), {
+          type: "target", label: `Change target to ${lo}–${hi} tracks`,
+          targetMin: lo, targetMax: hi,
+          byEmail: email, byName: myName || email, createdAt: serverTimestamp()
+        });
+        form.style.display = "none";
+        toast("Target change sent to the owner for approval.");
+      } catch (err2) { toast(errText(err2), true); }
+    });
+  };
+}
 function paintStats() {
   const kept = pj.tracks.filter(r => r.pick === "Keep"), n = kept.length;
   const set = (id, v) => { const el = $("#" + id); if (el) el.textContent = v; };
-  const mk = $("#mKeep"); if (mk) mk.className = "v " + (n >= 10 && n <= 12 ? "ok-t" : n > 12 ? "bad-t" : "warn-t");
+  /* v14: honest colouring against THIS project's editable target. */
+  const { lo: tLo, hi: tHi } = targetRange(curProject());
+  const mk = $("#mKeep"); if (mk) mk.className = "v " + (n >= tLo && n <= tHi ? "ok-t" : n > tHi ? "bad-t" : "warn-t");
   set("mKeep", n);
-  set("mKeepH", n < 10 ? `Need ${10-n}–${12-n} more to hit 10–12` : n > 12 ? `${n-12} over the max of 12` : "In the 10–12 sweet spot");
+  set("mKeepH", n < tLo ? `Need ${tLo-n}–${tHi-n} more to hit ${tLo}–${tHi}` : n > tHi ? `${n-tHi} over the max of ${tHi}` : `In the ${tLo}–${tHi} sweet spot`);
   const bar = $("#mKeepBar"); if (bar) bar.style.width = Math.min(100, n/14*100) + "%";
   let known = 0, est = 0; kept.forEach(r => { const s = secs(r.len); if (s == null) est++; else known += s; });
   set("mLen", (est ? "~" : "") + fmt(known + est*AVG));
@@ -1913,6 +2298,7 @@ function propDiff(pr) {
   }
   if (pr.type === "songfile") return `Song file: <b>${esc(d.fileName || "file")}</b> (${esc(fmtSize(d.fileSize || 0))})${pr.trackId ? "" : " · unlisted"}`;
   if (pr.type === "cover") return d.coverURL ? `Project cover becomes the new artwork.` : `Project cover is removed.`;
+  if (pr.type === "target") return `Track target becomes <b>${esc(pr.targetMin)}–${esc(pr.targetMax)} tracks</b>`;
   const parts = [];
   [['t','Track'],['p','Producer(s)'],['f','Feature'],['bpm','BPM'],['k','Key'],['len','Length'],['s','Status'],['pick','Pick']].forEach(([k,label]) => { if (d[k] !== undefined && d[k] !== "") parts.push(`${label}: <b>${esc(d[k])}</b>`); });
   return parts.join(" · ") || esc(JSON.stringify(d));
@@ -1928,6 +2314,7 @@ async function decideProposal(p, propId, approve) {
       else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || DEFAULT_SPLIT_RULES });
       else if (pr.type === "songfile") await addDoc(collection(db, "projects", p.id, "songs"), { ...pr.data, trackId: pr.trackId || null, createdAt: serverTimestamp() });
       else if (pr.type === "cover") await updateDoc(doc(db, "projects", p.id), { coverURL: pr.data.coverURL || "" });
+      else if (pr.type === "target") await updateDoc(doc(db, "projects", p.id), { targetMin: pr.targetMin, targetMax: pr.targetMax, updatedBy: pr.byEmail, updatedAt: serverTimestamp() });
     }
     await updateDoc(doc(db, "projects", p.id, "proposals", propId), { status: approve ? "approved" : "rejected", reviewedBy: email, reviewedAt: serverTimestamp() });
     toast(approve ? "Approved — applied." : "Rejected.");
@@ -2141,7 +2528,9 @@ function profileSectionsHTML(target, isMine) {
       <button type="button" data-ptab="posts" class="on">Posts</button>
       <button type="button" data-ptab="singles">Singles</button>
       <button type="button" data-ptab="notes">Public notes</button>
+      ${isMine ? `<button type="button" data-ptab="followers">Followers</button>` : ""}
     </div>
+    ${isMine ? `<div class="pf-sec" data-psec="followers" style="display:none"><div data-followlist><div class="empty">Loading…</div></div></div>` : ""}
     <div class="pf-sec" data-psec="posts">
       ${isMine ? composerHTML() : ""}
       <div data-postlist><div class="empty">Loading posts…</div></div>
@@ -2199,7 +2588,8 @@ function wireProfileSections(target, opts = {}) {
   const paintSingles = () => {
     if (!singleList) return;
     if (!singles.length) { singleList.innerHTML = `<div class="empty">${isMine ? "No singles yet — publish one above and it'll live here." : "No singles published yet."}</div>`; return; }
-    singleList.innerHTML = `<div class="songgrid">${singles.map(s => `<div class="songtile">${coverHTML(s)}<div class="t">${esc(s.title || s.fileName || "Untitled")}</div><div class="m">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div><audio controls preload="none" src="${esc(audioSrcOf(s))}"></audio></div>`).join("")}</div>`;
+    singleList.innerHTML = `<div class="songgrid">${singles.map(s => `<div class="songtile">${coverHTML(s)}<div class="t">${esc(s.title || s.fileName || "Untitled")}</div><div class="m">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${playerHTML(s)}</div>`).join("")}</div>`;
+    wirePlayer(singleList);
   };
   const unsubSingles = onSnapshot(query(collection(db, "users", target, "singles"), orderBy("createdAt", "desc")), snap => {
     singles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -2216,7 +2606,7 @@ function wireProfileSections(target, opts = {}) {
     const sCi = document.querySelector("[data-single-coverimg]");
     const showC = u => { if (sCi) { sCi.src = u || ""; sCi.style.display = u ? "" : "none"; } };
     if (sFile) sFile.onchange = async () => { const f = sFile.files && sFile.files[0]; if (!f) return;
-      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) sPrev.innerHTML = `<audio controls src="${esc(audioSrcOf(sData) || URL.createObjectURL(f))}"></audio><div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; }
+      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${playerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
       catch (err) { toast(err.message || String(err), true); sFile.value = ""; sData = null; } };
     if (sCf) sCf.onchange = async () => { const f = sCf.files && sCf.files[0]; if (!f) return;
       try { sCover = await prepareCover(f); if (sCu) sCu.value = ""; showC(coverPreviewUrl(sCover)); } catch (err) { toast(err.message || String(err), true); } };
@@ -2234,6 +2624,7 @@ function wireProfileSections(target, opts = {}) {
         });
         /* also drop it into the posts feed as a song post, so it shows under Posts too */
         try { await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, likes: [], commentCount: 0, createdAt: serverTimestamp() }); } catch (_) {}
+        notifyFollowers(); /* v14: bell alert for fresh singles too */
         toast("Single published.");
         sData = null; sCover = "";
         if (sTitle) sTitle.value = ""; if (sFile) sFile.value = ""; if (sCf) sCf.value = ""; if (sCu) sCu.value = "";
@@ -2250,6 +2641,23 @@ function wireProfileSections(target, opts = {}) {
       : `<div class="empty">${isMine ? "No public notes yet — make one public in Notes and it'll show up here." : "No public notes yet."}</div>`;
   }, e => { if (noteList) noteList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsubNotes);
+  /* v14: my Followers tab — live list of who follows me and who I follow */
+  if (isMine) {
+    const fl = document.querySelector("[data-followlist]");
+    if (fl) {
+      const row = (em, kind) => `<div class="followrow">${avatarLink(em, profiles)}<div class="grow"><b>${nameLink(em, profiles)}</b><small>${esc(em)}</small></div><span class="badge">${kind}</span><a class="button" href="${esc(profileHref(em))}" style="text-decoration:none"><button class="small" type="button">View</button></a></div>`;
+      const renderFollowList = (followers, following) => {
+        if (!followers.length && !following.length) { fl.innerHTML = `<div class="empty">No followers yet — share your profile so people can find and follow you. When someone follows you, it shows here (and in your 🔔 bell).</div>`; return; }
+        fl.innerHTML =
+          (followers.length ? `<h4 class="fl-h">Followers (${followers.length})</h4>` + followers.map(em => row(em, "follows you")).join("") : "")
+          + (following.length ? `<h4 class="fl-h">Following (${following.length})</h4>` + following.map(em => row(em, "you follow")).join("") : "");
+      };
+      let f1 = [], f2 = [];
+      const rebuild = () => renderFollowList(f1, f2);
+      routeSubs.push(onSnapshot(collection(db, "users", email, "followers"), s => { f1 = s.docs.map(d => d.id); rebuild(); }, () => {}));
+      routeSubs.push(onSnapshot(collection(db, "users", email, "following"), s => { f2 = s.docs.map(d => d.id); rebuild(); }, () => {}));
+    }
+  }
 }
 
 /* ---------- v10: public profile page for OTHER users (#/profile/<email>) ----------
@@ -2301,8 +2709,13 @@ function renderPublicProfile(rawEmail) {
           ${mainLinkHTML(pr)}
           <span>member</span>
         </div>
+        <div class="pf-followline">
+          <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button></span>
+          <span id="followSlot"><span class="note" style="margin:0">…</span></span>
+        </div>
         <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
           <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>
+          ${followBtnHTML(false, target)}
           ${friendBtn}
           <a class="button" href="#/friends"><button>All friends</button></a>
           ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
@@ -2310,6 +2723,8 @@ function renderPublicProfile(rawEmail) {
         ${profileSectionsHTML(target, false)}
       </div>`;
     wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
+    wireFollowButton(target);
+    refreshFollowCounts(target);
     const addB = $("#ppAdd");
     if (addB) addB.onclick = e => run(e.currentTarget, async () => {
       try { await setDoc(doc(db, "friendRequests", friendReqId(email, target)), { from: email, to: target, participants: [email, target], status: "pending", createdAt: serverTimestamp() }); toast("Friend request sent."); renderPublicProfile(target); }

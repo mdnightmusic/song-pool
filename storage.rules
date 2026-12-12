@@ -50,8 +50,8 @@ service firebase.storage {
     }
     function isProjMember(pid) {
       return approved() && exists(/databases/(default)/documents/projects/$(pid))
-        && get(/databases/(default)/documents/projects/$(pid)).data.owner == me()
-        || projHas(pid, "members");
+        && (get(/databases/(default)/documents/projects/$(pid)).data.owner == me()
+            || projHas(pid, "members"));
     }
     function isProjEditor(pid) {
       return approved() && exists(/databases/(default)/documents/projects/$(pid))

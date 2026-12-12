@@ -663,3 +663,65 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .upbar-track{flex:1;height:8px;border:1px solid var(--line-strong);border-radius:99px;overflow:hidden;background:var(--bg2);min-width:80px}
 .upbar-track i{display:block;height:100%;background:linear-gradient(90deg,var(--acid-d),var(--acid));transition:width .2s}
 .upbar-pct{flex:none;font-family:var(--mono);color:var(--acid);font-weight:700}
+
+
+/* ---------- v14: global upload bar, cover row, custom player, bell, follows ----------
+   The white native <audio controls> is gone everywhere — .sp-player is a
+   dark underground strip (acid play button, lime seek, mono time) bound
+   to a hidden <audio>. uploadTo() paints through ONE #globalUpbar that
+   always clears on success or error (v13's slot-mounted bar stranded at
+   100% when the final write failed, and at 0% before first bytes). */
+#globalUpbar{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:200;width:min(560px,calc(100vw - 24px))}
+#globalUpbar .upbar{background:#101216;border:2px solid var(--line);border-radius:4px;padding:10px 12px;box-shadow:0 14px 44px rgba(0,0,0,.65);margin:0}
+#globalUpbar .upbar.err{border-color:#e5484d}
+#globalUpbar .upbar.err .upbar-name{color:#ff9d9d;white-space:normal}
+#globalUpbar .upbar.done{border-color:var(--acc,#d4ff00)}
+#globalUpbar .upbar.done .upbar-pct{color:var(--acc,#d4ff00);font-weight:800}
+.upbar-x{background:transparent;border:1px solid var(--line);color:var(--mute);border-radius:3px;width:26px;height:26px;flex:0 0 auto;cursor:pointer;font-size:11px;line-height:1}
+.upbar-x:hover{color:#fff;border-color:var(--acc,#d4ff00)}
+
+/* project list: cover thumb beside the name (Commander request) */
+.pcard-row{display:flex;gap:12px;align-items:center}
+.pcard-row .pcard-cover{width:52px;height:52px;border-radius:4px;object-fit:cover;flex:0 0 auto;border:2px solid var(--line);background:#0c0e11}
+.pcard-row .emptycover{display:flex;align-items:center;justify-content:center;color:var(--acc,#d4ff00);font-size:20px}
+.pcard-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pcard-meta .pn{font-weight:800;font-family:var(--display);font-size:17px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcard-cover{width:34px;height:34px;border-radius:4px;object-fit:cover}
+
+/* themed player */
+.sp-player{display:flex;align-items:center;gap:10px;background:#0b0d10;border:2px solid var(--line);border-radius:4px;padding:8px 10px;margin-top:8px}
+.sp-play{width:38px;height:38px;flex:0 0 auto;border-radius:50%;background:var(--acc,#d4ff00);color:#0b0d10;border:0;font-size:14px;font-weight:900;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .12s ease, box-shadow .12s ease}
+.sp-play:hover{transform:scale(1.07);box-shadow:0 0 0 3px rgba(212,255,0,.25)}
+.sp-play:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.sp-time{font-family:var(--mono);font-size:12px;color:var(--mute);white-space:nowrap;flex:0 0 auto}
+.sp-seek{flex:1 1 auto;min-width:60px;accent-color:var(--acc,#d4ff00);height:20px;cursor:pointer}
+.sp-mute{background:transparent;border:1px solid var(--line);border-radius:3px;color:var(--mute);width:34px;height:30px;flex:0 0 auto;cursor:pointer;font-size:14px}
+.sp-mute:hover{color:#fff;border-color:var(--acc,#d4ff00)}
+.sp-player audio{display:none}
+.songtile .sp-player,.songcard .sp-player{margin-top:8px}
+
+/* notification bell */
+.bellbtn{position:relative;background:#101216;border:2px solid var(--line);border-radius:4px;color:#fff;width:42px;height:42px;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:border-color .12s ease,color .12s ease}
+.bellbtn:hover{border-color:var(--acc,#d4ff00)}
+.bellbtn.has-unread{color:var(--acc,#d4ff00);border-color:var(--acc,#d4ff00)}
+.bellcount{position:absolute;top:-7px;right:-7px;background:var(--acc,#d4ff00);color:#0b0d10;font-size:10px;font-weight:900;min-width:19px;height:19px;border-radius:99px;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #0b0d10}
+.notifpanel{background:#101216;border:2px solid var(--acc,#d4ff00);border-radius:4px;box-shadow:0 18px 54px rgba(0,0,0,.75);max-height:min(480px,calc(100vh - 120px));overflow:auto;padding:12px}
+.notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
+.notifrow{display:flex;gap:10px;padding:9px 8px;border-radius:4px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;align-items:flex-start}
+.notifrow:hover{background:#15181e}
+.notifrow.unread{background:rgba(212,255,0,.07)}
+.notifrow.unread .notif-ic{color:var(--acc,#d4ff00)}
+.notif-ic{font-size:15px;color:var(--mute);flex:0 0 auto;width:22px;text-align:center;padding-top:1px}
+
+/* follow bits */
+.pf-followline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 20px 0}
+.followcounts{font-family:var(--mono);font-size:12.5px;color:var(--mute)}
+.followcounts .dotsep{margin:0 6px;color:var(--mute)}
+.followrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+.followrow:last-child{border-bottom:0}
+.fl-h{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc,#d4ff00);margin:14px 0 4px}
+.pf-notif-edit{margin-top:16px;border:2px solid var(--line);border-radius:4px;padding:12px;background:#0c0e11}
+.pf-notif-row{display:flex;gap:10px;align-items:flex-start;margin-top:9px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);cursor:pointer}
+.pf-notif-row input{width:17px;height:17px;margin-top:2px;accent-color:var(--acc,#d4ff00);flex:0 0 auto}
+.pf-notif-row small{display:block;color:var(--mute);font-size:11.5px;margin-top:1px}
+.who{display:flex;align-items:center;gap:10px}

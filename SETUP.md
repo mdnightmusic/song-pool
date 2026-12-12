@@ -1,3 +1,17 @@
+# SONG POOL v14 — setup & update
+
+**What's new in v14:**
+- **Uploads fixed** — one global progress bar (bottom of screen) now always clears: success flashes ✓ and disappears, failures show the real error in the bar (dismissible ✕) instead of parking at 100% forever (song files) or 0% (cover art). Hits project songs, singles, song posts, covers, avatars/banners and DM files.
+- **Project covers on your list** — your project cover now sits beside the project name on the Projects page (♪ tile when there's no cover yet).
+- **Editable track target** — the "target 10–12 tracks" line on a project page is editable: owners set min/max inline; editors' changes arrive in the approval tray like other edits. The Keep meter colours against YOUR target.
+- **Dark custom player** — every white native player (posts, singles, project track strips, composer previews) is replaced with a dark underground player: acid play button, seek bar, mono time, mute. Only one song plays at a time.
+- **Follow people** — Follow / Following buttons on public profiles, follower + following counts, and a **Followers** tab on your profile listing who follows you and who you follow.
+- **Notification bell** — 🔔 top-right with an unread badge: new posts from people you follow, likes, comments, reshares and new followers. Click it to read/mark-read.
+- **Per-type opt-outs** — Edit profile → Notifications: untick any type (posts / likes / comments / reshares / followers) and that alert stops arriving. All on by default.
+- **Security fix in `storage.rules`** — a missing bracket in `isProjMember` let anyone ever-listed on a project keep reading its song files after being removed from the approved list. Fixed — **republish `storage.rules`** (Storage → Rules → Publish).
+- **What to re-publish:** upload all 7 files to GitHub, publish `storage.rules` (bracket fix), **and publish `firestore.rules`** (new follow/notification rules — without them the bell and followers will error). Hard-refresh Ctrl+Shift+R.
+- **Test:** upload a song + a cover (bar should clear), edit the target, post a thought from a second account that follows you (bell should badge), untick Likes in Edit profile on the other account.
+
 # SONG POOL v13 — setup & update
 
 **What's new in v13:**

@@ -185,6 +185,30 @@ service cloud.firestore {
                   && isProjectEditor(request.resource.data.projectId)));
         allow update, delete: if approved() && em == me();
       }
+
+      // v14: one-directional follows. Either edge of the pair may be
+      // written by the follower (so the client can mirror both edges in
+      // one batch): my following/{them} — I'm the writer; their
+      // followers/{me} — the doc id is me and the path owner is them.
+      match /following/{other} {
+        allow read: if approved();
+        allow write: if approved() && (em == me() || other == me());
+      }
+      match /followers/{other} {
+        allow read: if approved();
+        allow write: if approved() && (em == me() || other == me());
+      }
+
+      // v14: notification inbox. Only the owner reads/marks their own;
+      // anyone approved may DROP a notification in (creates only, and
+      // only stamped from themselves) — the app checks the recipient's
+      // notifyPrefs before writing, so opt-outs are honoured.
+      match /notifications/{nid} {
+        allow read, update, delete: if approved() && em == me();
+        allow create: if approved()
+          && request.resource.data.fromEmail == me()
+          && request.resource.data.get("type", "") in ["posts", "likes", "comments", "reshares", "follows"];
+      }
     }
 
     // ---- friendRequests/{sortedA__sortedB} ----------------------------------
