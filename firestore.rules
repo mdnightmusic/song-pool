@@ -23,7 +23,7 @@ rules_version = '2';
 // plain writes by the project owner, checklist/split edits ride the
 // existing owner-write + editor-proposal paths).
 // ---------------------------------------------------------------------------
-// BEFORE PUBLISHING: replace  [redacted-secret]  below with YOUR email
+// BEFORE PUBLISHING: replace  mdnightmusic@gmail.com  below with YOUR email
 // (all lowercase) — the email you sign in with. That makes you site owner.
 // Publish: Firebase console -> Firestore Database -> Rules -> paste all -> Publish.
 //
@@ -47,7 +47,7 @@ service cloud.firestore {
       return request.auth.token.email;
     }
     function isSiteOwner() {
-      return signedIn() && me() == "[redacted-secret]";
+      return signedIn() && me() == "mdnightmusic@gmail.com";
     }
     function allowEntry() {
       return exists(/databases/$(database)/documents/allowlist/$(me()));
