@@ -1214,8 +1214,15 @@ async function saveMyProfile(patch) {
     bio: String(patch.bio ?? "").slice(0, 280),
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
-    photoURL: safeUrl(patch.photoURL ?? myProfile.photoURL),
-    bannerURL: safeUrl(patch.bannerURL ?? myProfile.bannerURL),
+    /* v21: keep typed URLs intact. safeUrl() only accepts https:// or
+       data:image/, so a pasted "example.com/pic.jpg" (or www.…/http://)
+       was silently stored as "" — the field looked filled, saved empty,
+       and the completeness meter never moved (stuck 83%). Any non-empty
+       typed value is kept (trimmed); rendering still uses safeUrl(), so
+       script-y schemes never display or link. Only scheme-like values
+       (javascript:, data:text/html …) are dropped. */
+    photoURL: (() => { const v = String(patch.photoURL ?? myProfile.photoURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
+    bannerURL: (() => { const v = String(patch.bannerURL ?? myProfile.bannerURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
     socials: cleanSocials(patch.socials ?? myProfile.socials),
     accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16"),
     /* v14: per-type notification opt-outs — absent = on (defaults all on). */
@@ -1660,14 +1667,23 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v20";
+const APP_VERSION = "v21";
 const WHATS_NEW = [
+  {
+    version: "v21 — Other people's public notes fixed, slim play button, profile counter unstuck", date: "13 Dec 2026",
+    items: [
+      "<b>Public notes on other people's profiles work again</b> — the tab now reads the public lane and filters to that person, instead of asking Firestore for notes it couldn't prove you may list (the red “Not allowed” you saw on everyone else's profile).",
+      "<b>Song Files play button slimmed way down</b> — the chunky circle is now a small inline ▶ sitting on the title line, no more bulky blob in the file row.",
+      "<b>Profile completeness actually moves now</b> — the meter was stuck at 83% because pasted image URLs that didn't start with https:// were silently saved as empty. Typed values now stick, and the counter counts what you actually filled in.",
+      "<b>No more Notify Me on your own profile</b> — mute toggles live on each person's profile (and Edit profile → Notifications), not on yours."
+    ]
+  },
   {
     version: "v20 — Clickable followers, upload bar that clears, slim Song files", date: "13 Dec 2026",
     items: [
       "<b>Follower / following counts are clickable everywhere</b> — on your profile AND other people's. They open a list (Followers / Following tabs) and tapping a person opens their profile. Your Followers tab opens the same list.",
       "<b>The upload bar clears for real now</b> — when idle the bottom bar hides itself completely (it used to linger as an empty shell), its ✕ actually dismisses it, and a late timer can never resurrect it after a cover or MP3 upload.",
-      "<b>Song files card: one dropdown drives it</b> — pick a track and the card shows that track's file (slim row, no cover art beside it): ▶ beside the title, Cover… / Publish as single / Remove file. The pick sticks through re-renders, and uploads attach to whatever track is picked."
+      "<b>Song files card: one dropdown drives it</b> — pick a track and the card shows that track's file (slim row, no cover art beside it): ▶ beside the title, Publish as single / Remove file. The pick sticks through re-renders, and uploads attach to whatever track is picked. (The old per-file Cover… button is gone in v21 — covers live on the project and on posted singles now.)"
     ]
   },
   {
@@ -2189,24 +2205,15 @@ function audioStripHTML(s, canEdit, focus = false) {
     <!-- v20: no cover thumb here anymore — the row stays slim (title · ▶ · file · actions) -->
     <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> ${src ? spPlayBtnHTML(src, songLabel(s)) : ""} <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
     ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
-      <button type="button" class="small" data-song-cover="${esc(s.id)}">Cover…</button>
       <button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button>
-      <button type="button" class="small danger" data-song-del="${esc(s.id)}">Remove file</button></div>
-      <input type="file" data-song-cover-file="${esc(s.id)}" accept="image/*" style="display:none" aria-label="Cover art">` : ""}
+      <button type="button" class="small danger" data-song-del="${esc(s.id)}">Remove file</button></div>` : ""}
     </div></div>`;
 }
 async function setSongCoverFlow(songId, file) {
-  const p = curProject(); if (!p) return;
-  try {
-    const prepped = await prepareCover(file);
-    const url = await uploadCover(prepped, `covers/songs/${p.id}`);
-    await updateDoc(doc(db, "projects", p.id, "songs", songId), { coverURL: url, updatedBy: email, updatedAt: serverTimestamp() });
-    /* v19: repaint instantly — the songs snapshot would do it, but painting
-       here means the new cover shows even before the snapshot lands. */
-    const local = pj.songs.find(x => x.id === songId); if (local) local.coverURL = url;
-    paintProjectSongs();
-    toast("Cover saved.");
-  } catch (err) { toast(err.message || errText(err), true); }
+  /* v21: per-file covers removed from Song files — covers now live on the
+     PROJECT (project cover art) and on posted singles only. Kept as a no-op
+     so nothing else in the app can resurrect a per-song cover write. */
+  void songId; void file;
 }
 async function publishSongAsSingle(songId) {
   const song = pj.songs.find(s => s.id === songId); if (!song) return;
@@ -2224,13 +2231,6 @@ async function publishSongAsSingle(songId) {
 }
 function wireSongStripActions(rootEl, p, canEdit) {
   wirePlayer(rootEl); /* v14: dark players in track strips + standalone list */
-  rootEl.querySelectorAll("[data-song-cover]").forEach(b => b.onclick = () => {
-    const input = rootEl.querySelector(`[data-song-cover-file="${CSS.escape(b.dataset.songCover)}"]`);
-    if (input) input.click();
-  });
-  rootEl.querySelectorAll("[data-song-cover-file]").forEach(inp => inp.onchange = async () => {
-    const f = inp.files && inp.files[0]; inp.value = ""; if (f) await setSongCoverFlow(inp.dataset.songCoverFile, f);
-  });
   rootEl.querySelectorAll("[data-song-single]").forEach(b => b.onclick = async () => { await run(b, () => publishSongAsSingle(b.dataset.songSingle)); });
   rootEl.querySelectorAll("[data-song-del]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Remove file?")) return;
@@ -2960,12 +2960,10 @@ function renderMyProfilePage() {
       const g = $("#fcFollowingMine"); if (g) g.textContent = `${c.following} following`;
       const slot = $("#pfFollowMuteSlot");
       if (slot) {
-        const snap = await getDocs(collection(db, "users", email, "following"));
-        const people = snap.docs.map(d => d.id).sort();
-        slot.innerHTML = people.length
-          ? `<span class="pf-mute-row">${people.map(pr2 => mutedBtnHTML(pr2, isMutedFor(myProfile, pr2))).join("")}</span>`
-          : `<span class="note" style="margin:0">Follow someone and their mute toggle lands here.</span>`;
-        wireMuteButtons(slot);
+        /* v21: no mute toggles on your OWN profile (you can't mute yourself,
+           and per-person mutes live on each person's profile + Edit profile
+           → Notifications). The slot stays as the counts' right-hand cell. */
+        slot.innerHTML = "";
       }
     } catch (_) {}
   })();
@@ -3096,10 +3094,19 @@ function wireProfileSections(target, opts = {}) {
       });
     };
   }
-  /* public notes */
+  /* public notes — v21: query the PUBLIC lane (provable by the list rule),
+     then filter to this person client-side. The old query filtered by
+     ownerEmail==target on SOMEONE ELSE's profile, which no list rule can
+     prove from the query alone, so Firestore denied the whole listener
+     ("Not allowed" on other people's profiles; own profile worked because
+     ownerEmail==me() IS provable). Own profile keeps the owner lane so it
+     still counts every note I own. */
   const noteList = document.querySelector("[data-notelist]");
-  const unsubNotes = onSnapshot(query(collection(db, "notes"), where("ownerEmail", "==", target)), snap => {
-    const pub = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(n => n.visibility === "public").sort((a, b) => tsOf(b) - tsOf(a));
+  const notesQ = isMine
+    ? query(collection(db, "notes"), where("ownerEmail", "==", target))
+    : query(collection(db, "notes"), where("visibility", "==", "public"));
+  const unsubNotes = onSnapshot(notesQ, snap => {
+    const pub = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(n => n.visibility === "public" && (n.ownerEmail || "").toLowerCase() === String(target).toLowerCase()).sort((a, b) => tsOf(b) - tsOf(a));
     if (!noteList) return;
     noteList.innerHTML = pub.length ? pub.map(n => noteCardHTML(n, profiles)).join("")
       : `<div class="empty">${isMine ? "No public notes yet — make one public in Notes and it'll show up here." : "No public notes yet."}</div>`;

@@ -732,10 +732,15 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
    input/select border + focus ring painted onto the range input — the
    .sp-seek rule above now strips border/shadow, and the pseudo-element
    rules below never drew it. What remains is a clean acid bar + dot. */
-.sp-minibtn{width:32px;height:32px;flex:0 0 auto;border-radius:50%;background:var(--acc,#d4ff00);color:#0b0d10;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:transform .12s ease, box-shadow .12s ease;vertical-align:middle}
-.sp-minibtn svg{width:13px;height:13px;display:block}
-.sp-minibtn:hover{transform:scale(1.08);box-shadow:0 0 0 4px rgba(212,255,0,.22)}
-.sp-minibtn.playing{background:#fff;box-shadow:0 0 0 4px rgba(212,255,0,.30)}
+.sp-minibtn{width:22px;height:22px;min-width:22px;min-height:22px;flex:0 0 auto;border-radius:50%;background:var(--acc,#d4ff00);color:#0b0d10;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:transform .12s ease, box-shadow .12s ease;vertical-align:middle}
+.sp-minibtn svg{width:9px;height:9px;display:block}
+.sp-minibtn:hover{transform:scale(1.1);box-shadow:0 0 0 3px rgba(212,255,0,.22)}
+.sp-minibtn.playing{background:#fff;box-shadow:0 0 0 3px rgba(212,255,0,.30)}
+/* v21: in the Song files rows the play button was reading chunky — drop it
+   to a slim inline triangle that sits on the text line, no glow lift. */
+.songfilerow .sp-minibtn{width:20px;height:20px;min-width:20px;min-height:20px;margin:0 2px;border:0 !important}
+.songfilerow .sp-minibtn svg{width:8px;height:8px}
+.songfilerow .sp-minibtn:hover{transform:none;box-shadow:none;color:#0b0d10}
 .sp-minibtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sp-prev{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:6px 12px 6px 7px;margin-top:8px}
 .sp-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:120;display:flex;align-items:center;gap:12px;width:min(860px,calc(100vw - 24px));background:rgba(13,16,23,.92);border:1px solid rgba(212,255,0,.35);border-radius:999px;padding:8px 14px 8px 8px;box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}

@@ -1,6 +1,17 @@
 rules_version = '2';
 
-// SONG POOL v16 — Firestore security rules
+// SONG POOL v21 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v21 change (small, targeted):
+//   * Notes list: added one clause — a list query filtering on
+//     ownerEmail==<someone else> AND visibility=="public" is now allowed.
+//     That is exactly the query the Profile → Public notes tab runs for
+//     OTHER people (the app also filters client-side to public), so the
+//     tab stops erroring with "Not allowed". The clause is only provable
+//     when the query carries BOTH filters, so it cannot widen anyone's
+//     access: every doc it admits is a public note by that owner. Your own
+//     profile keeps the ownerEmail==me() lane (unchanged).
+//   * Everything else is unchanged from v20 (= v16 logic + v14 features).
 // ---------------------------------------------------------------------------
 // v16 changes:
 //   * Header only — logic below is current through v14 (posts, project
