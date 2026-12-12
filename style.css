@@ -269,6 +269,12 @@ td input::placeholder{color:#55554e}
 td input:focus,td select:focus{outline:none;border-color:var(--acid);background:rgba(200,255,22,.07);box-shadow:0 0 0 3px rgba(200,255,22,.14)}
 td input:disabled,td select:disabled{color:var(--mute)}
 td.title input{font-weight:700;letter-spacing:.2px;text-transform:uppercase}
+/* v19: play button inside the track-title cell, right after the title —
+   the small acid chip hands playback to the shared bottom bar. */
+.titlecell{display:flex;align-items:center;gap:8px;min-width:0}
+.titlecell input{flex:1;min-width:0}
+.titlecell .sp-minibtn{flex:none;width:26px;height:26px;min-height:26px}
+.titlecell .sp-minibtn svg{width:12px;height:12px}
 td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;width:44px;color:var(--dim)}
 .pick{display:flex;gap:4px}
 .pick button{padding:6px 10px;font-size:10.5px;min-height:32px;border-radius:2px;border-color:var(--line-strong);font-family:var(--mono)}

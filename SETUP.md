@@ -1,4 +1,13 @@
-# SONG POOL v17 — setup & update
+# SONG POOL v19 — setup & update
+
+**What's new in v19:**
+- **The tracklist player block is gone** — the full-width audio strip under a track row (the big block in the screenshot) no longer renders. A track with a song file attached now shows a **small ▶ button right beside its title**; pressing it plays in the slim shared player at the bottom of the screen (same as profile singles/posts).
+- **File management moved to the Song files card** — Cover… / Publish as single / Remove file now live in the card below the table, which lists **every** file (standalone + attached, labelled by track). The upload pick still works (pick a track to attach, or leave it read as upload-unlinked).
+- **Project cover: instant + can't be wiped by Save** — uploading a cover now paints the preview the moment the upload finishes (no refresh), and Save cover only ever writes a real URL — an empty box toasts a hint and changes nothing. Removal stays on its own Remove cover button. Owners save directly; editors propose via the tray (unchanged).
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **`firestore.rules` and `storage.rules` are unchanged from v17 — no Firebase publish needed.**
+- **Test:** a track with a file shows ▶ by its title and plays from the bottom bar; upload a project cover (preview appears instantly, no refresh); hit Save cover with an empty URL box (cover stays); open the Song files card and confirm attached files are listed there.
+
+# SONG POOL v17 — setup & update (kept for history)
 
 **What's new in v17:**
 - **Storage uploads fixed properly (project covers + songs, profile pic + banner)** — uploads were still denied with `storage/unauthorized` after v16, because every write depended on cross-database Firestore lookups (allowlist + project docs) that fail closed the moment one errors or misses. v17's `storage.rules` checks the **site owner first with no lookup at all**, then uses single simple `exists()` checks for everyone else. If your last publish didn't clear it, this file will — the owner shortcut finally bypasses the lookups that were denying you.

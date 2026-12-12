@@ -1579,8 +1579,16 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v18";
+const APP_VERSION = "v19";
 const WHATS_NEW = [
+  {
+    version: "v19 — Play buttons by titles, covers that stay put", date: "13 Dec 2026",
+    items: [
+      "<b>No more player blocks in the tracklist</b> — the big full-width player under a track is gone. Tracks with a song file attached now show a small ▶ right beside the title; pressing it plays in the slim player at the bottom of the screen.",
+      "<b>Song files all in one card</b> — Cover… / Publish as single / Remove file moved into the Song files card below the table, for attached and standalone files alike.",
+      "<b>Project covers fix</b> — uploading a cover now shows instantly (no refresh), and Save cover can only ever save a real URL — an empty box just hints and changes nothing. Removing still has its own button."
+    ]
+  },
   {
     version: "v18 — One player, fixed covers, per-person mutes", date: "13 Dec 2026",
     items: [
@@ -2084,10 +2092,13 @@ function songLabel(s) {
   return s.title || (t && t.t) || String(s.fileName || "").replace(/\.[^.]+$/, "") || "Untitled song";
 }
 function audioStripHTML(s, canEdit) {
+  /* v19: no inline player block (the Commander screenshot showed the old
+     full-width strip). Just a small play button beside the title — playback
+     goes to the shared bottom bar, like singles/posts. */
+  const src = audioSrcOf(s);
   return `<div class="track-audio songcard" data-songstrip="${esc(s.id)}" style="margin:8px 0">
     ${coverHTML(s)}
-    <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
-    ${playerHTML(s)}
+    <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> ${src ? spPlayBtnHTML(src, songLabel(s)) : ""} <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
     ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
       <button type="button" class="small" data-song-cover="${esc(s.id)}">Cover…</button>
       <button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button>
@@ -2101,6 +2112,10 @@ async function setSongCoverFlow(songId, file) {
     const prepped = await prepareCover(file);
     const url = await uploadCover(prepped, `covers/songs/${p.id}`);
     await updateDoc(doc(db, "projects", p.id, "songs", songId), { coverURL: url, updatedBy: email, updatedAt: serverTimestamp() });
+    /* v19: repaint instantly — the songs snapshot would do it, but painting
+       here means the new cover shows even before the snapshot lands. */
+    const local = pj.songs.find(x => x.id === songId); if (local) local.coverURL = url;
+    paintProjectSongs();
     toast("Cover saved.");
   } catch (err) { toast(err.message || errText(err), true); }
 }
@@ -2139,6 +2154,11 @@ function paintProjectSongs() {
   const p = curProject(); if (!p) return;
   const r = roleOf(p), canEdit = r === "owner" || r === "editor";
   const orphans = pj.songs.filter(s => !s.trackId || !trackById(s.trackId));
+  /* v19: the track rows no longer carry file blocks, so the Song files card
+     now lists EVERY file — standalone first, then ones attached to a track
+     (labelled with their track). Cover / publish-as-single / remove live here.
+     The upload pick stays (blank = standalone). */
+  const attachedList = pj.songs.filter(s => s.trackId && trackById(s.trackId));
   slot.innerHTML = `<div class="card flush" style="margin-top:16px"><h2>Song files <small>${pj.songs.length} attached</small></h2>
     ${canEdit ? `<div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
       <select id="songAttachTrack" style="flex:1;min-width:190px" aria-label="Attach to track">${pj.tracks.map(t => `<option value="${esc(t.id)}">${esc(t.t || "Untitled track")}</option>`).join("") || '<option value="">(add a track first)</option>'}</select>
@@ -2146,7 +2166,7 @@ function paintProjectSongs() {
       <input type="file" id="songUploadFile" accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
       <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} · pick a track above to attach it there, or upload unlinked.</span>
     </div>` : ""}
-    <div id="songList">${orphans.length ? orphans.map(s => audioStripHTML(s, canEdit)).join("") : `<div class="empty">${canEdit ? "No standalone files — upload above (attach to a track, or clear the track pick to keep it here)." : "No standalone song files."}</div>`}</div>
+    <div id="songList">${pj.songs.length ? orphans.map(s => audioStripHTML(s, canEdit)).join("") + attachedList.map(s => audioStripHTML(s, canEdit)).join("") : `<div class="empty">${canEdit ? "No song files yet — upload above (pick a track to attach it there, or upload unlinked)." : "No song files."}</div>`}</div>
   </div>`;
   const upBtn = slot.querySelector("#songUploadBtn"), upFile = slot.querySelector("#songUploadFile");
   if (upBtn && upFile) upBtn.onclick = () => upFile.click();
@@ -2183,27 +2203,54 @@ function paintProjectCover() {
   </div>`;
   const up = slot.querySelector("#projCoverUpload"), fi = slot.querySelector("#projCoverFile");
   if (up && fi) up.onclick = () => fi.click();
-  const save = async url => {
-    /* v18: an empty field must NEVER wipe the cover — the old Save-cover
-       click wrote coverURL:"" whenever the URL box was empty (it re-renders
-       blank on every realtime paint), so the cover vanished. Now an empty
-       or invalid URL is ignored with a hint; removal needs the explicit
-       Remove button below. */
-    const raw = String(url || "").trim();
-    if (!raw) { toast("Paste a cover image URL, or use Upload image — nothing changed.", true); return; }
-    const clean = safeUrl(raw);
-    if (!clean) { toast("That doesn't look like an image URL — starts with https:// or upload a file.", true); return; }
-    if (roleOf(p) === "owner") {
-      try { await updateDoc(doc(db, "projects", p.id), { coverURL: clean }); toast("Project cover saved."); }
-      catch (err) { toast(errText(err), true); }
-    } else {
+  /* v19 — two cover bugs, both fixed at the root:
+     (1) STALE PREVIEW: paintProjectCover() re-renders on every realtime
+         snapshot of the projects list. If the FIRST snapshot after the
+         upload lands BEFORE the coverURL write commits (or the "light"
+         paint is skipped), the box re-rendered blank and the new cover
+         preview never appeared until refresh. Fix: paint the new cover
+         IMMEDIATELY after a successful save/upload (optimistic local
+         update), then let the snapshot repaint confirm it. Also re-point
+         the URL input so it shows the saved URL without a refresh.
+     (2) SAVE WIPES IT: when the (stale) URL box reads empty, Save used to
+         write coverURL:"". v18 toasted instead, but the stale/blank box made
+         the whole control feel broken. Now: Save is a pure setter — it only
+         ever writes a non-empty, validated URL; an empty box is a friendly
+         no-op toast and NEVER touches the stored cover. Removal is only via
+         the explicit Remove cover button. */
+  const saveCoverUrl = async url => {
+    const clean = safeUrl(String(url || "").trim());
+    if (!clean) { toast("Paste an image URL (https://…) or use Upload image — your current cover is unchanged.", true); return false; }
+    if (roleOf(p) === "editor") {
       await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: clean }, summary: "Set project cover" });
+      return true;
     }
+    await updateDoc(doc(db, "projects", p.id), { coverURL: clean });
+    p.coverURL = clean; /* optimistic: the very same object the previews read */
+    paintProjectCover(); /* instant repaint — no waiting for the snapshot */
+    toast("Project cover saved.");
+    return true;
   };
   const saveBtn = slot.querySelector("#projCoverSave");
-  if (saveBtn) saveBtn.onclick = e => run(e.currentTarget, async () => { const inp = slot.querySelector("#projCoverUrl"); await save(inp ? inp.value.trim() : ""); });
+  if (saveBtn) saveBtn.onclick = e => run(e.currentTarget, async () => {
+    const inp = slot.querySelector("#projCoverUrl");
+    await saveCoverUrl(inp ? inp.value : "");
+  });
   if (fi) fi.onchange = async () => { const f = fi.files && fi.files[0]; fi.value = ""; if (!f) return;
-    await run(saveBtn, async () => { const prepped = await prepareCover(f); const url = await uploadCover(prepped, `covers/projects/${p.id}`, slot); await save(url); }); };
+    await run(saveBtn, async () => {
+      const prepped = await prepareCover(f);
+      const url = await uploadCover(prepped, `covers/projects/${p.id}`, slot);
+      if (!url) throw new Error("Upload returned no URL — try again, or paste an image URL instead.");
+      /* instant preview from the just-uploaded blob, then save */
+      const preview = slot.querySelector(".projcover-edit .songcover, .projcover-edit .emptycover");
+      if (preview) {
+        const img = document.createElement("img");
+        img.className = "songcover"; img.src = url; img.alt = ""; img.referrerPolicy = "no-referrer";
+        preview.replaceWith(img);
+      }
+      const inp = slot.querySelector("#projCoverUrl"); if (inp) inp.value = url;
+      await saveCoverUrl(url); /* validates (Storage URLs pass), writes, repaints with the saved URL */
+    }); };
   /* v18: removing a cover is now its own explicit button (confirm-gated) —
      Save cover can no longer clear it by accident. */
   const rmBtn = slot.querySelector("#projCoverRemove");
@@ -2211,7 +2258,7 @@ function paintProjectCover() {
     if (!confirmClick(rmBtn, "Remove cover?")) return;
     void (async () => {
       if (roleOf(p) === "owner") {
-        try { await updateDoc(doc(db, "projects", p.id), { coverURL: "" }); toast("Cover removed."); }
+        try { await updateDoc(doc(db, "projects", p.id), { coverURL: "" }); p.coverURL = ""; paintProjectCover(); toast("Cover removed."); }
         catch (err) { toast(errText(err), true); }
       } else {
         await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: "" }, summary: "Remove project cover" });
@@ -2246,8 +2293,14 @@ function paintTracks() {
       const rules = splitRulesFor(p);
       const sp = splitsFor(row, rules);
       const locked = !canEdit;
+      /* v19: a tiny play button right after the title when this track has a
+         song file — playback hands off to the shared bottom bar. The old
+         full-width audio strip row under the track is GONE; file management
+         (cover / publish as single / remove) lives in the Song files card. */
+      const rowSongs = pj.songs.filter(s => s.trackId === row.id);
+      const rowPlay = rowSongs.map(s => { const src = audioSrcOf(s); return src ? spPlayBtnHTML(src, songLabel(s)) : ""; }).join("");
       tr.innerHTML = `<td class="num">${i+1}</td>
-        <td class="title"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title"></td>
+        <td class="title"><span class="titlecell"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title">${rowPlay}</span></td>
         <td><input data-k="p" value="${esc(row.p)}" ${locked ? "disabled" : ""} aria-label="Producers"></td>
         <td><input data-k="f" value="${esc(row.f)}" placeholder="none" ${locked ? "disabled" : ""} aria-label="Feature"></td>
         <td style="width:64px"><input data-k="bpm" value="${esc(row.bpm)}" ${locked ? "disabled" : ""} aria-label="BPM"></td>
@@ -2265,18 +2318,10 @@ function paintTracks() {
       const delBtn = tr.querySelector(".del");
       if (delBtn) delBtn.onclick = () => deleteTrackFlow(p, row, delBtn);
       tb.appendChild(tr);
-      /* v11: audio strip under the row — songs attached to this track */
-      const attached = pj.songs.filter(s => s.trackId === row.id);
-      if (attached.length) {
-        const sr = document.createElement("tr");
-        sr.className = tr.className;
-        sr.innerHTML = `<td colspan="11">${attached.map(s => audioStripHTML(s, canEdit)).join("")}</td>`;
-        tb.appendChild(sr);
-        wireSongStripActions(sr, p, canEdit);
-      }
     });
     if (!tb.children.length) tb.innerHTML = `<tr><td colspan="11"><div class="empty">No ${esc(pj.filter)} tracks.</div></td></tr>`;
   }
+  wirePlayer(tb); /* v19: wire the in-title play buttons to the bottom bar */
   const st = $("#pjStamp"); if (st) st.textContent = "SAVED " + pj.tracks.length + "/" + pj.tracks.length;
 }
 async function saveTrackField(p, row, key, value) {
