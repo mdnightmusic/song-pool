@@ -1,4 +1,23 @@
-# SONG POOL v3 — setup & update guide
+# SONG POOL v4 — setup & update guide
+
+**What's new in v4 (this update — the touch-ups from Claude's screenshot pass):**
+- **Messages list stuck on "Loading…" — FIXED.** The conversations query asked
+  Firestore to sort by `updatedAt` server-side, which needs a composite index
+  that was never created, so it errored silently forever. v4 sorts in the
+  browser instead (no index, no Firebase console visit needed) and now shows a
+  real error message if loading ever fails again.
+- **DM header showed the email twice** (name line + same email underneath) —
+  now the email only appears when it's different from the display name.
+  Same fix applied to thread list, friends list and friend requests.
+- **Tracklist columns are resizable.** Drag any column's right edge in the
+  header to make it wider/narrower (Track, Producer(s), Feature, BPM, Key,
+  Length, Status, Pick, Splits). Widths save in your browser; double-click an
+  edge to reset that column. The table no longer squeezes columns off-screen.
+- **Notes title placeholder** no longer says "Chorus idea for DUCK" — neutral
+  "Give your note a title…".
+
+Everything else is unchanged from v3: same dark studio look, same PEREGRINE
+layout, approval tray for editors, People/friends, send-project DMs, notes.
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
@@ -23,16 +42,17 @@ Features (unchanged from v2, all working against the new rules):
 
 ---
 
-## If you already have v1/v2 set up — the short update path (5 minutes)
+## If you already have v3 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v3` → **Commit changes**.
+   drag in all 6 files from `song-pool-v4` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules (the important bit)**: open the NEW `firestore.rules` in
-   Notepad, make sure your own email is in it where `you@example.com` was
-   (all lowercase) — if you already changed it in v2, re-check this copy.
-   Then Firebase Console → **Firestore Database → Rules** → delete everything
+2. **Firebase rules**: v4 rules are unchanged from v3, so if you already
+   published the v3 `firestore.rules` you can skip re-publishing. If you
+   never did (or aren't sure), open `firestore.rules`, make sure your own
+   email is in it where `you@example.com` was (all lowercase), then
+   Firebase Console → **Firestore Database → Rules** → delete everything
    in the box → paste the whole file → **Publish**.
 3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
    your existing projects, team and notes carry over.

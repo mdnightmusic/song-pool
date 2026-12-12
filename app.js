@@ -144,6 +144,12 @@ async function ensureProfile() {
 function displayLabel(em, profiles = {}) {
   const pr = profiles[em]; return (pr && pr.displayName) || (em === email ? myName : "") || em;
 }
+// Second line under a name: the email ONLY when it adds info (i.e. the
+// label isn't already the email). Stops "name@email.com / name@email.com".
+function subLabel(em, profiles = {}) {
+  const label = displayLabel(em, profiles);
+  return label !== em ? em : "";
+}
 function startProjects() {
   const q = query(collection(db, "projects"), where("members", "array-contains", email));
   unsubProjects = onSnapshot(q, snap => {
@@ -366,8 +372,9 @@ function renderProject(id) {
         <span class="tip">${r === "owner" ? "Edits save live for the whole team. Producers: separate with “ x ”." : canEdit ? "Your edits go to the owner for approval (tray below). Producers: “ x ”." : "You can view the pool. Editors’ changes wait for the owner’s approval."}</span>
       </div>
 
-      <div class="tablewrap"><table>
-        <thead><tr><th>#</th><th>Track</th><th>Producer(s)</th><th>Feature</th><th>BPM</th><th>Key</th><th>Length</th><th>Status</th><th>Pick</th><th>Splits</th><th></th></tr></thead>
+      <p class="note" style="margin:0 0 8px">Tip: drag a column edge to resize it — widths save in this browser. Double-click an edge to reset.</p>
+      <div class="tablewrap" id="tableWrap"><table class="trk" id="trkTable">
+        <thead><tr><th>#</th><th data-col="t">Track</th><th data-col="p">Producer(s)</th><th data-col="f">Feature</th><th data-col="bpm">BPM</th><th data-col="k">Key</th><th data-col="len">Length</th><th data-col="s">Status</th><th data-col="pick">Pick</th><th data-col="split">Splits</th><th></th></tr></thead>
         <tbody id="rows"><tr><td colspan="11" class="empty">Loading tracklist…</td></tr></tbody>
       </table></div>
 
@@ -426,6 +433,50 @@ function wireProject(p) {
     catch (err) { toast(errText(err), true); }
   };
   void r0;
+  wireColumnResize();
+}
+/* ---------- resizable tracklist columns (per-browser, saved) ---------- */
+const COL_DEFAULTS = { t: 190, p: 200, f: 130, bpm: 72, k: 96, len: 84, s: 196, pick: 150, split: 210 };
+let colWidths = {};
+try { colWidths = JSON.parse(localStorage.getItem("sp_colwidths_v4") || "{}") || {}; } catch (_) { colWidths = {}; }
+COL_DEFAULTS && Object.entries(COL_DEFAULTS).forEach(([k, d]) => { if (!colWidths[k]) colWidths[k] = d; });
+function saveColWidths() { try { localStorage.setItem("sp_colwidths_v4", JSON.stringify(colWidths)); } catch (_) {} applyColWidths(); }
+function applyColWidths() {
+  const table = $("#trkTable"); if (!table) return;
+  const parts = ["44px"];
+  ["t","p","f","bpm","k","len","s","pick","split"].forEach(k => parts.push((colWidths[k] || COL_DEFAULTS[k]) + "px"));
+  parts.push("44px");
+  table.style.width = "max-content";
+  table.style.minWidth = "100%";
+  const colgroup = table.querySelector("colgroup");
+  if (colgroup) [...colgroup.children].forEach((c, i) => { c.style.width = parts[i] || ""; });
+  else {
+    const cg = document.createElement("colgroup");
+    parts.forEach(w => { const c = document.createElement("col"); c.style.width = w; cg.appendChild(c); });
+    table.insertBefore(cg, table.firstChild);
+  }
+}
+function wireColumnResize() {
+  applyColWidths();
+  const table = $("#trkTable"); if (!table || table.dataset.resizeWired) return;
+  table.dataset.resizeWired = "1";
+  const keys = ["t","p","f","bpm","k","len","s","pick","split"];
+  table.querySelectorAll("th[data-col]").forEach(th => {
+    const key = th.dataset.col, idx = keys.indexOf(key);
+    const handle = document.createElement("span");
+    handle.className = "colhandle"; handle.title = "Drag to resize · double-click to reset"; handle.setAttribute("aria-hidden", "true");
+    th.appendChild(handle);
+    handle.addEventListener("pointerdown", ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const startX = ev.clientX, startW = colWidths[key] || COL_DEFAULTS[key];
+      handle.setPointerCapture && ev.pointerId != null && handle.setPointerCapture(ev.pointerId);
+      const move = e2 => { colWidths[key] = Math.max(52, Math.min(560, Math.round(startW + (e2.clientX - startX)))); applyColWidths(); };
+      const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveColWidths(); };
+      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
+      void idx;
+    });
+    handle.addEventListener("dblclick", ev => { ev.preventDefault(); colWidths[key] = COL_DEFAULTS[key]; saveColWidths(); });
+  });
 }
 async function maybeSeed(id) {
   if (pj.seeded) return;
@@ -692,7 +743,7 @@ function renderPeople() {
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
     el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row"><span class="avatar">${esc(initials(displayLabel(em, profiles)))}</span>
-      <div class="grow"><b>${esc(displayLabel(em, profiles))}</b><small>${esc(em)}</small></div>
+      <div class="grow"><b>${esc(displayLabel(em, profiles))}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a></div>`).join("")
       : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
   };
@@ -702,7 +753,7 @@ function renderPeople() {
     const out = reqs.filter(r => r.from === email && r.status === "pending");
     $("#reqCount").textContent = inc.length ? `(${inc.length})` : "";
     el.innerHTML = (inc.map(r => `<div class="row"><span class="avatar">${esc(initials(displayLabel(r.from, profiles)))}</span>
-        <div class="grow"><b>${esc(displayLabel(r.from, profiles))}</b><small>${esc(r.from)}</small></div>
+        <div class="grow"><b>${esc(displayLabel(r.from, profiles))}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
         <button class="small ok" data-accept="${esc(r.from)}">Accept</button><button class="small" data-decline="${esc(r.from)}">Decline</button></div>`).join("")
       + out.map(r => `<div class="row"><div class="grow"><b>${esc(displayLabel(r.to, profiles))}</b><small>request sent · ${esc(r.to)}</small></div><span class="badge pending">waiting</span></div>`).join(""))
       || '<div class="empty">No requests waiting.</div>';
@@ -772,15 +823,25 @@ function renderMessages(openWith = null) {
     const el = $("#threads"); if (!el) return;
     el.innerHTML = threads.length ? threads.map(t => {
       const other = t.participants.find(x => x !== email) || "";
-      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}"><b>${esc(displayLabel(other, profiles))}</b><br><small>${esc(other)}${t.lastMessage ? " · " + esc(String(t.lastMessage).slice(0,40)) : ""}</small></button>`;
+      const sub = subLabel(other, profiles);
+      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}"><b>${esc(displayLabel(other, profiles))}</b>${sub ? `<br><small>${esc(sub)}</small>` : ""}${t.lastMessage ? `<br><small>${sub ? "" : ""}${esc(String(t.lastMessage).slice(0,40))}</small>` : ""}</button>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
   };
-  routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email), orderBy("updatedAt", "desc")), snap => {
-    threads = snap.docs.map(d => d.data());
+  // NOTE: no orderBy() here on purpose. A where("participants","array-contains")
+  // + orderBy("updatedAt") query needs a composite Firestore index; without it
+  // the listener errored silently and the list sat on "Loading…" forever.
+  // We sort client-side instead — correct at this app's scale, zero setup.
+  routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
+    threads = snap.docs.map(d => ({ id: d.id, ...d.data() }))
+      .sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : tsOf(b)) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : tsOf(a))));
     paintThreads();
     if (active) paintChat(false);
-  }, () => {}));
+  }, e => {
+    console.warn("dms list", e);
+    const el = $("#threads");
+    if (el) el.innerHTML = `<div class="empty">Couldn't load conversations (${esc(e.code || e.message || "error")}).<br>Publish the new <b>firestore.rules</b> from this download, then reload.</div>`;
+  }));
   $("#newDm").onsubmit = ev => { ev.preventDefault();
     const em = $("#newEmail").value.trim().toLowerCase();
     if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
@@ -792,7 +853,7 @@ function renderMessages(openWith = null) {
     const id = dmId(email, active);
     const mine = projects.filter(p => isMember(p));
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:3px solid var(--ink)"><b>${esc(displayLabel(active, profiles))}</b> <small style="color:var(--mute)">${esc(active)}</small></div>
+      <div style="padding:12px 14px;border-bottom:3px solid var(--ink)"><b>${esc(displayLabel(active, profiles))}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute)">${esc(subLabel(active, profiles))}</small>` : ""}</div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <form id="shareF" class="chatform" style="border-top:2px dashed #bbb">
         <select id="shareProj" aria-label="Project to send" style="flex:1;min-width:120px">${mine.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${roleOf(p) === "owner" ? " (yours)" : ""}</option>`).join("") || '<option value="">No projects yet</option>'}</select>
@@ -850,7 +911,7 @@ function renderNotes() {
     <div class="grid2">
       <div class="card flush"><h3>New note</h3>
         <form id="noteF">
-          <label>Title<input id="nTitle" maxlength="120" required placeholder="e.g. Chorus idea for DUCK"></label>
+          <label>Title<input id="nTitle" maxlength="120" required placeholder="Give your note a title…"></label>
           <label>Note<textarea id="nBody" rows="4" maxlength="4000" required placeholder="Write it here…"></textarea></label>
           <label>Who can see it?
             <select id="nVis"><option value="private">Private — only me</option><option value="public">Public — everyone on the site</option><option value="shared">Shared — one person (below)</option></select></label>
