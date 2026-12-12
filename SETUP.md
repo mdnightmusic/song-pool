@@ -1,6 +1,57 @@
-# SONG POOL v10 — setup & update
+# SONG POOL v13 — setup & update
 
-**What's new in v10:**
+**What's new in v13:**
+- **MP3-only song uploads (for now)** — project song files, profile singles and song posts now accept **.mp3 only** (up to 50 MB). The file pickers, the upload check and `storage.rules` all refuse other audio types, and the error tells you to export an .mp3. WAV/FLAC/OGG/M4A can come back later once Storage is proven with testers.
+- **Playing already streams** — the players stream from Firebase Storage (`<audio preload="none">`): press play and playback starts as data arrives; nobody downloads the whole file to listen. Anything uploaded in v11/v12 (any format) still plays.
+- **What to re-publish:** upload all 7 files to GitHub, then publish the new `storage.rules` (Storage → Rules → Publish). `firestore.rules` is unchanged in v13.
+- **Test:** try uploading a WAV (should explain itself), then upload a real MP3 (progress bar, then plays in place).
+
+# SONG POOL v12 — setup & update
+
+**What's new in v12:**
+- **Firebase Storage is wired up** — new song files (up to **50 MB**, full-length tracks), singles, song posts, cover art, avatar/banner uploads and DM attachments (10 MB) now upload to **Firebase Storage** with a progress bar, instead of squeezing inside Firestore docs. The doc stores only the download URL + metadata.
+- **Old clips still play** — anything uploaded in v11 as an in-doc clip keeps playing exactly as before (playback reads the Storage URL first, then the old data URL).
+- **Same permissions** — `storage.rules` mirrors the Firestore boundaries: project members read project audio, editors write; DM files are participants-only; singles/posts are approved-user readable. Size/type caps are enforced in both the rules and the app.
+- **One-time setup (you, ~2 minutes):**
+  1. **Enable Storage:** Firebase console → **Build → Storage → Get started** (pick the default bucket `song-pool.firebasestorage.app`, Start in production mode).
+  2. **Publish storage rules:** Storage → **Rules** tab → delete everything → paste the whole included `storage.rules` → **Publish**. (Its site-owner line already has your email — if you ever change it, keep it in sync with `firestore.rules`.)
+  3. **Publish firestore.rules too** if you haven't yet for v11 (posts/songs/singles) — this download's copy matches v11; publishing it again is harmless.
+  4. GitHub: upload all 7 files from `song-pool-v12\` (the 6 usual + `storage.rules`), commit, hard-refresh (Ctrl+Shift+R).
+  5. Test: project → Song files → upload a real mp3 (watch the progress bar), play it; Edit profile → upload a picture; chat → attach a file.
+
+# SONG POOL v11 — setup & update
+
+**What's new in v11:**
+- **Posts on profiles** — profile pages now have **Posts / Singles / Public
+  notes** tabs. Post thoughts, projects and songs from your own profile;
+  everyone approved can **like, comment and reshare** them, and reshares land
+  on the resharing person's profile with a link back to the original.
+- **Public notes on profiles** — your public notes show under the Public
+  notes tab on your profile (and on everyone else's too).
+- **Song files in projects** — each project has a **Song files** section:
+  upload audio (mp3/wav/ogg/m4a/flac, up to ~700 KB), attach it to a
+  tracklist track (it plays in that row) or keep it standalone. Owners and
+  editors upload directly; editors can also propose via the tray.
+- **Singles** — publish any uploaded song, or a fresh file from your profile's
+  Singles tab, as a **single** with its own cover art. Singles play right on
+  the profile and in the Posts feed.
+- **Cover art** — every song can carry artwork (upload or paste a URL), and
+  each project has **one cover** shown on its page and in your project list.
+- **Popup fixes** — Edit profile again closes on a clean click outside (but
+  never mid-drag while selecting text), the live preview is a compact mini
+  row that fits beside the socials, and What's New scrolls properly from
+  the top.
+- **Where do files live?** In v11 they rode *inside* Firestore docs
+  (~700 KB cap). **v12 moves new uploads to Firebase Storage** (50 MB) —
+  see the v12 section at the top. v11 clips already in docs still play.
+
+**Uploading v11 — two steps this time:**
+1. GitHub: upload all 6 files from `song-pool-v11\` to the repo, commit.
+2. **Publish the new `firestore.rules`** in Firebase (Firestore → Rules →
+   Publish) — v11 adds the posts, project-songs and singles rules; without
+   them those sections will show permission errors.
+
+**What's new in v10 (carried over):**
 - **Tap anyone to view their profile** — display names (and avatars in most
   rows) in Friends search, your friends list, friend requests, project Team
   rows, chat headers/thread stamps and note authors are now links to that
@@ -287,7 +338,8 @@ which numbered test step fails.
    selection intact. **Admin → Verify accounts:** search your own email —
    **Verify ✓** should be offered on your own row now, and the blue tick
    appears beside your name everywhere.
-9. Resize the browser / try your phone: everything should reflow cleanly,
+10. **Storage (v12):** in a project, Song files → upload a full mp3 (2–5 MB) — a progress bar fills, then it plays in place. Upload a cover image on the song and on the project. Edit profile → upload a picture and a banner. In Messages, attach a photo and a small audio file. If any upload fails with a Storage message, the bucket/rules aren't published yet — redo the v12 setup steps at the top.
+11. Resize the browser / try your phone: everything should reflow cleanly,
    the tracklist scrolls sideways on small screens instead of breaking.
 
 If any step fails, tell me the step number + any red text. "Not allowed" =

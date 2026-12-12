@@ -1,4 +1,4 @@
-// SONG POOL v10 · sign-in, allowlist, projects, live tracklist with owner approvals,
+// SONG POOL v12 · sign-in, allowlist, projects, live tracklist with owner approvals,
 // team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio/socials), Messages, Notes + comments.
 // v9 = profile polish: thin divider under email, real brand-logo social icons,
 // live repaint after saving (no refresh), Main link accepts bare domains,
@@ -19,6 +19,9 @@ import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection,
   query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {
+  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
 
 /* ---------- helpers ---------- */
@@ -171,21 +174,372 @@ function fileToDataUrlRaw(file) {
     r.readAsDataURL(file);
   });
 }
+
+/* ---------- v12: Firebase Storage ----------
+   New files upload to Storage (resumable, with progress); the Firestore
+   doc then stores only the download URL + small metadata. Docs written
+   before v12 kept a dataUrl inside the doc — playback code reads
+   audioUrl || dataUrl, so those still play untouched.
+   Path scheme mirrors the Firestore boundaries in storage.rules:
+     projects/{pid}/songs/{fileId}        project members read, editors write
+     users/{email}/singles/{fileId}       approved read, owner (+project editors) write
+     users/{email}/profile/{kind}         owner only (avatar/banner)
+     covers/projects/{pid}/{fileId}       covers for a project (read like the project)
+     covers/songs/{pid}/{fileId}          per-song covers (read like the project)
+     covers/singles/{email}/{fileId}      single covers (approved read)
+     covers/posts/{author}/{fileId}       song-post covers (approved read)
+     dms/{dmId}/{fileId}                  DM participants only
+   fileId = a Firestore doc id minted client-side (doc(collection).id) so
+   the Storage object and its doc line up, and a retried upload overwrites
+   the same object instead of duplicating. */
+const SONG_MAX_V12 = 50 * 1024 * 1024;
+const FILE_MAX_V12 = 10 * 1024 * 1024;
+const audioSrcOf = d => (d && (safeUrl(d.audioUrl) || (typeof d.dataUrl === "string" && d.dataUrl.startsWith("data:audio/") ? d.dataUrl : ""))) || "";
+const fileSrcOf = d => (d && (safeUrl(d.fileUrl) || (typeof d.dataUrl === "string" && d.dataUrl.startsWith("data:") ? d.dataUrl : ""))) || "";
+const safeName = s => String(s || "file").replace(/[^\w.\-]+/g, "_").slice(-80) || "file";
+const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(36).slice(2) + Date.now().toString(36));
+function storageReady() { return !!storage; }
+function storageErrText(e) {
+  const c = (e && e.code) || "";
+  if (c === "storage/unauthorized" || c === "storage/unauthenticated")
+    return "Storage said no. Turn Storage ON in Firebase (Build → Storage → Get started), publish the included storage.rules, then try again.";
+  if (c === "storage/quota-exceeded" || c === "storage/retry-limit-exceeded" || c === "storage/maximum-file-size-exceeded")
+    return "That upload is over the free-plan storage limit (or the file is too big). Try a smaller file, or check Firebase → Usage.";
+  if (c === "storage/object-not-found" || c === "storage/bucket-not-found")
+    return "No Storage bucket yet. Firebase console → Build → Storage → Get started (creates song-pool.firebasestorage.app), then try again.";
+  return (e && e.message) || String(e);
+}
+function uploadTo(path, file, onProg) {
+  return new Promise((resolve, reject) => {
+    if (!storage) return reject(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload."));
+    const task = uploadBytesResumable(sref(storage, path), file, { contentType: file.type || "application/octet-stream" });
+    task.on("state_changed",
+      snap => { if (onProg) { try { onProg(snap.bytesTransferred, snap.totalBytes); } catch (_) {} } },
+      err => reject(new Error(storageErrText(err))),
+      async () => { try { resolve(await getDownloadURL(task.snapshot.ref)); } catch (e) { reject(new Error(storageErrText(e))); } });
+  });
+}
+async function deleteStored(urlOrPath) {
+  if (!storage || !urlOrPath) return;
+  try {
+    let r = null;
+    if (/^https:\/\//i.test(urlOrPath)) r = sref(storage, urlOrPath);
+    else if (String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
+    if (r) await deleteObject(r);
+  } catch (_) {}
+}
+function upProgEl(fileName, pct) {
+  return `<div class="upbar" role="status"><span class="upbar-name">Uploading ${esc(fileName || "file")}…</span><span class="upbar-track"><i style="width:${pct || 0}%"></i></span><span class="upbar-pct">${pct || 0}%</span></div>`;
+}
+function paintUpBar(slotEl, fileName, done, total) {
+  if (!slotEl) return;
+  const pct = total ? Math.min(100, Math.round(done / total * 100)) : 0;
+  const box = slotEl.querySelector("[data-upbar]") || (() => {
+    const d = document.createElement("div"); d.setAttribute("data-upbar", "1"); slotEl.appendChild(d); return d;
+  })();
+  box.innerHTML = upProgEl(fileName, pct);
+}
+/* Image -> Blob (keeps the v11 in-browser resize; the blob goes to
+   Storage instead of a data URL going into the doc). Falls back to the
+   raw file when the image can't be decoded. */
+function imageToBlob(file, maxSide) {
+  return new Promise(resolve => {
+    if (!file || !file.type || !file.type.startsWith("image/")) return resolve(file);
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const c = document.createElement("canvas");
+        c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(b => resolve(b || file), "image/jpeg", 0.82);
+      } catch (_) { URL.revokeObjectURL(url); resolve(file); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
+    img.src = url;
+  });
+}
+
 const fmtSize = n => !n ? "0 B" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
 /* DM file limits: Firestore docs cap at ~1MiB and whole docs are pulled by
    every listener, so attachments ride as data URLs with a hard size cap.
    Images are resized/compressed (in their own thread); audio/text are
    sent as-is up to the cap and stay downloadable in the chat. */
-const DM_FILE_MAX = 700 * 1024;
-async function prepareDmFile(file) {
+const DM_FILE_MAX = FILE_MAX_V12; /* v12: attachments go to Storage (10 MB), not inside the message doc */
+async function prepareDmFile(file, dmPath, slotEl) {
   if (!file) throw new Error("No file selected.");
-  if (file.type && file.type.startsWith("image/")) {
-    const dataUrl = await fileToDataUrl(file, 1280);
-    return { fileName: file.name || "image.jpg", fileType: "image/jpeg", fileSize: Math.round(dataUrl.length * 0.75), isImage: true, dataUrl };
-  }
-  if (file.size > DM_FILE_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — attachments cap at ${fmtSize(DM_FILE_MAX)} (Firestore stores them inside the message). Images get resized down automatically.`);
-  const dataUrl = await fileToDataUrlRaw(file);
-  return { fileName: file.name || "file", fileType: file.type || "application/octet-stream", fileSize: file.size, isImage: false, dataUrl };
+  const isImg = !!(file.type && file.type.startsWith("image/"));
+  if (!isImg && file.size > DM_FILE_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — attachments cap at ${fmtSize(DM_FILE_MAX)}. Compress it or send a smaller file.`);
+  const blob = isImg ? await imageToBlob(file, 1280) : file;
+  if (blob.size > DM_FILE_MAX) throw new Error(`“${file.name}” is still ${fmtSize(blob.size)} after resizing — attachments cap at ${fmtSize(DM_FILE_MAX)}.`);
+  const path = `dms/${dmPath}/${uid()}_${safeName(file.name || "file")}`;
+  const url = await uploadTo(path, blob, (d, t) => paintUpBar(slotEl, file.name, d, t));
+  const box = slotEl && slotEl.querySelector("[data-upbar]"); if (box) box.innerHTML = "";
+  return { fileName: file.name || "file", fileType: blob.type || file.type || "application/octet-stream", fileSize: blob.size, isImage: isImg, fileUrl: url, storagePath: path };
+}
+
+/* ---------- v11: posts, song files & cover art ----------
+   Posts live in a top-level `posts` collection (kind: thought|project|song|direct),
+   each with `likes` (emails array) and a `comments` subcollection. Reshares are
+   posts with kind "reshare" pointing at `reshareOf`. Song audio files ride in
+   projects/{id}/songs and users/{email}/singles as compressed data URLs —
+   same pattern the DM attachments use (Firestore docs cap at ~1MiB, so songs
+   here are deliberately short/lo-fi sized). Covers are resized images. */
+const SONG_MAX = SONG_MAX_V12; /* v12: songs live in Storage — 50 MB cap, real tracks fit */
+const COVER_MAX_SIDE = 640;
+const fmtWhen = ts => {
+  const t = ts && ts.toMillis ? ts.toMillis() : (ts instanceof Date ? ts.getTime() : 0);
+  if (!t) return "";
+  const d = new Date(t), now = Date.now(), diff = now - t;
+  if (diff < 60000) return "now";
+  if (diff < 3600000) return Math.floor(diff / 60000) + "m";
+  if (diff < 86400000) return Math.floor(diff / 3600000) + "h";
+  if (diff < 604800000) return Math.floor(diff / 86400000) + "d";
+  return d.toLocaleDateString();
+};
+const AUDIO_MIME_OK = t => /audio\/mpeg/i.test(String(t || "")) || /\.mp3$/i.test(String(t || ""));
+async function prepareSongFile(file, pathPrefix, slotEl) {
+  if (!file) throw new Error("No file selected.");
+  if (!AUDIO_MIME_OK(file.type) && !AUDIO_MIME_OK(file.name)) throw new Error("MP3 only for now — export your track as .mp3 and try again.");
+  if (file.size > SONG_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — song uploads cap at ${fmtSize(SONG_MAX)} (Storage free tier). Export a shorter/lower-bitrate version and try again.`);
+  if (!storageReady()) return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, dataUrl: await fileToDataUrlRaw(file), legacy: true };
+  const path = `${pathPrefix}/${uid()}_${safeName(file.name || "song.mp3")}`;
+  const url = await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t));
+  const box = slotEl && slotEl.querySelector("[data-upbar]"); if (box) box.innerHTML = "";
+  return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, audioUrl: url, storagePath: path };
+}
+async function prepareCover(file) {
+  if (!file) return "";
+  if (file.type && !file.type.startsWith("image/")) throw new Error("Cover art must be an image.");
+  const blob = await imageToBlob(file, COVER_MAX_SIDE);
+  return { blob, fileName: file.name || "cover.jpg", fileType: blob.type || "image/jpeg", fileSize: blob.size };
+}
+async function uploadCover(prepped, pathPrefix, slotEl) {
+  if (!prepped) return "";
+  if (!storageReady()) return await fileToDataUrlRaw(prepped.blob);
+  const path = `${pathPrefix}/${uid()}_${safeName(prepped.fileName || "cover.jpg")}`;
+  const url = await uploadTo(path, prepped.blob, (d, t) => paintUpBar(slotEl, prepped.fileName || "cover", d, t));
+  const box = slotEl && slotEl.querySelector("[data-upbar]"); if (box) box.innerHTML = "";
+  return url;
+}
+const coverPreviewUrl = c => !c ? "" : (typeof c === "string" ? c : URL.createObjectURL(c.blob));
+const coverOf = d => (d && safeUrl(d.coverURL)) || "";
+function coverHTML(d, cls = "songcover") {
+  const url = coverOf(d);
+  if (url) return `<img class="${esc(cls)}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'emptycover ${esc(cls)}\\' aria-hidden=\\'true\\'>♪</span>'">`;
+  return `<span class="emptycover ${esc(cls)}" aria-hidden="true">♪</span>`;
+}
+function authorOf(em, profiles = {}) {
+  const pr = profiles[em] || (em === email ? myProfile : null);
+  return { name: (pr && pr.displayName) || (em === email ? myName : "") || em.split("@")[0], pr };
+}
+/* Reshare renders its target: a mini quote card linking to the original author. */
+function reshareTargetHTML(post, profiles = {}) {
+  const t = post.reshareOf;
+  if (!t || !t.authorEmail) return "";
+  const a = authorOf(t.authorEmail, profiles);
+  const kindWord = t.kind === "song" ? "song" : t.kind === "project" ? "project" : "post";
+  const title = t.title || (t.kind === "song" ? t.fileName || "song" : "");
+  return `<div class="post-reshareof">${avatarLink(t.authorEmail, profiles)}<div class="grow" style="min-width:0">
+    <div>${nameLink(t.authorEmail, profiles)} <small style="color:var(--mute)">· ${esc(fmtWhen(t.createdAt))}</small></div>
+    ${title ? `<div style="font-weight:700;margin-top:2px">${esc(title)}</div>` : ""}
+    ${t.text ? `<div style="margin-top:2px">${esc(String(t.text).slice(0, 220))}</div>` : ""}
+    <div><small style="color:var(--mute)">reshared ${esc(kindWord)} · ${esc(a.name)}</small></div></div></div>`;
+}
+function postCardHTML(post, profiles = {}, opts = {}) {
+  const a = authorOf(post.authorEmail, profiles);
+  const likes = Array.isArray(post.likes) ? post.likes : [];
+  const liked = likes.includes(email);
+  const kindLabel = post.kind === "song" ? "♪ Song" : post.kind === "project" ? "▣ Project" : post.kind === "reshare" ? "↻ Reshare" : "Thought";
+  const canDelete = post.authorEmail === email;
+  let body = "";
+  if (post.coverURL || post.kind === "song") body += `<div style="margin-top:10px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${coverHTML(post)}</div>`;
+  if (post.title && post.kind !== "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:17px;margin-top:8px">${esc(post.title)}</div>`;
+  if (post.kind === "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:16px;margin-top:8px">${esc(post.title || post.fileName || "Untitled song")}</div>${post.fileName ? `<div style="color:var(--mute);font-size:12px;font-family:var(--mono)">${esc(post.fileName)} · ${esc(fmtSize(post.fileSize || 0))}</div>` : ""}`;
+  if (post.text) body += `<div class="post-text">${esc(post.text)}</div>`;
+  if (post.kind === "song" && audioSrcOf(post)) body += `<audio controls preload="none" src="${esc(audioSrcOf(post))}" style="width:100%;margin-top:9px"></audio>`;
+  if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
+  if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
+  return `<article class="postcard" data-post="${esc(post.id)}">
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(post.authorEmail)} · ${esc(fmtWhen(post.createdAt))}</small></div>
+      <span class="post-kind">${kindLabel}</span></div>
+    ${body}
+    <div class="post-actions">
+      <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
+      <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
+      <button type="button" class="small" data-reshare="${esc(post.id)}">↻ Reshare</button>
+      ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
+    </div>
+    <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
+  </article>`;
+}
+/* Wire like/comment/reshare/delete on a rendered list of post cards. */
+function wirePostCards(rootEl, profiles, repaint) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.like;
+    const ref = postRefs.get(id); if (!ref) return;
+    const cur = Array.isArray(ref.likes) ? ref.likes : [];
+    const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
+    try { await updateDoc(doc(db, "posts", id), { likes: next }); ref.likes = next; }
+    catch (err) { toast(errText(err), true); }
+    if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
+  });
+  rootEl.querySelectorAll("[data-reshare]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.reshare;
+    const src = postRefs.get(id); if (!src) return;
+    const snapshot = {
+      authorEmail: src.authorEmail, kind: src.kind, title: src.title || "", text: src.text || "",
+      fileName: src.fileName || "", fileType: src.fileType || "", fileSize: src.fileSize || 0, dataUrl: src.dataUrl || "", audioUrl: src.audioUrl || "", storagePath: src.storagePath || "",
+      coverURL: src.coverURL || "", projectId: src.projectId || "", projectName: src.projectName || "",
+      createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
+    };
+    try {
+      await addDoc(collection(db, "posts"), {
+        kind: "reshare", authorEmail: email, authorName: myName || email, text: "", title: "", reshareOf: snapshot,
+        likes: [], commentCount: 0, createdAt: serverTimestamp()
+      });
+      toast("Reshared to your profile.");
+    } catch (err) { toast(errText(err), true); }
+  });
+  rootEl.querySelectorAll("[data-delpost]").forEach(b => b.onclick = async () => {
+    if (!confirmClick(b, "Delete post?")) return;
+    const id = b.dataset.delpost;
+    try {
+      const cmts = await getDocs(collection(db, "posts", id, "comments"));
+      const bch = writeBatch(db);
+      cmts.docs.forEach(d => bch.delete(d.ref));
+      bch.delete(doc(db, "posts", id));
+      await bch.commit();
+      const gone = postRefs.get(id); if (gone && gone.storagePath) deleteStored(gone.storagePath);
+      postRefs.delete(id);
+      toast("Post deleted.");
+      if (repaint) repaint();
+    } catch (err) { toast(errText(err), true); }
+  });
+  rootEl.querySelectorAll("[data-comments-btn]").forEach(b => b.onclick = () => togglePostComments(b.dataset.commentsBtn, profiles, repaint));
+  rootEl.querySelectorAll("[data-delcomment]").forEach(b => b.onclick = async () => {
+    const wrap = b.closest("[data-comments]"); const pid = wrap && wrap.dataset.comments;
+    if (!pid) return;
+    try { await deleteDoc(doc(db, "posts", pid, "comments", b.dataset.delcomment)); }
+    catch (err) { toast(errText(err), true); }
+  });
+}
+const postRefs = new Map();
+function registerPosts(list) { list.forEach(p => postRefs.set(p.id, p)); }
+function togglePostComments(postId, profiles = {}, repaint = null) {
+  const wrap = document.querySelector(`[data-comments="${CSS.escape(postId)}"]`); if (!wrap) return;
+  if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
+  wrap.style.display = ""; wrap.dataset.open = "1";
+  wrap.innerHTML = `<div class="empty">Loading comments…</div>
+    <form class="post-commentform" data-cform="${esc(postId)}"><input maxlength="500" required placeholder="Reply…" aria-label="Reply"><button class="hot">Post</button></form>`;
+  const listEl = document.createElement("div"); wrap.prepend(listEl);
+  const unsub = onSnapshot(query(collection(db, "posts", postId, "comments"), orderBy("createdAt", "asc")), snap => {
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    listEl.innerHTML = items.length ? items.map(c => {
+      const ca = authorOf(c.authorEmail, profiles);
+      const mine = c.authorEmail === email;
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">✕</button>` : ""}</div>`;
+    }).join("") : '<div class="empty">No comments yet — be the first.</div>';
+    const post = postRefs.get(postId);
+    if (post) { post.commentCount = items.length; const cc = document.querySelector(`[data-ccount="${CSS.escape(postId)}"]`); if (cc) cc.textContent = items.length; }
+    listEl.querySelectorAll("[data-delcomment]").forEach(b2 => b2.onclick = async () => {
+      try { await deleteDoc(doc(db, "posts", postId, "comments", b2.dataset.delcomment)); }
+      catch (err) { toast(errText(err), true); }
+    });
+    const f = wrap.querySelector("form[data-cform]");
+    if (f && !f.dataset.wired) {
+      f.dataset.wired = "1";
+      f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
+        const txt = inp.value.trim(); if (!txt) return;
+        try { await addDoc(collection(db, "posts", postId, "comments"), { text: txt, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = ""; }
+        catch (err) { toast(errText(err), true); }
+      }); };
+    }
+  }, e => { listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  routeSubs.push(unsub);
+}
+/* Composer: thought / project / song. `onPosted` refreshes the host section. */
+function composerHTML(opts = {}) {
+  const kinds = opts.kinds || ["thought", "project", "song"];
+  const projOpts = (projects || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.owner === email ? "" : " (shared)"}</option>`).join("");
+  return `<div class="composer" data-composer>
+    <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "✎ Thought" : k === "project" ? "▣ Project" : "♪ Song post"}</button>`).join("")}</div>
+    <textarea data-ctext rows="3" maxlength="600" placeholder="What's the thought? (600 chars)"></textarea>
+    <div class="c-row" data-cprojrow style="display:none">
+      <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
+    </div>
+    <div class="c-row" data-csongrow style="display:none;flex-direction:column;align-items:stretch">
+      <input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)">
+      <div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div>
+      <div data-csongprev></div>
+    </div>
+    <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">Posts show on your profile to approved teammates.</span></div>
+  </div>`;
+}
+function wireComposer(box, onPosted) {
+  if (!box) return;
+  let kind = "thought", songData = null, coverData = "";
+  const txt = box.querySelector("[data-ctext]");
+  const setKind = k => {
+    kind = k;
+    box.querySelectorAll("[data-ckind]").forEach(b => b.classList.toggle("on", b.dataset.ckind === k));
+    box.querySelector("[data-cprojrow]").style.display = k === "project" ? "" : "none";
+    box.querySelector("[data-csongrow]").style.display = k === "song" ? "" : "none";
+  };
+  box.querySelectorAll("[data-ckind]").forEach(b => b.onclick = () => setKind(b.dataset.ckind));
+  const sf = box.querySelector("[data-csongfile]");
+  if (sf) sf.onchange = async () => {
+    const f = sf.files && sf.files[0]; if (!f) return;
+    try {
+      songData = await prepareSongFile(f, `posts/${email.replace(/[^a-z0-9@.]/gi, "_")}/audio`, box);
+      songData._file = f;
+      const prev = box.querySelector("[data-csongprev]");
+      if (prev) prev.innerHTML = `<audio controls src="${esc(audioSrcOf(songData) || URL.createObjectURL(f))}"></audio><div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
+    } catch (err) { toast(err.message || String(err), true); sf.value = ""; songData = null; }
+  };
+  const cf = box.querySelector("[data-ccoverfile]"), cu = box.querySelector("[data-ccoverurl]"), ci = box.querySelector("[data-ccoverimg]");
+  const showCover = url => { if (ci) { ci.src = url || ""; ci.style.display = url ? "" : "none"; } };
+  if (cf) cf.onchange = async () => {
+    const f = cf.files && cf.files[0]; if (!f) return;
+    try { coverData = await prepareCover(f); if (cu) cu.value = ""; showCover(coverPreviewUrl(coverData)); }
+    catch (err) { toast(err.message || String(err), true); }
+  };
+  if (cu) cu.oninput = () => { coverData = ""; showCover(cu.value.trim()); };
+  box.querySelector("[data-cpost]").onclick = async ev => {
+    const btn = ev.currentTarget;
+    const text = (txt.value || "").trim().slice(0, 600);
+    await run(btn, async () => {
+      const post = { kind, authorEmail: email, authorName: myName || email, text, likes: [], commentCount: 0, createdAt: serverTimestamp() };
+      if (kind === "thought") {
+        if (!text) throw new Error("Write the thought first.");
+      } else if (kind === "project") {
+        const sel = box.querySelector("[data-cproj]");
+        const pid = sel && sel.value; const pr = (projects || []).find(p => p.id === pid);
+        if (!pr) throw new Error("Pick a project to post (create one first if you have none).");
+        post.projectId = pr.id; post.projectName = pr.name; post.title = pr.name;
+        post.coverURL = safeUrl(pr.coverURL);
+      } else if (kind === "song") {
+        if (!songData) throw new Error("Choose an MP3 first (up to " + fmtSize(SONG_MAX) + ").");
+        const title = text.split("\n")[0].trim().slice(0, 120) || songData.fileName.replace(/\.[^.]+$/, "");
+        post.title = title;
+        post.fileName = songData.fileName; post.fileType = songData.fileType; post.fileSize = songData.fileSize;
+        if (songData.audioUrl) { post.audioUrl = songData.audioUrl; post.storagePath = songData.storagePath || ""; }
+        if (songData.dataUrl) post.dataUrl = songData.dataUrl;
+        const cv = (coverData && typeof coverData === "object") ? await uploadCover(coverData, `covers/posts/${email.replace(/[^a-z0-9@.]/gi, "_")}`, box) : (coverData || safeUrl(cu ? cu.value.trim() : ""));
+        post.coverURL = cv;
+        post.text = text;
+      }
+      await addDoc(collection(db, "posts"), post);
+      toast("Posted.");
+      txt.value = ""; songData = null; coverData = "";
+      if (sf) sf.value = ""; if (cf) cf.value = ""; if (cu) cu.value = ""; showCover("");
+      const prev = box.querySelector("[data-csongprev]"); if (prev) prev.innerHTML = "";
+      if (onPosted) onPosted();
+    });
+  };
 }
 
 function splitsFor(r) {
@@ -274,7 +628,7 @@ const EXAMPLE_CHECKLIST = [
 ];
 
 /* ---------- state ---------- */
-let auth, db;
+let auth, db, storage;
 let user = null, email = "", access = null;
 let projects = [], projectsLoaded = false, unsubProjects = null;
 let routeSubs = [], authSeq = 0;
@@ -286,7 +640,7 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
   renderSetupNeeded();
 } else {
   const fb = initializeApp(firebaseConfig);
-  auth = getAuth(fb); db = getFirestore(fb);
+  auth = getAuth(fb); db = getFirestore(fb); storage = getStorage(fb);
   onAuthStateChanged(auth, onAuth);
   window.addEventListener("hashchange", route);
 }
@@ -309,7 +663,7 @@ async function onAuth(u) {
   /* v9: first-run What's New — one modal per new release, then never again
      (until the next version bumps). Also reopenable from the profile popover. */
   try {
-    const seen = localStorage.getItem("sp_whatsnew_v91");
+    const seen = localStorage.getItem("sp_whatsnew_" + APP_VERSION);
     if (!seen) setTimeout(() => { if (seq === authSeq) openWhatsNew(true); }, 650);
   } catch (_) {}
 }
@@ -577,7 +931,7 @@ function profileEditorHTML() {
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
       <div class="pf-preview"><span class="pf-preview-label">LIVE PREVIEW</span><span id="pfPrevPill"></span></div>
     </div>
-    <div class="exp-pad" style="padding-top:6px">
+    <div class="exp-pad" style="padding-top:6px"><div data-upbar-slot></div>
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
         <p class="note" style="margin-top:-4px">Unique to you (like a @ handle) — only one person can have this exact name. No @ needed, case doesn't matter.</p>
@@ -599,7 +953,7 @@ function profileEditorHTML() {
       <label style="margin-top:14px">Avatar accent
         <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}</span>
         <span class="note" style="margin-top:2px">Colour behind your initials when you have no picture. The acid lime is the house colour.</span></label>
-      <div class="note" style="margin-top:10px">Uploads are resized in your browser and saved to your profile. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
+      <div class="note" style="margin-top:10px">Uploads are resized in your browser and stored in Firebase Storage. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
       <p id="pfMsg" class="msg"></p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
         <button type="submit" class="hot" style="flex:1;min-width:140px">Save profile</button>
@@ -615,15 +969,20 @@ function openProfileEditor() {
   document.body.appendChild(wrap);
   const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
-  /* v10 drag fix: remember where the press STARTED. A drag that begins
-     inside the editor (selecting text, copying/cutting) and releases
-     outside fires click on the backdrop — the old `e.target === wrap`
-     check closed the editor mid-drag and ate your selection. Now only a
-     press that started AND ended on the backdrop closes it, so a clean
-     click-outside still dismisses (Commander asked to keep that). */
-  let downInSide = false;
-  const onDown = e => { downInSide = wrap.contains(e.target); };
-  const onClick = e => { if (e.target === wrap && !downInSide) close(); };
+  /* v11 drag fix (rewritten — the v10 version never closed on a plain
+     click-outside because wrap.contains(wrap) is true, so a press that
+     STARTED on the backdrop itself counted as "inside"). Track BOTH
+     endpoints: close only when the press started AND ended on the
+     backdrop itself (with a tiny movement allowance). A text drag that
+     starts inside an input and releases outside still won't close. */
+  let downPt = null;
+  const onDown = e => { downPt = (e.target === wrap) ? { x: e.clientX, y: e.clientY } : null; };
+  const onClick = e => {
+    if (e.target !== wrap || !downPt) return;
+    const moved = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
+    if (moved <= 6) close();
+    downPt = null;
+  };
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
   const bannerPrev = () => { const el = $("#pfBannerPrev"); if (el) el.style.backgroundImage = safeUrl($("#pfBanner").value.trim()) ? `url('${safeUrl($("#pfBanner").value.trim())}')` : ""; };
@@ -639,7 +998,10 @@ function openProfileEditor() {
     const nm = ($("#pfName") ? $("#pfName").value : "") || myName || email;
     const prevSocials = cleanSocials(readSocials());
     const strip = $("#pfPrevPill");
-    if (strip) strip.innerHTML = `<span class="pf-pill" style="pointer-events:none">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm)}<span class="pf-who-txt"><span class="pf-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span></span>${socialsHTML({ socials: prevSocials }, true)}`;
+    /* v11: preview shrinks to a compact mini row — small avatar, name +
+     email on ONE line each (email truncated), social icons only (no
+     handles). The v10 full-size pill spilled past the strip. */
+    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
     if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
@@ -675,11 +1037,11 @@ function openProfileEditor() {
   paintEditorPreview();
   $("#pfPhotoFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { $("#pfPhoto").value = await fileToDataUrl(f, 512); photoPrev(); } catch (err) { toast(err.message, true); }
+    try { const b = await imageToBlob(f, 512); $("#pfPhoto").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/avatar`, b) : await fileToDataUrl(f, 512); photoPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfBannerFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { $("#pfBanner").value = await fileToDataUrl(f, 1200); bannerPrev(); } catch (err) { toast(err.message, true); }
+    try { const b = await imageToBlob(f, 1200); $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 1200); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
   $("#pfCancel").onclick = close;
@@ -752,8 +1114,33 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v10";
+const APP_VERSION = "v13";
 const WHATS_NEW = [
+  {
+    version: "v13 — MP3-only uploads (for now)", date: "13 Dec 2026",
+    items: [
+      "<b>Song uploads are MP3-only for now</b> — project songs, singles and song posts accept .mp3 (up to 50 MB). Picking a WAV/FLAC/OGG now explains itself instead of failing quietly later. Files you already uploaded in any format keep playing.",
+      "<b>Playing already streams</b> — press play and your browser streams the file from Storage; nobody has to download the whole track first. Cover art, avatars, banners and chat attachments are unchanged."
+    ]
+  },
+  {
+    version: "v12 — Firebase Storage (real song uploads)", date: "13 Dec 2026",
+    items: [
+      "<b>Real tracks now</b> — song files upload to <b>Firebase Storage</b> (up to 50 MB) instead of squeezing into the database. Full-length mp3s/wavs work, with an upload progress bar. Same for singles, song posts, covers, avatar/banner and chat attachments (10 MB).",
+      "<b>Nothing breaks</b> — songs you uploaded in v11 (short clips) still play exactly as before; new uploads just land in Storage.",
+      "<b>One-time setup (Commander)</b> — Firebase console → Build → Storage → Get started, then publish the included <b>storage.rules</b> (Storage → Rules → Publish) once. After that, testers can upload tracks straight away."
+    ]
+  },
+  {
+    version: "v11 — Posts, songs & cover art", date: "13 Dec 2026",
+    items: [
+      "<b>Post from your profile</b> — thoughts, projects and songs, right from the Profile tab. Others can like, comment and reshare them, and reshares land on their own profile.",
+      "<b>Song files in projects</b> — open a project and hit Upload song file: attach the audio to a track, or add it unlisted. Play it back in the project, or publish it as a <b>single</b> on your profile.",
+      "<b>Cover art everywhere</b> — every song can carry its own artwork, and each project gets one cover shown on its page and in your project list. Upload an image or paste a URL.",
+      "<b>Public notes on profiles</b> — your public notes now sit on your profile page (and everyone else's), one tap from the note itself.",
+      "<b>Polished popups</b> — Edit profile closes on a clean click outside again (but never mid-drag while you're selecting text), the live preview is a compact mini row, and What's New scrolls properly from the top."
+    ]
+  },
   {
     version: "v10 — Profiles you can tap, share dropdown", date: "13 Dec 2026",
     items: [
@@ -809,16 +1196,23 @@ function openWhatsNew(markSeen = true) {
   document.body.appendChild(wrap);
   const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
-  /* v10 drag fix (same as the profile editor): only close when the press
-     started on the backdrop too, so a text drag that ends outside the
-     panel doesn't dismiss the modal. */
-  let downInSide = false;
-  const onDown = e => { downInSide = wrap.contains(e.target); };
-  const onClick = e => { if (e.target === wrap && !downInSide) close(); };
+  /* v11 drag fix (same endpoint tracking as the profile editor): close
+     only when the press started AND ended on the backdrop. */
+  let downPt = null;
+  const onDown = e => { downPt = (e.target === wrap) ? { x: e.clientX, y: e.clientY } : null; };
+  const onClick = e => {
+    if (e.target !== wrap || !downPt) return;
+    if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) <= 6) close();
+    downPt = null;
+  };
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
   $("#wnClose").onclick = close;
   $("#wnGotIt").onclick = close;
+  /* v11: fixed head/foot, only .wn-body scrolls. Reset to the TOP on open
+     and don't focus the button (it scrolled the box to the bottom). */
+  const wnBox = wrap.querySelector(".wn-box");
+  if (wnBox) { const b = wnBox.querySelector(".wn-body"); if (b) b.scrollTop = 0; wnBox.scrollTop = 0; }
   const got = $("#wnGotIt"); if (got) got.focus();
 }
 
@@ -913,20 +1307,20 @@ function paintProjectList() {
   if (!projects.length) { el.innerHTML = '<div class="empty">No projects yet. Create your first one above.</div>'; return; }
   el.innerHTML = `<div class="grid">${projects.map(p => {
     const r = roleOf(p), n = (p.members || []).length;
-    return `<a class="pcard" href="#/p/${esc(p.id)}"><div class="pn">${esc(p.name)}</div>
+    return `<a class="pcard" href="#/p/${esc(p.id)}">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}<div class="pn">${esc(p.name)}</div>
       <div class="pm"><span class="badge ${r}">${r}</span> &nbsp;${n} member${n === 1 ? "" : "s"}</div></a>`;
   }).join("")}</div>`;
 }
 
 /* ---------- PROJECT PAGE — original PEREGRINE layout, live ---------- */
-let pj = { id: null, tracks: [], proposals: [], filter: "all", seeded: false };
+let pj = { id: null, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
 function renderProject(id) {
   const view = $("#view");
   if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const p = projects.find(x => x.id === id);
   if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/">← All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
   if (view.dataset.pid !== id || !$("#rows")) {
-    pj = { id, tracks: [], proposals: [], filter: "all", seeded: false };
+    pj = { id, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
     view.dataset.pid = id;
     const r = roleOf(p);
     const canEdit = r === "owner" || r === "editor";
@@ -940,6 +1334,9 @@ function renderProject(id) {
       </div>
 
       <div id="traySlot"></div>
+
+      <div id="projCoverSlot"></div>
+      <div id="projectSongsSlot"></div>
 
       <section class="meters" aria-label="Pool meters">
         <div class="m"><label>Kept tracks</label><div class="v warn-t" id="mKeep">–</div><div class="h" id="mKeepH">Loading…</div>
@@ -986,7 +1383,7 @@ function renderProject(id) {
     wireProject(p);
   }
   paintTeam(id);
-  paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray();
+  paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray(); paintProjectSongs(); paintProjectCover();
 }
 const COL_DEFAULTS = [44, 220, 180, 120, 70, 90, 86, 190, 150, 190, 64];
 const COL_KEY = "sp-track-cols-v5";
@@ -1032,6 +1429,10 @@ function wireProject(p) {
   routeSubs.push(onSnapshot(query(collection(db, "projects", id, "proposals"), where("status", "==", "pending")), snap => {
     pj.proposals = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => tsOf(a) - tsOf(b));
     paintTray(); paintTracks();
+  }, () => {}));
+  routeSubs.push(onSnapshot(query(collection(db, "projects", id, "songs"), orderBy("createdAt", "asc")), snap => {
+    pj.songs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    paintProjectSongs(); paintTracks();
   }, () => {}));
   $("#filters").onclick = ev => {
     const b = ev.target.closest("button[data-f]"); if (!b) return;
@@ -1085,6 +1486,129 @@ async function maybeSeed(id) {
       : "PEREGRINE pool loaded — 12 tracks from your original tracker.");
   } catch (e) { console.warn("seed", e); }
 }
+/* ---------- v11: project song files + covers ----------
+   Audio lives in projects/{id}/songs (data URL, ≤SONG_MAX). A song linked
+   to a tracklist row (trackId) renders in that row's audio strip; unlinked
+   files list in the Song files card. Any song can be published as a single
+   on the project owner's profile (copied to users/{owner}/singles + a song
+   post). The project itself carries one coverURL. */
+function trackById(tid) { return pj.tracks.find(t => t.id === tid) || null; }
+function songLabel(s) {
+  const t = s.trackId ? trackById(s.trackId) : null;
+  return s.title || (t && t.t) || String(s.fileName || "").replace(/\.[^.]+$/, "") || "Untitled song";
+}
+function audioStripHTML(s, canEdit) {
+  return `<div class="track-audio songcard" data-songstrip="${esc(s.id)}" style="margin:8px 0">
+    ${coverHTML(s)}
+    <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
+    <audio controls preload="none" src="${esc(audioSrcOf(s))}"></audio>
+    ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
+      <button type="button" class="small" data-song-cover="${esc(s.id)}">Cover…</button>
+      <button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button>
+      <button type="button" class="small danger" data-song-del="${esc(s.id)}">Remove file</button></div>
+      <input type="file" data-song-cover-file="${esc(s.id)}" accept="image/*" style="display:none" aria-label="Cover art">` : ""}
+    </div></div>`;
+}
+async function setSongCoverFlow(songId, file) {
+  const p = curProject(); if (!p) return;
+  try {
+    const prepped = await prepareCover(file);
+    const url = await uploadCover(prepped, `covers/songs/${p.id}`);
+    await updateDoc(doc(db, "projects", p.id, "songs", songId), { coverURL: url, updatedBy: email, updatedAt: serverTimestamp() });
+    toast("Cover saved.");
+  } catch (err) { toast(err.message || errText(err), true); }
+}
+async function publishSongAsSingle(songId) {
+  const song = pj.songs.find(s => s.id === songId); if (!song) return;
+  const p = curProject(); if (!p) return;
+  const owner = p.owner;
+  try {
+    await addDoc(collection(db, "users", owner, "singles"), {
+      title: songLabel(song), fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0,
+      dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", ownerEmail: owner, projectId: p.id, projectName: p.name,
+      createdAt: serverTimestamp()
+    });
+    if (owner === email) { try { await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", likes: [], commentCount: 0, createdAt: serverTimestamp() }); } catch (_) {} }
+    toast("Published as a single on the project owner's profile.");
+  } catch (err) { toast(errText(err), true); }
+}
+function wireSongStripActions(rootEl, p, canEdit) {
+  rootEl.querySelectorAll("[data-song-cover]").forEach(b => b.onclick = () => {
+    const input = rootEl.querySelector(`[data-song-cover-file="${CSS.escape(b.dataset.songCover)}"]`);
+    if (input) input.click();
+  });
+  rootEl.querySelectorAll("[data-song-cover-file]").forEach(inp => inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; inp.value = ""; if (f) await setSongCoverFlow(inp.dataset.songCoverFile, f);
+  });
+  rootEl.querySelectorAll("[data-song-single]").forEach(b => b.onclick = async () => { await run(b, () => publishSongAsSingle(b.dataset.songSingle)); });
+  rootEl.querySelectorAll("[data-song-del]").forEach(b => b.onclick = async () => {
+    if (!confirmClick(b, "Remove file?")) return;
+    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); if (gone && gone.storagePath) deleteStored(gone.storagePath); toast("Song file removed."); }
+    catch (err) { toast(errText(err), true); }
+  });
+}
+function paintProjectSongs() {
+  const slot = $("#projectSongsSlot"); if (!slot) return;
+  const p = curProject(); if (!p) return;
+  const r = roleOf(p), canEdit = r === "owner" || r === "editor";
+  const orphans = pj.songs.filter(s => !s.trackId || !trackById(s.trackId));
+  slot.innerHTML = `<div class="card flush" style="margin-top:16px"><h2>Song files <small>${pj.songs.length} attached</small></h2>
+    ${canEdit ? `<div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <select id="songAttachTrack" style="flex:1;min-width:190px" aria-label="Attach to track">${pj.tracks.map(t => `<option value="${esc(t.id)}">${esc(t.t || "Untitled track")}</option>`).join("") || '<option value="">(add a track first)</option>'}</select>
+      <button type="button" id="songUploadBtn" class="hot">♪ Upload song file</button>
+      <input type="file" id="songUploadFile" accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
+      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} · pick a track above to attach it there, or upload unlinked.</span>
+    </div>` : ""}
+    <div id="songList">${orphans.length ? orphans.map(s => audioStripHTML(s, canEdit)).join("") : `<div class="empty">${canEdit ? "No standalone files — upload above (attach to a track, or clear the track pick to keep it here)." : "No standalone song files."}</div>`}</div>
+  </div>`;
+  const upBtn = slot.querySelector("#songUploadBtn"), upFile = slot.querySelector("#songUploadFile");
+  if (upBtn && upFile) upBtn.onclick = () => upFile.click();
+  if (upFile) upFile.onchange = async () => {
+    const f = upFile.files && upFile.files[0]; upFile.value = ""; if (!f) return;
+    const sel = slot.querySelector("#songAttachTrack");
+    const trackId = (sel && sel.value) || null;
+    const track = trackId ? trackById(trackId) : null;
+    await run(upBtn, async () => {
+      const prepared = await prepareSongFile(f, `projects/${p.id}/songs`, slot);
+      const title = (track && track.t) || prepared.fileName.replace(/\.[^.]+$/, "");
+      const { _file, ...cleanPrep } = prepared; const docData = { ...cleanPrep, title, trackId: trackId || null, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() };
+      if (roleOf(p) === "owner" || roleOf(p) === "editor") {
+        await addDoc(collection(db, "projects", p.id, "songs"), docData);
+        toast(track ? `Attached to "${track.t}".` : "Song file added.");
+      } else {
+        await submitProposal(p, { type: "songfile", trackId: trackId || null, data: docData, summary: `Upload song file "${prepared.fileName}"${track ? ` to "${track.t}"` : ""}` });
+      }
+    });
+  };
+  wireSongStripActions(slot, p, canEdit);
+}
+function paintProjectCover() {
+  const slot = $("#projCoverSlot"); if (!slot) return;
+  const p = curProject(); if (!p) return;
+  const canEdit = roleOf(p) === "owner" || roleOf(p) === "editor";
+  slot.innerHTML = `<div class="projcover-edit">${coverHTML(p)}
+    <div class="grow" style="min-width:200px"><b>Project cover</b><div class="note" style="margin:2px 0 0">One cover for the whole project — shown here and in your project list.</div></div>
+    ${canEdit ? `<input type="text" id="projCoverUrl" placeholder="Cover image URL…" value="${esc(p.coverURL || "")}" style="flex:1;min-width:180px" aria-label="Project cover URL">
+      <input type="file" id="projCoverFile" accept="image/*" style="display:none" aria-label="Project cover file">
+      <button type="button" class="small" id="projCoverUpload">Upload image</button>
+      <button type="button" class="small hot" id="projCoverSave">Save cover</button>` : ""}
+  </div>`;
+  const up = slot.querySelector("#projCoverUpload"), fi = slot.querySelector("#projCoverFile");
+  if (up && fi) up.onclick = () => fi.click();
+  const save = async url => {
+    const clean = safeUrl(url);
+    if (roleOf(p) === "owner") {
+      try { await updateDoc(doc(db, "projects", p.id), { coverURL: clean }); toast(clean ? "Project cover saved." : "Cover removed."); }
+      catch (err) { toast(errText(err), true); }
+    } else {
+      await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: clean }, summary: clean ? "Set project cover" : "Remove project cover" });
+    }
+  };
+  const saveBtn = slot.querySelector("#projCoverSave");
+  if (saveBtn) saveBtn.onclick = e => run(e.currentTarget, async () => { const inp = slot.querySelector("#projCoverUrl"); await save(inp ? inp.value.trim() : ""); });
+  if (fi) fi.onchange = async () => { const f = fi.files && fi.files[0]; fi.value = ""; if (!f) return;
+    await run(saveBtn, async () => { const prepped = await prepareCover(f); const url = await uploadCover(prepped, `covers/projects/${p.id}`, slot); await save(url); }); };
+}
 function curProject() { return projects.find(x => x.id === pj.id); }
 function tracksTable() {
   const R = splitRulesFor(curProject());
@@ -1131,6 +1655,15 @@ function paintTracks() {
       const delBtn = tr.querySelector(".del");
       if (delBtn) delBtn.onclick = () => deleteTrackFlow(p, row, delBtn);
       tb.appendChild(tr);
+      /* v11: audio strip under the row — songs attached to this track */
+      const attached = pj.songs.filter(s => s.trackId === row.id);
+      if (attached.length) {
+        const sr = document.createElement("tr");
+        sr.className = tr.className;
+        sr.innerHTML = `<td colspan="11">${attached.map(s => audioStripHTML(s, canEdit)).join("")}</td>`;
+        tb.appendChild(sr);
+        wireSongStripActions(sr, p, canEdit);
+      }
     });
     if (!tb.children.length) tb.innerHTML = `<tr><td colspan="11"><div class="empty">No ${esc(pj.filter)} tracks.</div></td></tr>`;
   }
@@ -1378,6 +1911,8 @@ function propDiff(pr) {
     const R = splitRulesFor({ splitRules: d.splitRules });
     return `Split rules become: ${splitRulesSummary(R)}`;
   }
+  if (pr.type === "songfile") return `Song file: <b>${esc(d.fileName || "file")}</b> (${esc(fmtSize(d.fileSize || 0))})${pr.trackId ? "" : " · unlisted"}`;
+  if (pr.type === "cover") return d.coverURL ? `Project cover becomes the new artwork.` : `Project cover is removed.`;
   const parts = [];
   [['t','Track'],['p','Producer(s)'],['f','Feature'],['bpm','BPM'],['k','Key'],['len','Length'],['s','Status'],['pick','Pick']].forEach(([k,label]) => { if (d[k] !== undefined && d[k] !== "") parts.push(`${label}: <b>${esc(d[k])}</b>`); });
   return parts.join(" · ") || esc(JSON.stringify(d));
@@ -1391,6 +1926,8 @@ async function decideProposal(p, propId, approve) {
       else if (pr.type === "delete" && pr.trackId) await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId));
       else if (pr.type === "checklist") await updateDoc(doc(db, "projects", p.id), { checklist: pr.data.checklist || [], checklistTitle: pr.data.checklistTitle || checklistTitleFor(p) });
       else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || DEFAULT_SPLIT_RULES });
+      else if (pr.type === "songfile") await addDoc(collection(db, "projects", p.id, "songs"), { ...pr.data, trackId: pr.trackId || null, createdAt: serverTimestamp() });
+      else if (pr.type === "cover") await updateDoc(doc(db, "projects", p.id), { coverURL: pr.data.coverURL || "" });
     }
     await updateDoc(doc(db, "projects", p.id, "proposals", propId), { status: approve ? "approved" : "rejected", reviewedBy: email, reviewedAt: serverTimestamp() });
     toast(approve ? "Approved — applied." : "Rejected.");
@@ -1579,9 +2116,11 @@ function renderMyProfilePage() {
         <a class="button" href="#/messages"><button>Messages</button></a>
         <a class="button" href="#/notes"><button>Notes</button></a>
       </div>
+      ${profileSectionsHTML(email, true)}
     </div>`;
   $("#viewEditBtn").onclick = openProfileEditor;
   const bioLink = $("#bioEditLink"); if (bioLink) bioLink.onclick = openProfileEditor;
+  wireProfileSections(email, { isMine: true, profiles: { [email]: p } });
   /* live counts (best-effort; rules already allow these exact queries) */
   try {
     onSnapshot(query(collection(db, "notes"), where("ownerEmail", "==", email)), snap => {
@@ -1591,6 +2130,126 @@ function renderMyProfilePage() {
       const el = $("#pfDmCount"); if (el) el.textContent = snap.size;
     }, () => {});
   } catch (_) {}
+}
+
+/* ---------- v11: profile feed sections ----------
+   Shared by my profile and public profiles. Each section subscribes live:
+   posts (where authorEmail==target), singles (users/{target}/singles),
+   public notes (where ownerEmail==target — filtered client-side to visible public). */
+function profileSectionsHTML(target, isMine) {
+  return `<div class="pf-tabs" role="tablist">
+      <button type="button" data-ptab="posts" class="on">Posts</button>
+      <button type="button" data-ptab="singles">Singles</button>
+      <button type="button" data-ptab="notes">Public notes</button>
+    </div>
+    <div class="pf-sec" data-psec="posts">
+      ${isMine ? composerHTML() : ""}
+      <div data-postlist><div class="empty">Loading posts…</div></div>
+    </div>
+    <div class="pf-sec" data-psec="singles" style="display:none">
+      ${isMine ? `<div class="composer"><h3 style="margin-top:0">Publish a single</h3>
+        <input type="text" data-single-title maxlength="120" placeholder="Single title (defaults to file name)" style="width:100%;margin-bottom:10px">
+        <input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Single audio file (MP3)" style="width:100%">
+        <div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Single cover art (optional)"><input type="text" data-single-coverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div>
+        <div data-single-prev></div>
+        <div class="c-row" style="margin-top:11px"><button type="button" class="hot" data-single-post>Publish single</button><span class="note" style="margin:0">MP3 only · up to ${esc(fmtSize(SONG_MAX))} · cover optional.</span></div>
+      </div>` : ""}
+      <div data-singlelist><div class="empty">Loading singles…</div></div>
+    </div>
+    <div class="pf-sec" data-psec="notes" style="display:none">
+      <div data-notelist><div class="empty">Loading public notes…</div></div>
+    </div>`;
+}
+function noteCardHTML(n, profiles = {}) {
+  return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
+    <div class="meta">🌐 public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || n.ownerName || n.ownerEmail)} · ${esc(fmtWhen(n.createdAt))}</div>
+    <h4>${esc(n.title || "Untitled")}</h4>
+    <div class="prev">${esc(n.body || "")}</div></a>`;
+}
+function wireProfileSections(target, opts = {}) {
+  const isMine = !!opts.isMine;
+  const profiles = opts.profiles || {};
+  const tabsWrap = document.querySelector(".pf-tabs"); if (!tabsWrap) return;
+  tabsWrap.querySelectorAll("[data-ptab]").forEach(b => b.onclick = () => {
+    tabsWrap.querySelectorAll("[data-ptab]").forEach(x => x.classList.toggle("on", x === b));
+    document.querySelectorAll("[data-psec]").forEach(s => s.style.display = s.dataset.psec === b.dataset.ptab ? "" : "none");
+  });
+  /* posts */
+  const postList = document.querySelector("[data-postlist]");
+  let postListData = [];
+  const paintPosts = () => {
+    if (!postList) return;
+    registerPosts(postListData);
+    if (!postListData.length) { postList.innerHTML = `<div class="empty">${isMine ? "Nothing posted yet — write your first thought above." : "No posts yet."}</div>`; return; }
+    postList.innerHTML = postListData.map(p => postCardHTML(p, profiles)).join("");
+    wirePostCards(postList, profiles, paintPosts);
+  };
+  const unsubPosts = onSnapshot(query(collection(db, "posts"), where("authorEmail", "==", target)), snap => {
+    postListData = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsOf(b) - tsOf(a));
+    paintPosts();
+  }, e => { if (postList) postList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  routeSubs.push(unsubPosts);
+  if (isMine) {
+    const comp = document.querySelector("[data-composer]");
+    if (comp) wireComposer(comp, paintPosts);
+  }
+  /* singles */
+  const singleList = document.querySelector("[data-singlelist]");
+  let singles = [];
+  const paintSingles = () => {
+    if (!singleList) return;
+    if (!singles.length) { singleList.innerHTML = `<div class="empty">${isMine ? "No singles yet — publish one above and it'll live here." : "No singles published yet."}</div>`; return; }
+    singleList.innerHTML = `<div class="songgrid">${singles.map(s => `<div class="songtile">${coverHTML(s)}<div class="t">${esc(s.title || s.fileName || "Untitled")}</div><div class="m">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div><audio controls preload="none" src="${esc(audioSrcOf(s))}"></audio></div>`).join("")}</div>`;
+  };
+  const unsubSingles = onSnapshot(query(collection(db, "users", target, "singles"), orderBy("createdAt", "desc")), snap => {
+    singles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    paintSingles();
+  }, e => { if (singleList) singleList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  routeSubs.push(unsubSingles);
+  if (isMine) {
+    let sData = null, sCover = "";
+    const sTitle = document.querySelector("[data-single-title]");
+    const sFile = document.querySelector("[data-single-file]");
+    const sPrev = document.querySelector("[data-single-prev]");
+    const sCf = document.querySelector("[data-single-coverfile]");
+    const sCu = document.querySelector("[data-single-coverurl]");
+    const sCi = document.querySelector("[data-single-coverimg]");
+    const showC = u => { if (sCi) { sCi.src = u || ""; sCi.style.display = u ? "" : "none"; } };
+    if (sFile) sFile.onchange = async () => { const f = sFile.files && sFile.files[0]; if (!f) return;
+      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) sPrev.innerHTML = `<audio controls src="${esc(audioSrcOf(sData) || URL.createObjectURL(f))}"></audio><div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; }
+      catch (err) { toast(err.message || String(err), true); sFile.value = ""; sData = null; } };
+    if (sCf) sCf.onchange = async () => { const f = sCf.files && sCf.files[0]; if (!f) return;
+      try { sCover = await prepareCover(f); if (sCu) sCu.value = ""; showC(coverPreviewUrl(sCover)); } catch (err) { toast(err.message || String(err), true); } };
+    if (sCu) sCu.oninput = () => { sCover = ""; showC(sCu.value.trim()); };
+    const sBtn = document.querySelector("[data-single-post]");
+    if (sBtn) sBtn.onclick = async () => {
+      await run(sBtn, async () => {
+        if (!sData) throw new Error("Choose an audio file first.");
+        const title = ((sTitle && sTitle.value) || "").trim().slice(0, 120) || sData.fileName.replace(/\.[^.]+$/, "");
+        const cover = sCover || safeUrl(sCu ? sCu.value.trim() : "");
+        const coverUrl = (sCover && typeof sCover === "object") ? await uploadCover(sCover, `covers/singles/${email.replace(/[^a-z0-9@.]/gi, "_")}`) : cover;
+        await addDoc(collection(db, "users", email, "singles"), {
+          title, fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "",
+          coverURL: coverUrl, ownerEmail: email, createdAt: serverTimestamp()
+        });
+        /* also drop it into the posts feed as a song post, so it shows under Posts too */
+        try { await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, likes: [], commentCount: 0, createdAt: serverTimestamp() }); } catch (_) {}
+        toast("Single published.");
+        sData = null; sCover = "";
+        if (sTitle) sTitle.value = ""; if (sFile) sFile.value = ""; if (sCf) sCf.value = ""; if (sCu) sCu.value = "";
+        if (sPrev) sPrev.innerHTML = ""; showC("");
+      });
+    };
+  }
+  /* public notes */
+  const noteList = document.querySelector("[data-notelist]");
+  const unsubNotes = onSnapshot(query(collection(db, "notes"), where("ownerEmail", "==", target)), snap => {
+    const pub = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(n => n.visibility === "public").sort((a, b) => tsOf(b) - tsOf(a));
+    if (!noteList) return;
+    noteList.innerHTML = pub.length ? pub.map(n => noteCardHTML(n, profiles)).join("")
+      : `<div class="empty">${isMine ? "No public notes yet — make one public in Notes and it'll show up here." : "No public notes yet."}</div>`;
+  }, e => { if (noteList) noteList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  routeSubs.push(unsubNotes);
 }
 
 /* ---------- v10: public profile page for OTHER users (#/profile/<email>) ----------
@@ -1648,7 +2307,9 @@ function renderPublicProfile(rawEmail) {
           <a class="button" href="#/friends"><button>All friends</button></a>
           ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
         </div>
+        ${profileSectionsHTML(target, false)}
       </div>`;
+    wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
     const addB = $("#ppAdd");
     if (addB) addB.onclick = e => run(e.currentTarget, async () => {
       try { await setDoc(doc(db, "friendRequests", friendReqId(email, target)), { from: email, to: target, participants: [email, target], status: "pending", createdAt: serverTimestamp() }); toast("Friend request sent."); renderPublicProfile(target); }
@@ -1728,7 +2389,7 @@ function renderMessages(openWith = null) {
       </div>
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
-        <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)}">📎</button>
+        <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)">📎</button>
         <span id="attachName" class="attach-name"></span>
         <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(active.split("@")[0])}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
       </form>`;
@@ -1741,10 +2402,10 @@ function renderMessages(openWith = null) {
         const cls = `bubble ${m.from === email ? "me" : "them"}`;
         if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
         if (m.type === "note") return `<div class="${cls}">📝 shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
-        if (m.type === "file" && m.dataUrl) {
+        if (m.type === "file" && fileSrcOf(m)) {
           const inner = m.isImage
-            ? `<img class="chat-img" src="${esc(m.dataUrl)}" alt="${esc(m.fileName || "image")}">`
-            : `<a class="chat-file" href="${esc(m.dataUrl)}" download="${esc(m.fileName || "file")}">⬇ ${esc(m.fileName || "file")}<small>${esc(m.fileType || "")} · ${fmtSize(m.fileSize || 0)}</small></a>`;
+            ? `<img class="chat-img" src="${esc(fileSrcOf(m))}" alt="${esc(m.fileName || "image")}">`
+            : `<a class="chat-file" href="${esc(fileSrcOf(m))}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">⬇ ${esc(m.fileName || "file")}<small>${esc(m.fileType || "")} · ${fmtSize(m.fileSize || 0)}</small></a>`;
           return `<div class="${cls}">${inner}${m.text ? `<div class="chat-cap">${esc(m.text)}</div>` : ""}<small>${stamp(m)}</small></div>`;
         }
         return `<div class="${cls}">${esc(m.text)}<small>${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`;
@@ -1842,8 +2503,8 @@ function renderMessages(openWith = null) {
       if (!txt && !f) return;
       try {
         if (f) {
-          const prep = await prepareDmFile(f);
-          await sendDm(id, { type: "file", text: txt, ...prep });
+          const prep = await prepareDmFile(f, id, document.querySelector(".chatbox")); const { _file, ...dmClean } = prep;
+          await sendDm(id, { type: "file", text: txt, ...dmClean });
           fileInp.value = ""; if (attachName) attachName.textContent = "";
         } else {
           await sendDm(id, { type: "text", text: txt });

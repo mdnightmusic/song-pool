@@ -1,6 +1,19 @@
 rules_version = '2';
 
-// SONG POOL v10 — Firestore security rules
+// SONG POOL v11 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v11 changes (new collections, everything else unchanged):
+//   * posts/{id} (+comments): profile feed. Any approved user may read and
+//     list posts. Only the author may create a post as themselves or delete
+//     it; any approved user may toggle `likes` (and nothing else) on other
+//     people's posts. Comments: anyone approved may read/comment as
+//     themselves; the comment author or the post author may delete.
+//   * projects/{pid}/songs: audio files attached to a project. Project
+//     members read; editors/owner create (as themselves) and maintain.
+//   * users/{email}/singles: songs published to a profile. Anyone approved
+//     may read; the profile owner writes their own, and a project editor may
+//     publish a single from that project onto the owner's profile
+//     (projectId stamps who vouches for it).
 // ---------------------------------------------------------------------------
 // v10 changes (small, targeted):
 //   * Verified tick: an ADMIN may now verify their OWN account too. This is
@@ -161,6 +174,17 @@ service cloud.firestore {
       match /friends/{other} {
         allow read, write: if approved() && (em == me() || other == me());
       }
+
+      // v11: singles published to this profile (audio data URLs in-doc).
+      match /singles/{sid} {
+        allow read: if approved();
+        allow create: if approved()
+          && (em == me()
+              || (request.resource.data.get("projectId", "") != ""
+                  && exists(/databases/$(database)/documents/projects/$(request.resource.data.projectId))
+                  && isProjectEditor(request.resource.data.projectId)));
+        allow update, delete: if approved() && em == me();
+      }
     }
 
     // ---- friendRequests/{sortedA__sortedB} ----------------------------------
@@ -217,6 +241,14 @@ service cloud.firestore {
           && request.resource.data.by == me()
           && request.resource.data.status == "pending";
         allow update, delete: if isProjectOwner(pid);
+      }
+
+      // v11: song audio files attached to this project (data URLs in-doc).
+      match /songs/{sid} {
+        allow read: if isProjectMember(pid);
+        allow create: if isProjectEditor(pid)
+          && request.resource.data.uploadedBy == me();
+        allow update, delete: if isProjectEditor(pid);
       }
     }
 
@@ -314,6 +346,31 @@ service cloud.firestore {
     }
 
     // Everything else: denied.
+    // ---- v11: posts/{id} + comments (profile feed) -------------------------
+    match /posts/{pid} {
+      allow get, list: if approved();
+      allow create: if approved()
+        && request.resource.data.authorEmail.lower() == me().lower()
+        && request.resource.data.kind in ["thought", "project", "song", "reshare"]
+        && request.resource.data.get("likes", []).size() == 0;
+      // Toggle likes only: the like button changes `likes` and nothing else.
+      allow update: if approved()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["likes"]);
+      allow delete: if approved()
+        && resource.data.authorEmail.lower() == me().lower();
+
+      match /comments/{cid} {
+        allow read: if approved();
+        allow create: if approved()
+          && request.resource.data.authorEmail == me();
+        allow update: if false;
+        allow delete: if approved()
+          && (resource.data.authorEmail == me()
+              || get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower() == me().lower());
+      }
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

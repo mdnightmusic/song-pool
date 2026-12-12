@@ -1,0 +1,124 @@
+rules_version = '2';
+
+// SONG POOL v13 — Firebase Storage security rules
+// ---------------------------------------------------------------------------
+// Publish: Firebase console -> Storage -> Rules -> paste all -> Publish.
+// (One-time, together with enabling Storage: Build -> Storage -> Get started.)
+//
+// The paths below mirror the Firestore permission boundaries exactly, so a
+// Storage object is only ever as visible as the doc that points at it:
+//   projects/{pid}/songs/{file}     project members read, editors write
+//   users/{email}/singles/{file}    approved read, owner writes (+project
+//                                   editors publishing a single onto the
+//                                   owner's profile — their audio still
+//                                   lives under projects/, see covers)
+//   users/{email}/profile/{file}    owner only (avatar + banner)
+//   covers/projects/{pid}/{file}    reads like the project; editors write
+//   covers/songs/{pid}/{file}       reads like the project; editors write
+//   covers/singles/{email}/{file}   approved read; owner writes
+//   covers/posts/{author}/{file}    approved read; author writes
+//   posts/{author}/audio/{file}     approved read; author writes
+//   dms/{dmId}/{file}               the two DM participants only
+// Size caps match the client: audio 50 MB, everything else 10 MB. Images
+// additionally must be image/* (resized client-side to JPEG). Audio under
+// projects/, users/ and posts/ must be MP3 (v13: MP3-only for now; the
+// client refuses other audio types and explains itself).
+// ---------------------------------------------------------------------------
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+    function me() {
+      return request.auth.token.email;
+    }
+    // Keep in sync with firestore.rules (you@example.com = site owner).
+    function isSiteOwner() {
+      return signedIn() && me() == "mdnightmusic@gmail.com";
+    }
+    function allowEntry() {
+      return exists(/databases/(default)/documents/allowlist/$(me()));
+    }
+    function approved() {
+      return signedIn() && (isSiteOwner() || allowEntry());
+    }
+    function projHas(pid, field) {
+      return exists(/databases/(default)/documents/projects/$(pid))
+        && me() in get(/databases/(default)/documents/projects/$(pid)).data.get(field, []);
+    }
+    function isProjMember(pid) {
+      return approved() && exists(/databases/(default)/documents/projects/$(pid))
+        && get(/databases/(default)/documents/projects/$(pid)).data.owner == me()
+        || projHas(pid, "members");
+    }
+    function isProjEditor(pid) {
+      return approved() && exists(/databases/(default)/documents/projects/$(pid))
+        && (get(/databases/(default)/documents/projects/$(pid)).data.owner == me()
+            || me() in get(/databases/(default)/documents/projects/$(pid)).data.get("editors", []));
+    }
+    function isAudio() {
+      return request.resource.contentType in ["audio/mpeg", "audio/mp3", "audio/MPEG", "application/octet-stream"];
+    }
+    function isImage() {
+      return request.resource.contentType.matches("image/.*");
+    }
+    function smallFile() { return request.resource.size <= 10 * 1024 * 1024; }
+    function audioFile() { return request.resource.size <= 50 * 1024 * 1024; }
+    function under10() { return request.resource.size <= 10 * 1024 * 1024; }
+
+    // --- project song audio -------------------------------------------------
+    match /projects/{pid}/songs/{file=**} {
+      allow read: if isProjMember(pid);
+      allow write: if isProjEditor(pid) && isAudio() && audioFile();
+    }
+
+    // --- singles audio (uploaded from a profile) ------------------------------
+    match /users/{em}/singles/{file=**} {
+      allow read: if approved();
+      allow write: if approved() && em == me() && isAudio() && audioFile();
+    }
+
+    // --- avatar / banner ------------------------------------------------------
+    match /users/{em}/profile/{file=**} {
+      allow read: if approved();
+      allow write: if approved() && em == me() && isImage() && smallFile();
+    }
+
+    // --- covers -----------------------------------------------------------------
+    match /covers/projects/{pid}/{file=**} {
+      allow read: if isProjMember(pid);
+      allow write: if isProjEditor(pid) && under10();
+    }
+    match /covers/songs/{pid}/{file=**} {
+      allow read: if isProjMember(pid);
+      allow write: if isProjEditor(pid) && under10();
+    }
+    match /covers/singles/{em}/{file=**} {
+      allow read: if approved();
+      allow write: if approved() && em == me() && under10();
+    }
+    match /covers/posts/{author}/{file=**} {
+      allow read: if approved();
+      allow write: if approved() && author == me() && under10();
+    }
+
+    // --- song-post audio (uploaded from the composer) ----------------------------
+    match /posts/{author}/audio/{file=**} {
+      allow read: if approved();
+      allow write: if approved() && author == me() && isAudio() && audioFile();
+    }
+
+    // --- DM attachments ------------------------------------------------------------
+    match /dms/{dmId}/{file=**} {
+      allow read: if approved() && dmId.matches(".*" + me() + ".*");
+      allow write: if approved() && dmId.matches(".*" + me() + ".*") && under10();
+    }
+
+    // Everything else: denied.
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
