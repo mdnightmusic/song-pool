@@ -1,6 +1,20 @@
 rules_version = '2';
 
-// SONG POOL v9.1 — Firestore security rules
+// SONG POOL v10 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v10 changes (small, targeted):
+//   * Verified tick: an ADMIN may now verify their OWN account too. This is
+//     already how the rules below read — the owner-write clause lets an
+//     admin editing their own profile move `verified` either way
+//     ("isAdmin()" arm) — v9.1's Admin UI just hid the button for yourself
+//     ("that's you" badge). v10's app.js shows Verify/Remove for admins
+//     including themselves. Regular members still cannot set or strip
+//     their own tick: the normal-save arm requires the stored value to be
+//     unchanged, so this file needs NO logic change for v10 — publish it
+//     anyway so the deployed rules match this download exactly.
+//   * DM note shares: new message type "note" rides the existing
+//     participants-only DM rules (no change needed). Clicking a shared
+//     note in a chat opens #/notes/<id>, which is a normal note read.
 // ---------------------------------------------------------------------------
 // v9.1 change (small, targeted):
 //   * Verified tick: `verified` on users/{email} can only be CHANGED by an

@@ -1,9 +1,13 @@
-// SONG POOL v9.1 · sign-in, allowlist, projects, live tracklist with owner approvals,
+// SONG POOL v10 · sign-in, allowlist, projects, live tracklist with owner approvals,
 // team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio/socials), Messages, Notes + comments.
 // v9 = profile polish: thin divider under email, real brand-logo social icons,
 // live repaint after saving (no refresh), Main link accepts bare domains,
 // What's New modal, blue verified tick (admin-granted), and unique display
-// names. v8 notes fixes + public-note links retained.
+// names. v10: Main link shows in ONE spot only (profile facts line); admins
+// can verify their OWN account; every other user is clickable through to a
+// public profile page with a Message button; DM share is a dropdown that can
+// send projects OR notes; What's New modal restyled (no thick white border).
+// v8 notes fixes + public-note links retained.
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -440,6 +444,22 @@ function displayNameHTML(em, profiles = {}) {
   const pr = profiles[em] || (em === email ? myProfile : null);
   return `${esc(displayLabel(em, profiles))}${verifiedTick(pr)}`;
 }
+/* ---------- v10: clickable people ----------
+   Every other user (you excluded) links through to their public profile
+   page at #/profile/<email>. Helpers: a link wrapping a name/avatar, and
+   the href itself. The profile page offers Message + Add friend. */
+const profileHref = em => "#/profile/" + encodeURIComponent(String(em || "").toLowerCase());
+function personLink(em, innerHTML, profiles = {}) {
+  const target = String(em || "").toLowerCase();
+  if (!target || target === email) return innerHTML;
+  return `<a class="personlink" href="${esc(profileHref(target))}" title="View profile">${innerHTML}</a>`;
+}
+function avatarLink(em, profiles = {}, cls = "") {
+  return personLink(em, avatarFor(em, profiles, cls), profiles);
+}
+function nameLink(em, profiles = {}) {
+  return personLink(em, displayNameHTML(em, profiles), profiles);
+}
 function startProjects() {
   const q = query(collection(db, "projects"), where("members", "array-contains", email));
   unsubProjects = onSnapshot(q, snap => {
@@ -551,7 +571,7 @@ function profileEditorHTML() {
   const comp = profileCompleteness(p);
   return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
-      <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${mainLinkHTML(p)}${socialsHTML(p)}</div></div>
+      <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p)}</div></div>
     <div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
@@ -593,10 +613,18 @@ function openProfileEditor() {
   wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML()}</div>`;
   document.body.appendChild(wrap);
-  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); };
+  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
-  const onClick = e => { if (e.target === wrap) close(); };
-  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick);
+  /* v10 drag fix: remember where the press STARTED. A drag that begins
+     inside the editor (selecting text, copying/cutting) and releases
+     outside fires click on the backdrop — the old `e.target === wrap`
+     check closed the editor mid-drag and ate your selection. Now only a
+     press that started AND ended on the backdrop closes it, so a clean
+     click-outside still dismisses (Commander asked to keep that). */
+  let downInSide = false;
+  const onDown = e => { downInSide = wrap.contains(e.target); };
+  const onClick = e => { if (e.target === wrap && !downInSide) close(); };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
   const bannerPrev = () => { const el = $("#pfBannerPrev"); if (el) el.style.backgroundImage = safeUrl($("#pfBanner").value.trim()) ? `url('${safeUrl($("#pfBanner").value.trim())}')` : ""; };
   const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim() }, $("#pfName").value || myName, "md"); };
@@ -615,7 +643,10 @@ function openProfileEditor() {
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
     if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
-    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}${verifiedTick(myProfile)}</b><div class="pf-email">${esc(email)}</div>${mainLinkHTML({ link: $("#pfLink") ? $("#pfLink").value : "" })}${socialsHTML({ socials: prevSocials })}`;
+    /* v10: Main link shows ONLY in the profile facts line ("the one spot at
+       the bottom") — removed from under the email here and on the profile
+       page, where it duplicated. Live-preview pill keeps it out too. */
+    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}${verifiedTick(myProfile)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML({ socials: prevSocials })}`;
     const comp = profileCompleteness({
       displayName: nm,
       bio: $("#pfBio") ? $("#pfBio").value : "",
@@ -684,6 +715,7 @@ function openProfileMenu() {
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div></div></div>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
+    ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
     <button type="button" class="p-row" id="pmWhatsNew">✦<span>What's New<small>latest updates &amp; fixes</small></span></button>
     <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
     <a class="p-row" href="#/messages" style="text-decoration:none">✉<span>Messages<small>conversations</small></span></a>
@@ -697,6 +729,19 @@ function openProfileMenu() {
   profilePopCleanup = cleanup;
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
   $("#pmWhatsNew").onclick = () => { cleanup(); openWhatsNew(false); };
+  const pmVerify = $("#pmVerify");
+  if (pmVerify) pmVerify.onclick = e => run(e.currentTarget, async () => {
+    /* v10: admins can verify their own account from the profile pill.
+       Only reachable when access === "admin" (row only renders then);
+       the rules enforce the same boundary server-side. */
+    const on = myProfile.verified !== true;
+    try {
+      await updateDoc(doc(db, "users", email), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() });
+      myProfile.verified = on; paintWho(); cleanup();
+      toast(on ? "You're verified ✓ blue tick live everywhere." : "Tick removed.");
+      const p = parts(); if (p[0] === "profile" && !p[1]) renderMyProfilePage();
+    } catch (err) { toast(errText(err), true); }
+  });
   $("#pmView").onclick = cleanup;
   pop.querySelector('a[href="#/friends"]').onclick = cleanup;
   pop.querySelectorAll('a[href="#/messages"], a[href="#/notes"]').forEach(a => a.onclick = cleanup);
@@ -707,8 +752,18 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v91";
+const APP_VERSION = "v10";
 const WHATS_NEW = [
+  {
+    version: "v10 — Profiles you can tap, share dropdown", date: "13 Dec 2026",
+    items: [
+      "<b>Tap anyone to see their profile</b> — names and avatars in Friends, search, requests, chats, project teams and note authors now open that person's public profile (banner, bio, socials) with a Message button, Add friend, and — for admins — a Verify shortcut.",
+      "<b>Message sharing got a dropdown</b> — inside any chat, hit <b>Share</b> to pick from your projects <i>and</i> your notes in one list, then send. Note shares land as a tappable card in the chat.",
+      "<b>Verify your own account</b> — admins can now tick themselves (Admin → Verify accounts, or straight from your profile menu). Regular members still can't grant themselves a tick — the rules enforce it.",
+      "<b>Main link in one place</b> — it was showing twice on your profile; now it lives only in the facts line at the bottom, beside location and member status.",
+      "<b>Polished panels</b> — What's New lost its heavy white border, and dragging text in the Edit profile modal no longer closes it by accident (a clean click outside still does)."
+    ]
+  },
   {
     version: "v9.1 — Verified tick + unique names", date: "13 Dec 2026",
     items: [
@@ -744,16 +799,23 @@ function openWhatsNew(markSeen = true) {
   wrap.innerHTML = `<div class="expbox wn-box" role="document">
     <div class="wn-head"><div><div class="wn-kicker">Song Pool · Patch notes</div>
       <h2 style="margin:4px 0 0">What's New</h2></div>
-      <button type="button" class="small" id="wnClose" aria-label="Close">Close ✕</button></div>
-    ${WHATS_NEW.map(r => `<section class="wn-rel"><div class="wn-relhead"><span class="badge">${esc(r.version)}</span><span class="wn-date">${esc(r.date)}</span></div>
+      <button type="button" class="small wn-close" id="wnClose" aria-label="Close">Close ✕</button></div>
+    <div class="wn-body">
+    ${WHATS_NEW.map(r => `<section class="wn-rel"><div class="wn-relhead"><span class="wn-badge">${esc(r.version)}</span><span class="wn-date">${esc(r.date)}</span></div>
       <ul class="wn-list">${r.items.map(i => `<li>${i}</li>`).join("")}</ul></section>`).join("")}
-    <div style="display:flex;justify-content:flex-end;margin-top:16px"><button type="button" class="hot" id="wnGotIt">Got it</button></div>
+    </div>
+    <div class="wn-foot"><button type="button" class="hot" id="wnGotIt">Got it</button></div>
   </div>`;
   document.body.appendChild(wrap);
-  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); };
+  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
-  const onClick = e => { if (e.target === wrap) close(); };
-  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick);
+  /* v10 drag fix (same as the profile editor): only close when the press
+     started on the backdrop too, so a text drag that ends outside the
+     panel doesn't dismiss the modal. */
+  let downInSide = false;
+  const onDown = e => { downInSide = wrap.contains(e.target); };
+  const onClick = e => { if (e.target === wrap && !downInSide) close(); };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
   $("#wnClose").onclick = close;
   $("#wnGotIt").onclick = close;
@@ -792,7 +854,7 @@ function route() {
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
-  if (p[0] === "profile") return renderMyProfilePage();
+  if (p[0] === "profile") return p[1] ? renderPublicProfile(p[1]) : renderMyProfilePage();
   if (p[0] === "messages") return renderMessages(p[1] || null);
   if (p[0] === "notes") return renderNotes(p[1] || null);
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
@@ -1343,7 +1405,7 @@ function paintTeam(id) {
   const rows = (p.members || []).map(m => {
     const mr = roleOf(p, m), self = m === email;
     const nm = displayLabel(m, teamProfiles);
-    return `<div class="row">${avatarFor(m, teamProfiles)}<div class="grow"><b>${displayNameHTML(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
+    return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
       ${r === "owner" && m !== p.owner ? `<button class="small" data-role="${esc(m)}">${mr === "editor" ? "Make viewer" : "Make editor"}</button><button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
   }).join("");
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
@@ -1408,8 +1470,8 @@ function renderFriends() {
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
     el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
-      <div class="grow"><b>${displayNameHTML(em, profiles)}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
-      <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a></div>`).join("")
+      <div class="grow"><b>${nameLink(em, profiles)}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
+      <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a></div>`).join("")
       : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
   };
   const paintIncoming = () => {
@@ -1418,9 +1480,9 @@ function renderFriends() {
     const out = reqs.filter(r => r.from === email && r.status === "pending");
     $("#reqCount").textContent = inc.length ? `(${inc.length})` : "";
     el.innerHTML = (inc.map(r => `<div class="row">${avatarFor(r.from, profiles)}
-        <div class="grow"><b>${displayNameHTML(r.from, profiles)}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
+        <div class="grow"><b>${nameLink(r.from, profiles)}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
         <button class="small ok" data-accept="${esc(r.from)}">Accept</button><button class="small" data-decline="${esc(r.from)}">Decline</button></div>`).join("")
-      + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${esc(displayLabel(r.to, profiles))}</b><small>request sent${subLabel(r.to, profiles) ? " · " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
+      + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${nameLink(r.to, profiles)}</b><small>request sent${subLabel(r.to, profiles) ? " · " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
       || '<div class="empty">No requests waiting.</div>';
     el.querySelectorAll("[data-accept]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept)));
     el.querySelectorAll("[data-decline]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
@@ -1456,7 +1518,7 @@ function renderFriends() {
         : pendingOut ? `<span class="badge pending">Request sent</span>`
         : `<button class="small hot" data-add="${esc(em)}">Add friend</button>`;
       return `<div class="row">${avatarHTML(u, u.displayName || em)}
-        <div class="grow"><b>${esc(u.displayName || em)}</b>${(u.displayName && u.displayName !== em) ? `<small>${esc(em)}</small>` : ""}</div>${btn}</div>`;
+        <div class="grow"><b>${nameLink(em, profiles)}</b>${(u.displayName && u.displayName !== em) ? `<small>${esc(em)}</small>` : ""}</div><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a>${btn}</div>`;
     }).join("");
     out.querySelectorAll("[data-add]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       const other = b.dataset.add;
@@ -1475,9 +1537,11 @@ function renderFriends() {
     const all = await ensureDir();
     const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))).slice(0, 8);
     if (!hits.length) { sugEl.style.display = "none"; return; }
-    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || u.email)}</b><small>${esc(u.email)}</small></span></button>`).join("");
+    /* v10: suggestion tap opens their public profile (search still runs on
+       Enter/Search; the small "view" affordance is the personlink href). */
+    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || u.email)}</b><small>${esc(u.email)}</small></span><span class="pf-helper" style="margin-left:auto">view ›</span></button>`).join("");
     sugEl.style.display = "";
-    sugEl.querySelectorAll("[data-sug]").forEach(b => b.onclick = () => { qEl.value = b.dataset.sug; sugEl.style.display = "none"; $("#searchF").requestSubmit(); });
+    sugEl.querySelectorAll("[data-sug]").forEach(b => b.onclick = () => { sugEl.style.display = "none"; location.hash = profileHref(b.dataset.sug); });
   };
   qEl.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(renderSuggest, 180); });
   qEl.addEventListener("blur", () => { setTimeout(() => { sugEl.style.display = "none"; }, 200); });
@@ -1495,7 +1559,7 @@ function renderMyProfilePage() {
     <h2>Profile</h2><p class="sub">What approved teammates see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
-      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${mainLinkHTML(p)}${socialsHTML(p, true)}
+      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
@@ -1529,12 +1593,90 @@ function renderMyProfilePage() {
   } catch (_) {}
 }
 
+/* ---------- v10: public profile page for OTHER users (#/profile/<email>) ----------
+   Clicking anyone (Friends rows/search/requests, DM threads + chat header,
+   project Team, note authors) lands here: banner, avatar, verified tick,
+   bio, location + Main link in the SAME facts line as your own page (the
+   one spot at the bottom), social icons with handles, and actions —
+   Message (always), Add friend / Request sent / Accept when relevant,
+   and an admin Verify shortcut. Your own email redirects to #/profile. */
+function renderPublicProfile(rawEmail) {
+  const target = String(rawEmail || "").trim().toLowerCase();
+  const view = $("#view"); view.dataset.pid = "";
+  const back = `<a class="back" href="#/friends">← Friends</a>`;
+  if (!target || target === email) { location.hash = "#/profile"; return; }
+  view.innerHTML = `${back}<div class="empty">Loading profile…</div>`;
+  (async () => {
+    let pr = null;
+    try { const snap = await getDoc(doc(db, "users", target)); if (snap.exists()) pr = snap.data(); } catch (_) {}
+    if (!$("#view")) return;
+    if (!pr) {
+      view.innerHTML = `${back}<div class="card flush"><h3>Profile not found</h3><p class="note">There's no approved account for <b>${esc(target)}</b> yet, or it hasn't signed in to create a profile. Try searching in Friends.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><a class="button" href="#/friends"><button>Find friends</button></a></div></div>`;
+      return;
+    }
+    const nm = pr.displayName || target;
+    const isAdminRole = pr.role === "admin";
+    /* friendship state: check my friends subcollection + live requests */
+    let isFriend = false, pendOut = false, pendIn = false;
+    try { isFriend = (await getDoc(doc(db, "users", email, "friends", target))).exists(); } catch (_) {}
+    try {
+      const rs = await getDocs(query(collection(db, "friendRequests"), where("participants", "array-contains", email)));
+      rs.docs.forEach(d => { const r = d.data(); if (r.status !== "pending") return;
+        if (r.from === email && r.to === target) pendOut = true;
+        if (r.to === email && r.from === target) pendIn = true; });
+    } catch (_) {}
+    const friendBtn = isFriend
+      ? `<span class="badge editor">friend ✓</span>`
+      : pendOut ? `<span class="badge pending">request sent</span>`
+      : pendIn ? `<button class="small ok" id="ppAccept">Accept request</button>`
+      : `<button class="small hot" id="ppAdd">Add friend</button>`;
+    view.innerHTML = `
+      ${back}
+      <div class="card flush rise" style="padding:0;overflow:hidden">
+        <div class="pf-banner" ${pr.bannerURL ? `style="background-image:url('${esc(pr.bannerURL)}')"` : ""}></div>
+        <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><b>${esc(nm)}${verifiedTick(pr)}</b><div class="pf-email">${esc(target)}</div>${socialsHTML(pr, true)}
+          <div class="pf-roleline">${isAdminRole ? `<span class="badge admin">admin</span>` : ""}<span class="pf-helper">member</span></div></div></div>
+        ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
+        <div class="pf-facts">
+          ${pr.location ? `<span>◎ ${esc(pr.location)}</span>` : ""}
+          ${mainLinkHTML(pr)}
+          <span>member</span>
+        </div>
+        <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>
+          ${friendBtn}
+          <a class="button" href="#/friends"><button>All friends</button></a>
+          ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
+        </div>
+      </div>`;
+    const addB = $("#ppAdd");
+    if (addB) addB.onclick = e => run(e.currentTarget, async () => {
+      try { await setDoc(doc(db, "friendRequests", friendReqId(email, target)), { from: email, to: target, participants: [email, target], status: "pending", createdAt: serverTimestamp() }); toast("Friend request sent."); renderPublicProfile(target); }
+      catch (err) { toast(errText(err), true); }
+    });
+    const accB = $("#ppAccept");
+    if (accB) accB.onclick = e => run(e.currentTarget, async () => {
+      const b = writeBatch(db);
+      b.update(doc(db, "friendRequests", friendReqId(target, email)), { status: "accepted", respondedAt: serverTimestamp() });
+      b.set(doc(db, "users", email, "friends", target), { email: target, since: serverTimestamp() });
+      b.set(doc(db, "users", target, "friends", email), { email, since: serverTimestamp() });
+      try { await b.commit(); toast("Friends!"); renderPublicProfile(target); } catch (err) { toast(errText(err), true); }
+    });
+    const verB = $("#ppVerify");
+    if (verB) verB.onclick = e => run(e.currentTarget, async () => {
+      const on = pr.verified !== true;
+      try { await updateDoc(doc(db, "users", target), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() }); toast(on ? `${nm} verified ✓` : "Tick removed."); renderPublicProfile(target); }
+      catch (err) { toast(errText(err), true); }
+    });
+  })();
+}
+
 /* ---------- MESSAGES: DMs + send projects ---------- */
 function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
-    <h2>Messages</h2><p class="sub">Direct messages · send a project or a file to a friend in one tap</p>
+    <h2>Messages</h2><p class="sub">Direct messages · use <b>Share</b> in a chat to send a project or a note</p>
     <div class="dmgrid">
       <div>
         <div class="card flush"><h3>Conversations</h3><div id="threads"><div class="empty">Loading…</div></div></div>
@@ -1552,13 +1694,15 @@ function renderMessages(openWith = null) {
       const other = t.participants.find(x => x !== email) || "";
       const nm = displayLabel(other, profiles);
       const sub = (nm !== other ? other : "") + (t.lastMessage ? (nm !== other ? " · " : "") + String(t.lastMessage).slice(0, 40) : "");
-      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${displayNameHTML(other, profiles)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
+      /* v10: chat button opens the thread; the small avatar+name link beside
+         it opens their public profile (a link can't nest inside a button). */
+      return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}"><span class="grow"><b>${displayNameHTML(other, profiles)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && other !== email ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}</div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
   };
   // v4 fix retained: no orderBy (which needed a composite index nobody created) — sort in browser.
   routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
-    threads = snap.docs.map(d => d.data()).sort((a, b) => tsOf(b) - tsOf(a) || (b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0));
+    threads = snap.docs.map(d => d.data()).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
     paintThreads();
     if (active) paintChat(false);
   }, err => { const el = $("#threads"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; }));
@@ -1574,13 +1718,14 @@ function renderMessages(openWith = null) {
     const mine = projects.filter(p => isMember(p));
     const otherName = displayLabel(active, profiles);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarFor(active, profiles)}<div><b>${displayNameHTML(active, profiles)}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute);font-family:var(--mono)">${esc(subLabel(active, profiles))}</small>` : ""}</div></div>
+      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute);font-family:var(--mono)">${esc(subLabel(active, profiles))}</small>` : ""}</div><a class="small" href="${esc(profileHref(active))}" style="margin-left:auto;text-decoration:none"><button class="small" type="button">Profile</button></a></div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
-      <form id="shareF" class="chatform" style="border-top:2px dashed #bbb">
-        <select id="shareProj" aria-label="Project to send" style="flex:1;min-width:120px">${mine.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${roleOf(p) === "owner" ? " (yours)" : ""}</option>`).join("") || '<option value="">No projects yet</option>'}</select>
-        <select id="shareRole" aria-label="Access to give" style="flex:0 1 130px;min-width:110px"><option value="editor">As editor</option><option value="viewer">As viewer</option></select>
-        <button type="submit" class="hot">Send project</button>
-      </form>
+      <div class="chatform chatbar-share">
+        <div class="sharedd" id="shareDd">
+          <button type="button" class="sharedd-btn" id="shareDdBtn" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">⇪</span><span class="grow" id="shareDdLabel">Share a project or note…</span><span aria-hidden="true">▾</span></button>
+          <div class="sharedd-menu" id="shareDdMenu" role="listbox" style="display:none"></div>
+        </div>
+      </div>
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
         <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)}">📎</button>
@@ -1591,10 +1736,11 @@ function renderMessages(openWith = null) {
     chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
       const el = $("#msgs"); if (!el) return;
       const msgs = snap.docs.map(d => d.data());
-      const stamp = m => `${displayNameHTML(m.from, profiles)} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
+      const stamp = m => `${nameLink(m.from, profiles)} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
       el.innerHTML = msgs.length ? msgs.map(m => {
         const cls = `bubble ${m.from === email ? "me" : "them"}`;
         if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
+        if (m.type === "note") return `<div class="${cls}">📝 shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
         if (m.type === "file" && m.dataUrl) {
           const inner = m.isImage
             ? `<img class="chat-img" src="${esc(m.dataUrl)}" alt="${esc(m.fileName || "image")}">`
@@ -1606,22 +1752,84 @@ function renderMessages(openWith = null) {
         : '<div class="empty">No messages yet — say hi below.</div>';
       el.scrollTop = el.scrollHeight;
     }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
-    $("#shareProj").closest("form").onsubmit = ev => ev.preventDefault();
-    const shareForm = $("#shareF");
-    shareForm.onsubmit = ev => { ev.preventDefault(); run(shareForm.querySelector("button"), async () => {
-      const pid = $("#shareProj").value, role = $("#shareRole").value;
-      const proj = projects.find(p => p.id === pid);
-      if (!proj) return toast("Create a project first.", true);
-      try {
+    /* ---------- v10 share dropdown (projects + notes) ----------
+       One button opens a menu listing your projects (send = grant editor
+       access, as before) and your notes (send = a "note" DM card + the
+       note becomes shared with this person, so the card actually opens
+       for them). Notes load once per chat paint via the same queries the
+       Notes page uses; the menu rebuilds itself even if the chat was
+       repainted underneath while it was open. */
+    const shareDd = $("#shareDd"), shareMenu = $("#shareDdMenu"), shareBtn = $("#shareDdBtn");
+    let shareNotes = null, shareOpen = false;
+    const noteVisLabel = n => n.visibility === "draft" ? "📝 draft — sharing publishes it"
+      : n.visibility === "public" ? "🌐 public"
+      : n.visibility === "shared" ? (n.sharedWith === active ? "✉ shared with them" : "✉ shared — re-sharing moves it")
+      : "🔒 private";
+    const renderShareMenu = () => {
+      const parts = [];
+      parts.push(`<div class="sharedd-group">📁 Projects</div>`);
+      if (mine.length) mine.forEach(p => {
+        const member = isMember(p, active);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>📁</span><span class="grow"><b>${esc(p.name)}</b><small>${roleOf(p) === "owner" ? "yours" : "shared with you"}${member ? ` · ${active.split("@")[0]} already has access` : ` · sends as editor`}</small></span></button>`);
+      });
+      else parts.push(`<div class="sharedd-empty">No projects yet — create one from Projects first.</div>`);
+      parts.push(`<div class="sharedd-group">📝 Notes</div>`);
+      if (shareNotes === null) parts.push(`<div class="sharedd-empty">Loading your notes…</div>`);
+      else if (!shareNotes.length) parts.push(`<div class="sharedd-empty">No notes yet — write one in Notes first.</div>`);
+      else shareNotes.forEach(n => {
+        const prev = String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 80);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-note="${esc(n.id)}"><span>📝</span><span class="grow"><b>${esc(n.title || "Untitled note")}</b><small>${noteVisLabel(n)}${prev ? ` · ${esc(prev)}` : ""}</small></span></button>`);
+      });
+      shareMenu.innerHTML = parts.join("");
+    };
+    const setShareOpen = open => {
+      shareOpen = open;
+      shareMenu.style.display = open ? "" : "none";
+      shareBtn.setAttribute("aria-expanded", String(open));
+      if (open) renderShareMenu();
+    };
+    const wireShareMenu = () => {
+      shareMenu.querySelectorAll("[data-share-proj]").forEach(b => b.onclick = () => run(b, async () => {
+        const proj = projects.find(p => p.id === b.dataset.shareProj); if (!proj) return;
         if (!isMember(proj, active) && (roleOf(proj) === "owner" || roleOf(proj) === "editor")) {
-          const members = [...(proj.members||[]), active];
-          const editors = role === "editor" ? [...new Set([...(proj.editors||[]), active])] : (proj.editors||[]);
-          await updateDoc(doc(db, "projects", pid), { members, editors });
+          const members = [...(proj.members || []), active];
+          const editors = [...new Set([...(proj.editors || []), active])];
+          await updateDoc(doc(db, "projects", proj.id), { members, editors });
         }
-        await sendDm(id, { type: "project", projectId: pid, projectName: proj.name, text: `Shared “${proj.name}” with you as ${role}.` });
+        await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: `Shared “${proj.name}” with you as editor.` });
+        setShareOpen(false);
         toast(`“${proj.name}” sent to ${active}.`);
-      } catch (err) { toast(errText(err), true); }
-    }); };
+      }));
+      shareMenu.querySelectorAll("[data-share-note]").forEach(b => b.onclick = () => run(b, async () => {
+        const n = (shareNotes || []).find(x => x.id === b.dataset.shareNote); if (!n) return;
+        /* Sending a note flips it to shared-with-them (the DM card links to
+           #/notes/<id>, which only opens for owner/public/sharedWith) —
+           drafts get published as shared, matching the Notes share panel. */
+        if (!(n.visibility === "shared" && n.sharedWith === active)) {
+          await updateDoc(doc(db, "notes", n.id), { visibility: "shared", sharedWith: active, updatedAt: serverTimestamp() });
+          n.visibility = "shared"; n.sharedWith = active;
+        }
+        await sendDm(id, { type: "note", noteId: n.id, noteTitle: n.title || "Untitled note", notePreview: String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 120), text: `Shared a note with you: “${n.title || "Untitled note"}”.` });
+        setShareOpen(false);
+        toast(`Note “${n.title || "Untitled note"}” sent to ${active}.`);
+      }));
+    };
+    const loadShareNotes = async () => {
+      const byIdNotes = new Map();
+      try {
+        const mineQs = await getDocs(query(collection(db, "notes"), where("ownerEmail", "==", email)));
+        mineQs.docs.forEach(d => byIdNotes.set(d.id, { id: d.id, ...d.data() }));
+        const pubQs = await getDocs(query(collection(db, "notes"), where("visibility", "==", "public")));
+        pubQs.docs.forEach(d => { if (!byIdNotes.has(d.id)) byIdNotes.set(d.id, { id: d.id, ...d.data() }); });
+      } catch (err) { console.warn("share notes", err); }
+      shareNotes = [...byIdNotes.values()].sort((a, b2) => tsOf(b2) - tsOf(a)).slice(0, 30);
+      if (shareOpen) { renderShareMenu(); wireShareMenu(); }
+    };
+    if (shareBtn) shareBtn.onclick = () => { const opening = !shareOpen; setShareOpen(opening); if (opening) { wireShareMenu(); loadShareNotes(); } };
+    document.addEventListener("click", ev => {
+      if (!shareOpen || !shareDd || !shareDd.isConnected) return;
+      if (!shareDd.contains(ev.target)) setShareOpen(false);
+    }, true);
     const fileInp = $("#chatFile"), attachBtn = $("#attachBtn"), attachName = $("#attachName");
     if (attachBtn && fileInp) attachBtn.onclick = () => fileInp.click();
     if (fileInp) fileInp.onchange = () => {
@@ -1650,7 +1858,7 @@ function renderMessages(openWith = null) {
     const last = msg.type === "project" ? "📁 " + msg.projectName
       : msg.type === "file" ? "📎 " + (msg.fileName || "file")
       : msg.text;
-    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: last, updatedAt: serverTimestamp() }, { merge: true });
+    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "note" ? "📝 " + (msg.noteTitle || "note") : last, updatedAt: serverTimestamp() }, { merge: true });
     const mref = doc(collection(db, "dms", id, "messages"));
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
     await batch.commit();
@@ -1835,6 +2043,7 @@ function renderNotes(openId = null) {
         ${n.visibility === "public" ? `<div class="note-linkrow"><span class="note-link">${esc(noteLink(n.id))}</span><button type="button" class="small" data-copylink="${esc(n.id)}">Copy link</button></div>` : ""}
         <div class="links" style="margin-top:10px">
           <button class="small" data-open="${esc(n.id)}">Comments</button>
+          ${(() => { const oe = String(n.ownerEmail || "").toLowerCase(); return (oe && oe !== email) ? `<a class="button" href="${esc(profileHref(oe))}"><button class="small" type="button">View author</button></a>` : ""; })()}
           ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "📌 Pin"}</button>
           <button class="small ${n.visibility === "shared" ? "hot" : ""}" data-share="${esc(n.id)}">${n.visibility === "shared" ? "✉ Shared — manage" : "Share"}</button>
           <button class="small" data-edit="${esc(n.id)}">Edit</button>
@@ -2102,7 +2311,7 @@ function renderAdmin() {
     </div>
     <div id="adminVerify" style="display:none">
       <div class="card flush"><h3>Verify accounts <small>admins only — the blue tick</small></h3>
-        <p class="note" style="margin-top:0">Search by display name or email, then hit <b>Verify</b>. Verified accounts show a blue tick beside their name everywhere. Only admins can grant or remove it — nobody can verify themselves, and the rules enforce that even if someone tampers with the app.</p>
+        <p class="note" style="margin-top:0">Search by display name or email, then hit <b>Verify</b>. Verified accounts show a blue tick beside their name everywhere. Only admins can grant or remove it — a regular member can't tick themselves, and the rules enforce that even if someone tampers with the app. As an admin you <b>can</b> verify your own account too.</p>
         <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Display name or email…" aria-label="Search accounts to verify"><button class="hot">Search</button></form>
         <div id="vresults"><div class="empty">Search above — try part of a name or an email.</div></div>
       </div>
@@ -2182,9 +2391,13 @@ function renderAdmin() {
     if (!hits.length) { vRes.innerHTML = '<div class="empty">No approved accounts match that. They need a profile first (sign in once).</div>'; return; }
     vRes.innerHTML = hits.map(({ em, p }) => {
       const isV = p.verified === true;
+      /* v10: admins MAY verify their own account — the old "that's you"
+         badge blocked it (Commander's report). The rules already allow an
+         admin editing their own doc to move the tick; regular members
+         still can't grant themselves one. */
       return `<div class="row">${avatarHTML(p, p.displayName || em)}
         <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b><small>${esc(em)}</small>${p.verifiedBy ? `<small>verified by ${esc(p.verifiedBy)}</small>` : ""}</div>
-        ${em === email ? '<span class="badge pending">that\'s you</span>' : isV
+        ${isV
           ? `<button class="small" data-unverify2="${esc(em)}">Remove tick</button>`
           : `<button class="small hot" data-verify="${esc(em)}">Verify ✓</button>`}</div>`;
     }).join("");

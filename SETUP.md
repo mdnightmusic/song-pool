@@ -1,6 +1,35 @@
-# SONG POOL v9.1 — setup & update
+# SONG POOL v10 — setup & update
 
-**What's new in v9.1:**
+**What's new in v10:**
+- **Tap anyone to view their profile** — display names (and avatars in most
+  rows) in Friends search, your friends list, friend requests, project Team
+  rows, chat headers/thread stamps and note authors are now links to that
+  person's public profile page (`#/profile/<email>`): banner, avatar, blue
+  tick, bio, location + Main link in the facts line, social icons — plus a
+  **Message** button, **Add friend / Accept** when relevant, and an admin
+  **Verify** shortcut. In Messages the thread list keeps its chat button;
+  the little avatar beside it opens the profile.
+- **DM Share dropdown (projects + notes)** — the old Send-project bar is
+  gone. Inside any chat, **⇪ Share a project or note…** opens a menu with
+  **Projects** (sends as editor, as before) and **Notes** (your notes +
+  public ones). Sending a note flips it to shared-with-them — drafts
+  publish — and drops a tappable note card into the chat preview thread.
+- **Verify your own account** — as an admin you can now tick yourself:
+  Admin → Verify accounts search shows **Verify ✓** for you too, and your
+  profile pill menu (top right) has a **Verify my account** row. Regular
+  members still can't grant themselves a tick; the rules enforce that.
+  (The v10 rules file is comment-only — logic unchanged — publish it anyway
+  so what's deployed matches this download.)
+- **Main link in ONE spot** — it was rendering twice on your profile
+  (under your email *and* in the facts line). Now it lives only in the
+  facts line at the bottom, beside location and member status.
+- **What's New restyle** — no more thick white border: slim 1px edge, acid
+  halo, gradient head, acid bullet markers, and a tidy bottom-right Got it.
+  Plus a drag fix: selecting text in the Edit profile modal (or What's
+  New) and releasing the mouse outside no longer closes it — only a clean
+  click outside does.
+
+**What's new in v9.1 (carried over):**
 - **Blue verified tick** — admins (and you as site owner) get a new
   **Admin → Verify accounts** tab: search by display name or email, hit
   **Verify ✓**, and that account shows a blue tick beside its name
@@ -137,22 +166,24 @@ Features (unchanged):
 - **Team**: owner invites by email, editor/viewer roles with avatars. Editors propose changes;
   the owner approves them in the **approval tray** before anything hits the pool.
 - **Friends**: search approved users by name/email, send/accept friend requests.
-- **Messages**: DM a friend (avatars in thread list + chat header), **Send project** shares as viewer/editor.
+- **Messages**: DM a friend (avatars in thread list + chat header, names tap
+  through to that person's profile). Inside a chat, **⇪ Share** sends a
+  project (as editor) or a note from one dropdown.
 - **Notes**: private, public, or shared with one person — with comments.
 
 ---
 
-## If you already have v1–v8 set up — the short update path (5 minutes)
+## If you already have v1–v9 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v9` → **Commit changes**.
+   drag in all 6 files from `song-pool-v10` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules — REQUIRED for v9.1.** The verified-tick guard lives in
-   the rules: only admins may change `verified`. Open `firestore.rules`
-   from this download, make sure `you@example.com` near the top is still YOUR
-   email, then Firebase console → Firestore Database → Rules → select all →
-   paste → **Publish**.
+2. **Firebase rules — keep in sync.** v10's rules logic is unchanged
+   (v9.1 comment block updated) — publish anyway so the deployed copy
+   matches this download exactly: open `firestore.rules`, make sure
+   `you@example.com` near the top is still YOUR email, then Firebase
+   console → Firestore Database → Rules → select all → paste → **Publish**.
 3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
    your existing projects, team and notes carry over.
 
@@ -225,12 +256,18 @@ which numbered test step fails.
 6. **Friends**: search for the other account by part of their display name and by part of
    their email — both should find them, with their profile picture. **Add friend**;
    accept it from the other window. Friends list should show avatars.
-7. **Messages**: the conversation list should load (not "Not allowed", not stuck).
-   Open a chat (avatar in the header), send a message, then **Send project**
-   (pick a fresh project, share as viewer) — it should appear in their project list.
-   Then tap **📎**, attach a photo (it should show inline in the chat) and a small
-   audio/text file (it should appear as a download link). A file over ~700 KB should
-   explain itself with a toast, not fail silently.
+7. **Messages + profiles**: the conversation list should load (not "Not allowed",
+   not stuck). Open a chat (avatar in the header), send a message, then tap
+   **⇪ Share** — the dropdown lists your projects (pick one; it should appear
+   in their project list as editor) and your notes (pick one; they get a
+   tappable note card in the chat, and the note shows under their
+   "Shared with me"). Then tap **📎**, attach a photo (it should show inline
+   in the chat) and a small audio/text file (it should appear as a download
+   link). A file over ~700 KB should explain itself with a toast, not fail
+   silently. Tap the other person's **name in the chat header** (or the small
+   avatar beside a thread) — their public profile should open with Message +
+   Add friend buttons. In a fresh look, also tap a name in Friends search /
+   friends list and a Team row on a project.
 8. **Notes**: write a private note and **Save** — it must appear in the list with a
    toast. Pin it, edit it, add tags, set a category, link it to a project, search for
    a word in it. Save one as a **Draft** (check the Drafts tab), then Publish it.
@@ -245,6 +282,11 @@ which numbered test step fails.
    Then check your profile: Edit profile → fill in an Instagram **@handle** →
    Save → **View public profile** — the IG icon should sit under your email and
    open your Instagram. Name and email should now have clear space between them.
+   Also while you're in Edit profile: start dragging to select text and
+   release the mouse *outside* the modal — it should stay open with your
+   selection intact. **Admin → Verify accounts:** search your own email —
+   **Verify ✓** should be offered on your own row now, and the blue tick
+   appears beside your name everywhere.
 9. Resize the browser / try your phone: everything should reflow cleanly,
    the tracklist scrolls sideways on small screens instead of breaking.
 

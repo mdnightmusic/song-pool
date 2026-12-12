@@ -84,7 +84,7 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 /* profile popover + modal */
 .exp{display:none;position:fixed;inset:0;background:rgba(4,4,5,.78);align-items:center;justify-content:center;z-index:95;padding:18px}
 .exp.open{display:flex}
-.expbox{background:var(--card);border:2px solid var(--ink);border-radius:var(--radius);box-shadow:0 0 0 4px rgba(200,255,22,.12),var(--shadow);
+.expbox{background:var(--card);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:0 0 0 1px rgba(200,255,22,.08),var(--shadow);
   padding:0;width:min(680px,100%);max-height:92vh;overflow:auto}
 .expbox .exp-pad{padding:20px 22px}
 .popup{max-width:400px}
@@ -392,6 +392,37 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
   background:none;color:var(--ink);padding:9px 12px;min-height:44px;border-radius:0;text-transform:none;letter-spacing:0}
 .suggest .s-row:hover{background:rgba(200,255,22,.08);color:var(--ink);transform:none}
 .suggest .s-row small{display:block;color:var(--mute);font-family:var(--mono);font-size:11px}
+/* ---------- v10: clickable people + DM share dropdown + What's New ---------- */
+.personlink{color:inherit;text-decoration:none;border-bottom:1px dashed rgba(200,255,22,.45);transition:.15s}
+.personlink:hover{color:var(--acid);border-bottom-color:var(--acid)}
+.personlink:focus-visible{outline:3px solid var(--acid);outline-offset:2px;border-radius:4px}
+.threadrow{display:flex;gap:8px;align-items:stretch;margin-bottom:8px}
+.threadrow .threadbtn{flex:1;min-width:0;margin-bottom:0}
+.threadprof{display:inline-flex;align-items:center;flex:none;border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:0 8px;text-decoration:none;transition:.15s}
+.threadprof:hover{border-color:var(--acid);background:rgba(200,255,22,.08)}
+.sharedd{position:relative;flex:1;min-width:200px}
+.sharedd-btn{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:#0c0c0e;border:1px dashed var(--line-strong);color:var(--mute);cursor:pointer}
+.sharedd-btn:hover{border-color:var(--acid);color:var(--ink)}
+.sharedd-btn .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sharedd-menu{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:320px;overflow:auto;background:#0c0c0e;border:1px solid var(--acid);border-radius:var(--radius-sm);box-shadow:var(--shadow);z-index:40;padding:6px}
+.sharedd-group{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--acid);padding:8px 10px 4px}
+.sharedd-item{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:none;border-radius:8px;padding:9px 10px;cursor:pointer;color:var(--ink);min-height:40px}
+.sharedd-item:hover:not(:disabled){background:rgba(200,255,22,.1);color:var(--ink);transform:none}
+.sharedd-item:disabled{opacity:.45;cursor:default}
+.sharedd-item .grow{flex:1;min-width:0}
+.sharedd-item b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sharedd-item small{display:block;color:var(--mute);font-family:var(--mono);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sharedd-empty{padding:10px;color:var(--mute);font-size:12.5px}
+.chatbar-share{border-top:1px solid var(--line-strong);background:rgba(200,255,22,.03)}
+.wn-box{background:linear-gradient(180deg,#141416,#0c0c0e);border:1px solid var(--line-strong);box-shadow:0 0 0 1px rgba(200,255,22,.14),var(--shadow);border-radius:var(--radius);overflow:hidden}
+.wn-head{border-bottom:1px solid var(--line);padding:18px 20px 14px;background:linear-gradient(120deg,rgba(200,255,22,.09),transparent 55%)}
+.wn-body{padding:4px 20px 18px}
+.wn-rel{border-top:none;padding:14px 0 2px}
+.wn-rel:first-child{padding-top:10px}
+.wn-list li::marker{color:var(--acid)}
+.wn-badge{display:inline-block;border:1px solid rgba(200,255,22,.5);color:var(--acid);background:rgba(200,255,22,.07);border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}
+.wn-close{flex:none}
+.wn-foot{display:flex;justify-content:flex-end;padding:0 20px 18px}
 
 /* stats strip on home (new v5 touch) */
 .statstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
@@ -432,17 +463,25 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .pf-mainlink a{color:var(--acid);text-decoration:none;overflow-wrap:anywhere}
 .pf-mainlink a:hover{text-decoration:underline}
 .pf-head .pf-meta .pf-mainlink{margin-top:6px;font-family:var(--mono);font-size:12.5px}
-/* What's New modal (v9). */
+/* What's New modal (v9, restyled v10: no thick white border — the panel now
+   carries the same 1px line-strong edge + acid halo as every other dialog,
+   with a gradient head, acid markers and a slim Close button). */
 .wn-box{max-width:560px}
-.wn-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-bottom:6px}
+.wn-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 20px 14px;border-bottom:1px solid var(--line);background:linear-gradient(120deg,rgba(200,255,22,.09),transparent 55%)}
+.wn-body{padding:2px 20px 4px}
 .wn-kicker{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:1.8px;color:var(--acid);text-transform:uppercase}
-.wn-rel{border-top:1px solid var(--line);padding:14px 0 4px;margin-top:6px}
+.wn-rel{border-top:none;padding:14px 0 2px}
+.wn-rel:first-child{padding-top:10px}
 .wn-relhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 .wn-date{font-family:var(--mono);font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:1px}
-.wn-list{margin:0;padding-left:18px;line-height:1.65;font-size:14px;color:var(--ink)}
+.wn-list{margin:0;padding-left:18px;line-height:1.65;font-size:14px;color:#d8d8d2}
+.wn-list li::marker{color:var(--acid)}
 .wn-list li{margin-bottom:7px}
 .wn-list li:last-child{margin-bottom:0}
-.wn-list b{color:var(--acid)}
+.wn-list b{color:var(--ink)}
+.wn-badge{display:inline-block;border:1px solid rgba(200,255,22,.45);color:var(--acid);background:rgba(200,255,22,.06);border-radius:999px;padding:2px 10px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.8px}
+.wn-close{flex:none}
+.wn-foot{display:flex;justify-content:flex-end;padding:12px 20px 18px}
 /* v9.1 verified tick + admin verify rows. */
 .pf-verified{display:inline-flex;vertical-align:-2px;margin-left:5px;color:#1d9bf0}
 .pf-verified-svg{display:block}
