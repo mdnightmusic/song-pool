@@ -88,6 +88,10 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
    but guard anyway — any stray closed dialog layer must be click-through,
    never a silent lid over page content. */
 .exp:not(.open){pointer-events:none}
+/* v24: project target editor. Hidden by class (not inline style) so the
+   ✎ edit toggle can never desync from the .inline flex rule. */
+.target-form{display:none!important}
+.target-form.target-open{display:flex!important}
 .expbox{background:var(--card);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:0 0 0 1px rgba(200,255,22,.08),var(--shadow);
   padding:0;width:min(680px,100%);max-height:92vh;overflow:auto}
 .expbox .exp-pad{padding:20px 22px}

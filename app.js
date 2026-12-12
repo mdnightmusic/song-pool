@@ -2526,19 +2526,24 @@ function targetRange(p) {
 function targetHTML(p, role) {
   const { lo, hi } = targetRange(p);
   const label = lo === hi ? `${lo} tracks` : `${lo}–${hi} tracks`;
-  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">✎ edit</button><form id="targetForm" class="inline" style="display:none;margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
-  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">✎ suggest</button><form id="targetForm" class="inline" style="display:none;margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  /* v24: the hidden form now uses a class, not an inline style. v23 hid it with
+     style="display:none" and toggled by reading that style — but the `.inline`
+     class sets display:flex, so after the first paint the inline style and the
+     computed style disagreed and the toggle could set "none" forever: edit
+     looked clickable, nothing opened. Class toggle can never desync. */
+  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">✎ edit</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">✎ suggest</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
   return `<b>${esc(label)}</b>`;
 }
 function wireTarget(p, role) {
   const btn = $("#targetEditBtn"); if (!btn) return;
   btn.onclick = () => {
     const f = $("#targetForm"); if (!f) return;
-    f.style.display = f.style.display === "none" ? "" : "none";
-    const m = $("#targetMin"); if (m && f.style.display !== "none") m.focus();
+    const open = f.classList.toggle("target-open");
+    if (open) { const m = $("#targetMin"); if (m) m.focus(); }
   };
   const cancel = $("#targetCancel");
-  if (cancel) cancel.onclick = () => { const f = $("#targetForm"); if (f) f.style.display = "none"; };
+  if (cancel) cancel.onclick = () => { const f = $("#targetForm"); if (f) f.classList.remove("target-open"); };
   const form = $("#targetForm");
   if (!form) return;
   form.onsubmit = async ev => {
@@ -2564,7 +2569,7 @@ function wireTarget(p, role) {
           targetMin: lo, targetMax: hi,
           byEmail: email, byName: myName || email, createdAt: serverTimestamp()
         });
-        form.style.display = "none";
+        form.classList.remove("target-open");
         toast("Target change sent to the owner for approval.");
       } catch (err2) { toast(errText(err2), true); }
     });
@@ -2803,17 +2808,32 @@ async function decideProposal(p, propId, approve) {
   } catch (err) { toast(errText(err), true); }
 }
 let teamProfiles = {};
+let teamProfilesPromise = null, teamProfilesFor = "";
 function paintTeam(id) {
   const card = $("#teamCard"); if (!card) return;
   const p = projects.find(x => x.id === id) || curProject(); if (!p) return;
   const r = roleOf(p);
-  loadProfiles().then(m => { teamProfiles = m; if ($("#teamCard")) paintTeam(id); }).catch(() => {});
+  /* v24: load profiles ONCE per project. v23 called loadProfiles().then(paintTeam)
+     on every paint, so each repaint spawned a fresh Firestore read whose
+     completion repainted again — an endless rebuild loop. The invite input
+     and role dropdown were destroyed/recreated mid-click ("clicks and clicks
+     off"). Now: fetch once, repaint once with the loaded names. */
+  const loadKey = email + "|" + id;
+  if (!teamProfilesPromise || teamProfilesFor !== loadKey) {
+    teamProfilesFor = loadKey;
+    teamProfilesPromise = loadProfiles().then(m => { teamProfiles = m; if ($("#teamCard") && $("#view") && $("#view").dataset.pid === id) paintTeam(id); }).catch(() => { teamProfilesPromise = null; });
+  }
   const rows = (p.members || []).map(m => {
     const mr = roleOf(p, m), self = m === email;
     const nm = displayLabel(m, teamProfiles);
     return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
       ${r === "owner" && m !== p.owner ? `<button class="small" data-role="${esc(m)}">${mr === "editor" ? "Make viewer" : "Make editor"}</button><button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
   }).join("");
+  /* v24: preserve anything typed/picked if this card is repainted mid-edit
+     (e.g. a realtime projects snapshot). Without this, even a single repaint
+     would wipe the invite field under the cursor. */
+  const keepEmail = $("#inviteEmail") ? $("#inviteEmail").value : "";
+  const keepRole = $("#inviteRole") ? $("#inviteRole").value : "";
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
     ${r === "owner" ? `<form id="inviteF" class="inline">
       <input id="inviteEmail" type="email" required placeholder="Teammate’s email (must be approved on the site)" aria-label="Invite by email">
@@ -2821,6 +2841,8 @@ function paintTeam(id) {
       <button class="hot">Invite</button></form>
       <p class="note">Editors add/edit songs in the pool, but every change waits in your <b>approval tray</b> at the top of this page. You can also send this project from <b>Messages</b>.</p>`
     : `<p class="note">Only the owner (${esc(p.owner)}) can invite people here. Ask them by email, or message them from Messages.</p>`}`;
+  if (keepEmail) { const ie = $("#inviteEmail"); if (ie) ie.value = keepEmail; }
+  if (keepRole) { const ir = $("#inviteRole"); if (ir) ir.value = keepRole; }
   card.querySelectorAll("[data-role]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
     const m = b.dataset.role; const editors = new Set(p.editors || []);
     const edited = roleOf(p, m) === "editor"; edited ? editors.delete(m) : editors.add(m);

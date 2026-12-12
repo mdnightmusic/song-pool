@@ -1,4 +1,13 @@
-# SONG POOL v22 — setup & update
+# SONG POOL v24 — setup & update
+
+**What's new in v24 (fixes two dead controls on the project page):**
+- **Team invite box fixed** — clicking the teammate email field or the Editor/Viewer dropdown no longer clicks on and off. Cause: the Team card re-rendered itself in an endless loop (every paint kicked off a fresh profiles load whose completion repainted again), destroying the input mid-click. v24 loads profiles once per project and repaints once; it also preserves anything typed/picked if a realtime snapshot ever repaints the card mid-edit.
+- **✎ edit (track target) fixed** — the button looked clickable but did nothing. The form was hidden with an inline `display:none` while the `.inline` class forced `display:flex`, so the toggle desynced and could set "none" forever. v24 toggles a class instead — edit/suggest opens, Cancel and Save/Suggest close it cleanly.
+- **v23 (also in this folder):** the tip box under the create form is gone (LOAD EXAMPLE DEMO remains), and an invisible leftover dialog layer that could swallow clicks at the top of tall pages is swept on every page change + popup open.
+- **What to do:** upload all 7 files from `song-pool-v24\` to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **`firestore.rules` and `storage.rules` are unchanged from v22 — no Firebase publish needed.**
+- **Test:** open a project you own → click the teammate email field (type; it stays), open the Editor/Viewer dropdown (pick; it stays), click **✎ edit** by the target (Min/Max form opens, Cancel closes, Save target updates the headline).
+
+# SONG POOL v22 — setup & update (kept for history)
 
 **What's new in v22:**
 - **File pickers labelled** — in Song posts and Publish a single, the first Choose file now reads **♪ Song file (MP3)** and the second **▣ Cover art (image, optional)**. No more identical "Choose File" boxes.
