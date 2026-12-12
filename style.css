@@ -692,6 +692,14 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .pcard-row .emptycover{display:flex;align-items:center;justify-content:center;color:var(--acc,#d4ff00);font-size:20px}
 .pcard-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
 .pcard-meta .pn{font-weight:800;font-family:var(--display);font-size:17px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* v20: slim Song-files rows — title · ▶ · file · actions, NO cover thumb.
+   (The old .songcard block forced an 88px cover column tall enough to
+   "keep stacking" as files were added.) The picked track's file gets a
+   lime edge so the dropdown, the row you see, and the focus always agree. */
+.songfilerow{display:flex;gap:10px;align-items:center;border:1px solid var(--line);border-radius:var(--radius-sm);background:rgba(242,242,233,.02);padding:9px 12px;margin-bottom:8px;flex-wrap:wrap}
+.songfilerow .grow{min-width:0}
+.songfilerow.focus{border-color:var(--acc,#d4ff00);background:rgba(200,255,22,.05)}
+.songfilerow.focus .grow{font-weight:600}
 .pcard-cover{width:34px;height:34px;border-radius:4px;object-fit:cover}
 
 /* themed player — v16 revamp: soft pill that blends with profile cards
@@ -764,6 +772,15 @@ body.sp-on{padding-bottom:104px}
 .pf-followline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 20px 0}
 .followcounts{font-family:var(--mono);font-size:12.5px;color:var(--mute)}
 .followcounts .dotsep{margin:0 6px;color:var(--mute)}
+/* v20: follower/following list modal + clickable Song-files rows */
+.follbox .wn-head{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 20px 0}
+.folltabs{display:flex;gap:8px;margin:0 0 12px}
+.folltabs button{border-radius:999px}
+.folltabs button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
+.follrow-link{text-decoration:none;color:inherit;border-radius:var(--radius-sm);padding-inline:6px}
+.follrow-link:hover{background:rgba(200,255,22,.06)}
+.follrow-link .grow{min-width:0}
+.follrow-link small{display:block;color:var(--mute);font-family:var(--mono);font-size:11.5px;overflow-wrap:anywhere}
 .followrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
 .followrow:last-child{border-bottom:0}
 .fl-h{font-family:var(--mono);font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--acc,#d4ff00);margin:14px 0 4px}

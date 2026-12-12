@@ -235,6 +235,15 @@ function uploadTo(path, file, onProg) {
 }
 function showUploadError(err) { endGlobalUpload(err); }
 function showUploadDone() { endGlobalUpload(null); }
+/* v20: dismissing the bar means HIDE it (the old ✕ called endGlobalUpload()
+   with no error, which re-armed the "done ✓" state and reset the 1.6s timer —
+   the bar appeared to ignore the click). Tokens let a re-render never revive
+   a bar after a newer upload already started. */
+function hideGlobalUpload() {
+  upState.mode = "idle"; upState.name = ""; upState.pct = 0; upState.msg = "";
+  clearTimeout(endGlobalUpload._t);
+  paintGlobalUpbar();
+}
 async function deleteStored(urlOrPath) {
   if (!storage || !urlOrPath) return;
   try {
@@ -259,7 +268,7 @@ function ensureUpBar() {
     bar.id = "globalUpbar"; bar.setAttribute("data-upbar", "1");
     bar.innerHTML = `<div class="upbar" role="status" aria-live="polite"><span class="upbar-name"></span><span class="upbar-track"><i style="width:0%"></i></span><span class="upbar-pct"></span><button type="button" class="upbar-x" aria-label="Dismiss upload message">✕</button></div>`;
     document.body.appendChild(bar);
-    bar.querySelector(".upbar-x").onclick = () => endGlobalUpload();
+    bar.querySelector(".upbar-x").onclick = () => hideGlobalUpload();
   }
   return bar;
 }
@@ -267,6 +276,10 @@ function paintGlobalUpbar() {
   const bar = ensureUpBar();
   bar.classList.toggle("err", upState.mode === "error");
   bar.classList.toggle("done", upState.mode === "done");
+  /* v20: the container is ALWAYS in the DOM (created once on <body>), so it must
+     hide itself when idle — otherwise an empty bar shell sits at the bottom of
+     every screen forever (the "loading bar doesn't go away" bug). */
+  bar.style.display = upState.mode === "idle" ? "none" : "";
   bar.querySelector(".upbar-name").textContent = upState.mode === "error" ? upState.msg : upState.name;
   bar.querySelector(".upbar-track i").style.width = upState.pct + "%";
   bar.querySelector(".upbar-pct").textContent = upState.mode === "uploading" ? upState.pct + "%" : (upState.mode === "done" ? "✓" : "");
@@ -283,8 +296,10 @@ function endGlobalUpload(err) {
   else { upState.mode = "done"; upState.pct = 100; upState.msg = ""; }
   paintGlobalUpbar();
   clearTimeout(endGlobalUpload._t);
+  endGlobalUpload._seq = (endGlobalUpload._seq || 0) + 1;
+  const token = endGlobalUpload._seq;
   endGlobalUpload._t = setTimeout(() => {
-    if (upState.mode === "idle") return;
+    if (token !== endGlobalUpload._seq || upState.mode === "idle") return;
     upState.mode = "idle"; upState.name = ""; upState.pct = 0; upState.msg = "";
     paintGlobalUpbar();
   }, err ? 12000 : 1600);
@@ -294,7 +309,7 @@ function paintUpBar(slotEl, fileName, done, total) {
      global bar can never be wiped by a re-render mid-upload. */
   showGlobalUpload(fileName, done, total);
 }
-function clearUpBar() { /* v14: success path — global bar handles its own lifecycle */ }
+function clearUpBar() { /* v20: legacy alias — success lifecycle is owned by endGlobalUpload()/hideGlobalUpload() */ }
 /* Image -> Blob (keeps the v11 in-browser resize; the blob goes to
    Storage instead of a data URL going into the doc). Falls back to the
    raw file when the image can't be decoded. */
@@ -332,7 +347,9 @@ async function prepareDmFile(file, dmPath, slotEl) {
   if (blob.size > DM_FILE_MAX) throw new Error(`“${file.name}” is still ${fmtSize(blob.size)} after resizing — attachments cap at ${fmtSize(DM_FILE_MAX)}.`);
   const path = `dms/${dmPath}/${uid()}_${safeName(file.name || "file")}`;
   const url = await uploadTo(path, blob, (d, t) => paintUpBar(slotEl, file.name, d, t));
-  const box = slotEl && slotEl.querySelector("[data-upbar]"); if (box) box.innerHTML = "";
+  /* v20: the global bar's lifecycle is owned by endGlobalUpload()/hideGlobalUpload().
+     The pre-v14 line below used to blank a slot-mounted bar; with the bar now on
+     <body> it could match (and wipe) the real bar — removed. */
   return { fileName: file.name || "file", fileType: blob.type || file.type || "application/octet-stream", fileSize: blob.size, isImage: isImg, fileUrl: url, storagePath: path };
 }
 
@@ -363,7 +380,7 @@ async function prepareSongFile(file, pathPrefix, slotEl) {
   if (!storageReady()) return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, dataUrl: await fileToDataUrlRaw(file), legacy: true };
   const path = `${pathPrefix}/${uid()}_${safeName(file.name || "song.mp3")}`;
   const url = await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t));
-  const box = slotEl && slotEl.querySelector("[data-upbar]"); if (box) box.innerHTML = "";
+  /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
   return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, audioUrl: url, storagePath: path };
 }
 async function prepareCover(file) {
@@ -377,7 +394,7 @@ async function uploadCover(prepped, pathPrefix, slotEl) {
   if (!storageReady()) return await fileToDataUrlRaw(prepped.blob);
   const path = `${pathPrefix}/${uid()}_${safeName(prepped.fileName || "cover.jpg")}`;
   const url = await uploadTo(path, prepped.blob, (d, t) => paintUpBar(slotEl, prepped.fileName || "cover", d, t));
-  const box = slotEl && slotEl.querySelector("[data-upbar]"); if (box) box.innerHTML = "";
+  /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
   return url;
 }
 const coverPreviewUrl = c => !c ? "" : (typeof c === "string" ? c : URL.createObjectURL(c.blob));
@@ -1043,6 +1060,70 @@ async function refreshFollowCounts(target) {
   const f = $("#fcFollowers"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
   const g = $("#fcFollowing"); if (g) g.textContent = `${c.following} following`;
 }
+/* v20: follower / following lists. The count buttons on every profile were
+   rendered but never wired to anything (v14 only wired the tab on YOUR
+   profile), so the counts looked dead. One modal serves both pages: it
+   fetches that person's two subcollections once, renders clickable rows
+   (avatar + name → their public profile at #/profile/<email>), and follows
+   the same drag-safe backdrop-close + Esc pattern as What's New. */
+let followModalCleanup = null;
+async function openFollowList(target, kind) {
+  closeProfilePop();
+  if (followModalCleanup) { followModalCleanup(); followModalCleanup = null; }
+  const t = String(target || "").toLowerCase();
+  const wrap = document.createElement("div");
+  wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+  const who = t === email ? "Your" : "Their";
+  wrap.innerHTML = `<div class="expbox follbox" role="document" style="width:min(440px,100%)">
+    <div class="wn-head"><div><div class="wn-kicker">Song Pool · ${esc(who === "Your" ? "You" : t.split("@")[0])}</div>
+      <h2 style="margin:4px 0 0" id="follTitle">${kind === "following" ? "Following" : "Followers"}</h2></div>
+      <button type="button" class="small wn-close" id="follClose" aria-label="Close">Close ✕</button></div>
+    <div class="exp-pad" id="follBody"><div class="empty">Loading…</div></div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener("keydown", onKey);
+    wrap.removeEventListener("click", onClick);
+    wrap.removeEventListener("mousedown", onDown);
+    if (followModalCleanup === close) followModalCleanup = null;
+  };
+  followModalCleanup = close;
+  const onKey = e => { if (e.key === "Escape") close(); };
+  let downPt = null;
+  const onDown = e => { downPt = (e.target === wrap) ? { x: e.clientX, y: e.clientY } : null; };
+  const onClick = e => {
+    if (e.target !== wrap || !downPt) return;
+    if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) <= 6) close();
+    downPt = null;
+  };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
+  $("#follClose").onclick = close;
+  wrap.querySelectorAll(".folltabs button").forEach(b => b.onclick = () => paint(b.dataset.folltab));
+  wrap.addEventListener("click", e => {
+    const row = e.target.closest("[data-follrow]");
+    if (!row) return;
+    close();
+    location.hash = profileHref(row.dataset.follrow);
+  });
+  const body = $("#follBody", wrap);
+  let profiles = {};
+  try { profiles = await loadProfiles(); } catch (_) {}
+  let followers = [], following = [];
+  try { followers = (await getDocs(collection(db, "users", t, "followers"))).docs.map(d => d.id).sort(); } catch (_) {}
+  try { following = (await getDocs(collection(db, "users", t, "following"))).docs.map(d => d.id).sort(); } catch (_) {}
+  if (!document.body.contains(wrap)) return;
+  const rowHTML = em => `<a class="followrow follrow-link" href="${esc(profileHref(em))}" data-follrow="${esc(em)}" title="View profile">${avatarLink(em, profiles)}<div class="grow"><b>${nameLink(em, profiles)}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div></a>`;
+  const paint = tab => {
+    const titleEl = $("#follTitle", wrap); if (titleEl) titleEl.textContent = tab === "following" ? "Following" : "Followers";
+    wrap.querySelectorAll(".folltabs button").forEach(x => x.classList.toggle("on", x.dataset.folltab === tab));
+    const list = tab === "following" ? following : followers;
+    body.innerHTML = `<div class="folltabs"><button type="button" data-folltab="followers" class="${tab === "followers" ? "on" : ""}">Followers (${followers.length})</button><button type="button" data-folltab="following" class="${tab === "following" ? "on" : ""}">Following (${following.length})</button></div>`
+      + (list.length ? list.map(rowHTML).join("") : `<div class="empty">${tab === "following" ? (t === email ? "You're not following anyone yet. Tap Follow on a profile and they'll show up here." : "Not following anyone yet.") : (t === email ? "No followers yet — share your profile so people can find and follow you." : "No followers yet.")}</div>`);
+    body.querySelectorAll(".folltabs button").forEach(b => b.onclick = () => paint(b.dataset.folltab));
+  };
+  paint(kind === "following" ? "following" : "followers");
+}
 async function followCounts(target) {
   let followers = 0, following = 0;
   try { followers = (await getDocs(collection(db, "users", target, "followers"))).size; } catch (_) {}
@@ -1579,8 +1660,16 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v19";
+const APP_VERSION = "v20";
 const WHATS_NEW = [
+  {
+    version: "v20 — Clickable followers, upload bar that clears, slim Song files", date: "13 Dec 2026",
+    items: [
+      "<b>Follower / following counts are clickable everywhere</b> — on your profile AND other people's. They open a list (Followers / Following tabs) and tapping a person opens their profile. Your Followers tab opens the same list.",
+      "<b>The upload bar clears for real now</b> — when idle the bottom bar hides itself completely (it used to linger as an empty shell), its ✕ actually dismisses it, and a late timer can never resurrect it after a cover or MP3 upload.",
+      "<b>Song files card: one dropdown drives it</b> — pick a track and the card shows that track's file (slim row, no cover art beside it): ▶ beside the title, Cover… / Publish as single / Remove file. The pick sticks through re-renders, and uploads attach to whatever track is picked."
+    ]
+  },
   {
     version: "v19 — Play buttons by titles, covers that stay put", date: "13 Dec 2026",
     items: [
@@ -2091,13 +2180,13 @@ function songLabel(s) {
   const t = s.trackId ? trackById(s.trackId) : null;
   return s.title || (t && t.t) || String(s.fileName || "").replace(/\.[^.]+$/, "") || "Untitled song";
 }
-function audioStripHTML(s, canEdit) {
+function audioStripHTML(s, canEdit, focus = false) {
   /* v19: no inline player block (the Commander screenshot showed the old
      full-width strip). Just a small play button beside the title — playback
      goes to the shared bottom bar, like singles/posts. */
   const src = audioSrcOf(s);
-  return `<div class="track-audio songcard" data-songstrip="${esc(s.id)}" style="margin:8px 0">
-    ${coverHTML(s)}
+  return `<div class="songfilerow${focus ? " focus" : ""}" data-songstrip="${esc(s.id)}" data-songfocus="${focus ? "1" : ""}">
+    <!-- v20: no cover thumb here anymore — the row stays slim (title · ▶ · file · actions) -->
     <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> ${src ? spPlayBtnHTML(src, songLabel(s)) : ""} <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
     ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
       <button type="button" class="small" data-song-cover="${esc(s.id)}">Cover…</button>
@@ -2154,31 +2243,48 @@ function paintProjectSongs() {
   const p = curProject(); if (!p) return;
   const r = roleOf(p), canEdit = r === "owner" || r === "editor";
   const orphans = pj.songs.filter(s => !s.trackId || !trackById(s.trackId));
-  /* v19: the track rows no longer carry file blocks, so the Song files card
-     now lists EVERY file — standalone first, then ones attached to a track
-     (labelled with their track). Cover / publish-as-single / remove live here.
-     The upload pick stays (blank = standalone). */
+  /* v20: ONE dropdown drives the whole card (the Commander's screenshot: the
+     pick said INTRO while the block underneath showed OFF THE METER).
+       · "Attach uploads to" — the TRACK a new upload lands on (or Unlinked).
+       · The file list below shows every file as a slim row (▶ + title +
+         Cover/Publish/Remove), no cover thumb, and changing the dropdown
+         highlights the row for the file on that track. State lives in
+         pj.songPick (trackId | "__none" | "all") and survives re-renders,
+         so a snapshot repaint never resets your pick back to song #1. */
+  if (pj.songPick === undefined) pj.songPick = "all";
   const attachedList = pj.songs.filter(s => s.trackId && trackById(s.trackId));
+  const pick = pj.songPick;
+  const trackOpts = pj.tracks.map(t => `<option value="${esc(t.id)}"${t.id === pick ? " selected" : ""}>${esc(t.t || "Untitled track")}</option>`).join("");
+  const visibleSongs = pick === "all" ? [...orphans, ...attachedList]
+    : pick === "__none" ? orphans
+    : [...orphans, ...attachedList.filter(s => s.trackId === pick)];
+  const focusId = pick !== "all" && pick !== "__none" ? (attachedList.find(s => s.trackId === pick) || {}).id : "";
   slot.innerHTML = `<div class="card flush" style="margin-top:16px"><h2>Song files <small>${pj.songs.length} attached</small></h2>
-    ${canEdit ? `<div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-      <select id="songAttachTrack" style="flex:1;min-width:190px" aria-label="Attach to track">${pj.tracks.map(t => `<option value="${esc(t.id)}">${esc(t.t || "Untitled track")}</option>`).join("") || '<option value="">(add a track first)</option>'}</select>
-      <button type="button" id="songUploadBtn" class="hot">♪ Upload song file</button>
+    <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
+      <label style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink);display:flex;gap:8px;align-items:center">Show files for
+        <select id="songAttachTrack" style="min-width:190px" aria-label="Show files for track">${pj.tracks.length ? `<option value="all"${pick === "all" ? " selected" : ""}>All tracks + unlinked (${pj.songs.length})</option>${trackOpts}<option value="__none"${pick === "__none" ? " selected" : ""}>Unlinked only (${orphans.length})</option>` : '<option value="all">(no tracks yet)</option>'}</select>
+      </label>
+      ${canEdit ? `<button type="button" id="songUploadBtn" class="hot">♪ Upload song file</button>
       <input type="file" id="songUploadFile" accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
-      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} · pick a track above to attach it there, or upload unlinked.</span>
-    </div>` : ""}
-    <div id="songList">${pj.songs.length ? orphans.map(s => audioStripHTML(s, canEdit)).join("") + attachedList.map(s => audioStripHTML(s, canEdit)).join("") : `<div class="empty">${canEdit ? "No song files yet — upload above (pick a track to attach it there, or upload unlinked)." : "No song files."}</div>`}</div>
+      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} · uploads attach to the track picked above (or stay unlinked).</span>` : ""}
+    </div>
+    <div id="songList" data-songlist>${visibleSongs.length ? visibleSongs.map(s => audioStripHTML(s, canEdit, s.id === focusId)).join("") : `<div class="empty">${canEdit ? "No song file for this pick yet — upload one above." : "No song files."}</div>`}</div>
   </div>`;
+  const pickSel = slot.querySelector("#songAttachTrack");
+  if (pickSel) pickSel.onchange = () => { pj.songPick = pickSel.value; paintProjectSongs(); };
   const upBtn = slot.querySelector("#songUploadBtn"), upFile = slot.querySelector("#songUploadFile");
   if (upBtn && upFile) upBtn.onclick = () => upFile.click();
   if (upFile) upFile.onchange = async () => {
     const f = upFile.files && upFile.files[0]; upFile.value = ""; if (!f) return;
     const sel = slot.querySelector("#songAttachTrack");
-    const trackId = (sel && sel.value) || null;
+    const trackId = (sel && sel.value && sel.value !== "all" && sel.value !== "__none") ? sel.value : null;
     const track = trackId ? trackById(trackId) : null;
     await run(upBtn, async () => {
       const prepared = await prepareSongFile(f, `projects/${p.id}/songs`, slot);
       const title = (track && track.t) || prepared.fileName.replace(/\.[^.]+$/, "");
       const { _file, ...cleanPrep } = prepared; const docData = { ...cleanPrep, title, trackId: trackId || null, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() };
+      /* v20: keep the picker exactly where the upload landed. */
+      pj.songPick = trackId || "__none";
       if (roleOf(p) === "owner" || roleOf(p) === "editor") {
         await addDoc(collection(db, "projects", p.id, "songs"), docData);
         toast(track ? `Attached to "${track.t}".` : "Song file added.");
@@ -2841,6 +2947,11 @@ function renderMyProfilePage() {
   $("#viewEditBtn").onclick = openProfileEditor;
   const bioLink = $("#bioEditLink"); if (bioLink) bioLink.onclick = openProfileEditor;
   wireProfileSections(email, { isMine: true, profiles: { [email]: p } });
+  /* v20: wire my own follower/following counts (they rendered as dead buttons
+     before — only the Followers TAB below did anything). */
+  const fcFm = $("#fcFollowersMine"), fcFg = $("#fcFollowingMine");
+  if (fcFm) fcFm.onclick = () => openFollowList(email, "followers");
+  if (fcFg) fcFg.onclick = () => openFollowList(email, "following");
   /* v18: follow counts + a per-person mute toggle for anyone you follow */
   (async () => {
     try {
@@ -2910,6 +3021,9 @@ function wireProfileSections(target, opts = {}) {
   const profiles = opts.profiles || {};
   const tabsWrap = document.querySelector(".pf-tabs"); if (!tabsWrap) return;
   tabsWrap.querySelectorAll("[data-ptab]").forEach(b => b.onclick = () => {
+    /* v20: the Followers tab opens the shared list modal instead of an
+       in-page section (counts on BOTH profile views open it too). */
+    if (b.dataset.ptab === "followers") { openFollowList(target, "followers"); return; }
     tabsWrap.querySelectorAll("[data-ptab]").forEach(x => x.classList.toggle("on", x === b));
     document.querySelectorAll("[data-psec]").forEach(s => s.style.display = s.dataset.psec === b.dataset.ptab ? "" : "none");
   });
@@ -3077,6 +3191,10 @@ function renderPublicProfile(rawEmail) {
     wireFollowButton(target);
     wireMuteButtons(view); /* v18: per-person mute toggle on the profile */
     refreshFollowCounts(target);
+    /* v20: their follower/following counts now open the same list modal */
+    const fcF = $("#fcFollowers"), fcG = $("#fcFollowing");
+    if (fcF) fcF.onclick = () => openFollowList(target, "followers");
+    if (fcG) fcG.onclick = () => openFollowList(target, "following");
     const addB = $("#ppAdd");
     if (addB) addB.onclick = e => run(e.currentTarget, async () => {
       try { await setDoc(doc(db, "friendRequests", friendReqId(email, target)), { from: email, to: target, participants: [email, target], status: "pending", createdAt: serverTimestamp() }); toast("Friend request sent."); renderPublicProfile(target); }

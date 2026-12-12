@@ -1,5 +1,12 @@
 # SONG POOL v19 — setup & update
 
+**What's new in v20:**
+- **Follower / following counts are clickable now** — on your own profile AND on other people's profile pages. Clicking "N followers" or "N following" opens a list modal (Followers / Following tabs); tapping any person opens their profile page. Your profile's **Followers tab** opens the same modal. (v14 rendered the counts as buttons but never wired them — dead clicks.)
+- **The stuck upload bar is fixed at the root** — the global bar now hides itself completely when idle (it used to stay on screen as an empty shell after finishing), its ✕ button dismisses instantly instead of re-arming the "done" state, and a stale auto-hide timer can never bring it back after a newer upload. Also removed a leftover pre-v14 line in the upload helpers that could blank the bar's own markup mid-upload.
+- **Song files card is driven by ONE dropdown** — pick a track and the card shows that track's file as a slim row (▶ beside the title, file name/size, Cover… / Publish as single / Remove file). The big cover-art thumbnail beside each file is gone, so rows no longer stack tall. Your pick survives re-renders (no more "INTRO in the box, OFF THE METER underneath"), and new uploads attach to whatever track is picked above ("Unlinked only" = standalone files).
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **`firestore.rules` and `storage.rules` are unchanged from v17 — no Firebase publish needed.**
+- **Test:** tap the follower/following counts on your profile and on your test account's profile (list opens, person tap → their profile); upload a cover and an MP3 (bar reaches ✓ and disappears, ✕ dismisses instantly); in a project, pick OFF THE METER in the Song files dropdown (its slim row shows, highlighted) and switch to INTRO (empty state, no block).
+
 **What's new in v19:**
 - **The tracklist player block is gone** — the full-width audio strip under a track row (the big block in the screenshot) no longer renders. A track with a song file attached now shows a **small ▶ button right beside its title**; pressing it plays in the slim shared player at the bottom of the screen (same as profile singles/posts).
 - **File management moved to the Song files card** — Cover… / Publish as single / Remove file now live in the card below the table, which lists **every** file (standalone + attached, labelled by track). The upload pick still works (pick a track to attach, or leave it read as upload-unlinked).
