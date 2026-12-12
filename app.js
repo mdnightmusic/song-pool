@@ -1705,8 +1705,27 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v22";
+const APP_VERSION = "v25";
 const WHATS_NEW = [
+  {
+    version: "v25 — Target edit button finally wired", date: "13 Dec 2026",
+    items: [
+      "<b>✎ edit by the track target works now</b> — owners get the Min/Max form, editors get Suggest. v24's fix never actually ran: one line referenced a variable outside its block, so the button's wiring threw on every page load. Fixed at the root, plus the click handler now lives on the wrapper so repaints can't un-wire it."
+    ]
+  },
+  {
+    version: "v24 — Team invite box fixed", date: "13 Dec 2026",
+    items: [
+      "<b>Team invite box clicks properly now</b> — the teammate email field and Editor/Viewer dropdown no longer flick on/off when you click them. The Team card was repainting itself in a loop and destroying the input mid-click; it loads profiles once now, and keeps anything you've typed if a snapshot repaints mid-edit."
+    ]
+  },
+  {
+    version: "v23 — Tip box gone, dead-click fix", date: "13 Dec 2026",
+    items: [
+      "<b>Projects tip box removed</b> — the hint under the create form is gone; <b>LOAD EXAMPLE DEMO</b> still sits below it, so nothing's lost.",
+      "<b>Invite box clickable again</b> — an invisible leftover popup layer could sit over the top of tall pages swallowing clicks. v23 sweeps any leftover layer on page change, so bottom-of-page fields stay reachable."
+    ]
+  },
   {
     version: "v22 — Labelled file pickers, profile tracker dissolves at 100%", date: "13 Dec 2026",
     items: [
@@ -2068,7 +2087,10 @@ function renderProject(id) {
   if (view.dataset.pid !== id || !$("#rows")) {
     pj = { id, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
     view.dataset.pid = id;
-    const r = roleOf(p);
+    /* v25 FIX: r is scoped to the whole function (was const inside this if-block,
+       so wireTarget(p, r) at the bottom threw ReferenceError every paint and the
+       ✎ edit button was never wired — the real reason it "did nothing"). */
+    var r = roleOf(p);
     const canEdit = r === "owner" || r === "editor";
     view.innerHTML = `
       <a class="back" href="#/">← All projects</a>
@@ -2537,11 +2559,19 @@ function targetHTML(p, role) {
 }
 function wireTarget(p, role) {
   const btn = $("#targetEditBtn"); if (!btn) return;
-  btn.onclick = () => {
-    const f = $("#targetForm"); if (!f) return;
-    const open = f.classList.toggle("target-open");
-    if (open) { const m = $("#targetMin"); if (m) m.focus(); }
-  };
+  /* v25: delegation on the wrapper — survives renderProject repaints and the
+     wrap.innerHTML swaps after save. Only one listener (guarded). */
+  const wrapEl = $("#targetWrap") || btn.parentElement;
+  if (wrapEl && !wrapEl.dataset.targetWired) {
+    wrapEl.dataset.targetWired = "1";
+    wrapEl.addEventListener("click", ev => {
+      if (ev.target.closest("#targetEditBtn")) {
+        const f = $("#targetForm"); if (!f) return;
+        const open = f.classList.toggle("target-open");
+        if (open) { const m = $("#targetMin"); if (m) m.focus(); }
+      }
+    });
+  }
   const cancel = $("#targetCancel");
   if (cancel) cancel.onclick = () => { const f = $("#targetForm"); if (f) f.classList.remove("target-open"); };
   const form = $("#targetForm");
