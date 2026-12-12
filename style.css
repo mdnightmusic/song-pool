@@ -84,6 +84,10 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 /* profile popover + modal */
 .exp{display:none;position:fixed;inset:0;background:rgba(4,4,5,.78);align-items:center;justify-content:center;z-index:95;padding:18px}
 .exp.open{display:flex}
+/* v23: a .exp without .open is display:none, so it can never block clicks,
+   but guard anyway — any stray closed dialog layer must be click-through,
+   never a silent lid over page content. */
+.exp:not(.open){pointer-events:none}
 .expbox{background:var(--card);border:1px solid var(--line-strong);border-radius:var(--radius);box-shadow:0 0 0 1px rgba(200,255,22,.08),var(--shadow);
   padding:0;width:min(680px,100%);max-height:92vh;overflow:auto}
 .expbox .exp-pad{padding:20px 22px}

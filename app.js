@@ -1067,8 +1067,24 @@ async function refreshFollowCounts(target) {
    (avatar + name → their public profile at #/profile/<email>), and follows
    the same drag-safe backdrop-close + Esc pattern as What's New. */
 let followModalCleanup = null;
+/* v23 belt-and-braces: the dialog wrappers (follow list, profile editor,
+   What's New) all reuse the .exp class. If any close path were ever missed
+   (e.g. removing listeners off a detached node), a full-screen wrapper
+   could linger invisibly — .exp has NO background when it lacks .open, so
+   nothing shows, but the layer still swallows every click below it (the
+   "invite box isn't clickable" bug: it only bit content near the top of
+   the viewport on tall pages). sweepStaleDialogs() runs on every route
+   change and removes any .exp/.expbox.popup left in the DOM that is not
+   the dialog currently open for business. */
+function sweepStaleDialogs(except) {
+  document.querySelectorAll(".exp, .expbox.popup").forEach(el => {
+    if (except && (el === except || el.contains(except))) return;
+    el.remove();
+  });
+}
 async function openFollowList(target, kind) {
   closeProfilePop();
+  sweepStaleDialogs();
   if (followModalCleanup) { followModalCleanup(); followModalCleanup = null; }
   const t = String(target || "").toLowerCase();
   const wrap = document.createElement("div");
@@ -1506,6 +1522,7 @@ function profileEditorHTML() {
 }
 function openProfileEditor() {
   closeProfilePop();
+  sweepStaleDialogs();
   const wrap = document.createElement("div");
   wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML()}</div>`;
@@ -1635,6 +1652,7 @@ function openProfileEditor() {
 }
 function openProfileMenu() {
   closeProfilePop();
+  sweepStaleDialogs();
   const pill = $("#whoPill"); if (!pill) return;
   const rect = pill.getBoundingClientRect();
   const pop = document.createElement("div");
@@ -1826,6 +1844,7 @@ const WHATS_NEW = [
 ];
 function openWhatsNew(markSeen = true) {
   closeProfilePop();
+  sweepStaleDialogs();
   if (markSeen) { try { localStorage.setItem("sp_whatsnew_" + APP_VERSION, "1"); } catch (_) {} }
   const wrap = document.createElement("div");
   wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
@@ -1924,6 +1943,7 @@ function notifLine(n) {
   }
 }
 function toggleNotifPanel(anchorBtn) {
+  sweepStaleDialogs();
   const existing = document.querySelector(".notifpanel");
   if (existing) { existing.remove(); return; }
   const rect = anchorBtn.getBoundingClientRect();
@@ -1965,6 +1985,7 @@ function route() {
   if (!user || !access) return;
   if (!$("#view")) renderLayout();
   closeProfilePop();
+  sweepStaleDialogs();
   clearRouteSubs();
   const p = parts();
   const seg = p[0] === "people" ? "friends" : p[0];
@@ -2003,7 +2024,6 @@ function renderHome() {
       <button class="hot">+ Create project</button>
       <button type="button" id="mkExample">Load EXAMPLE demo</button>
     </form>
-    <div class="hintbox">Tip: name a project <b>EXAMPLE</b> (or hit Load EXAMPLE demo) and it starts with a 20-track demo pool — 12 chosen — plus a mock checklist, so you can see how everything works before touching real songs. Use <b>Friends</b> to find people, <b>Messages</b> to send them a project or a file, and <b>Notes</b> for private or public notes.</div>
     <div id="plist"></div>`;
   $("#np").onsubmit = ev => { ev.preventDefault(); run($("#np button"), async () => {
     const name = $("#pname").value.trim(); if (!name) return;
