@@ -207,7 +207,7 @@ function storageErrText(e) {
   if (c === "storage/unauthenticated")
     return "Storage: you're not signed in (" + c + "). Sign in again, then retry.";
   if (c === "storage/unauthorized")
-    return "Storage rules said no (" + c + "). Publish the included storage.rules (Firebase → Storage → Rules → Publish), make sure you're signed in with an approved account, then retry. Detail: " + raw;
+    return "Storage rules said no (" + c + "). v16 fix: Firebase console → Build → Storage → Rules tab → paste the included storage.rules → Publish (the Files tab and the Firestore Rules tab do NOT publish Storage rules). If Publish stays greyed out, your editor already matches what's deployed — add a blank line at the very end, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
   if (c === "storage/bucket-not-found" || c === "storage/object-not-found")
     return "No Storage bucket yet (" + c + "). Firebase console → Build → Storage → Get started → Production mode → location us-central1 (creates song-pool.firebasestorage.app), then publish storage.rules and retry.";
   if (c === "storage/quota-exceeded" || c === "storage/retry-limit-exceeded" || c === "storage/maximum-file-size-exceeded")
@@ -390,11 +390,17 @@ function playerHTML(d, opts = {}) {
   const src = opts.src || audioSrcOf(d);
   const title = opts.title || (d && (d.title || d.fileName)) || "song";
   if (!src) return "";
+  const ico = (p, fill = "currentColor") => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${p}" fill="${fill}"/></svg>`;
+  const playIco = ico("M8 5.5v13l11-6.5z");
+  const pauseIco = ico("M7 5h3.6v14H7zM13.4 5H17v14h-3.6z");
+  const volIco = ico("M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm12.2.1l-.7.7a4.5 4.5 0 0 1 0 4l.7.7a5.6 5.6 0 0 0 0-5.4zm1.7-2.3l-.7.7a7.9 7.9 0 0 1 0 6.6l.7.7a9 9 0 0 0 0-8z");
+  const muteIco = ico("M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm13.9 2.1 2.2-2.2-1.4-1.4-2.2 2.2-2.2-2.2-1.4 1.4 2.2 2.2-2.2 2.2 1.4 1.4 2.2-2.2 2.2 2.2 1.4-1.4-2.2-2.2z");
   return `<div class="sp-player" data-player data-src="${esc(src)}" data-title="${esc(title)}">
-    <button type="button" class="sp-play" aria-label="Play ${esc(title)}">▶</button>
+    <button type="button" class="sp-play" data-play aria-label="Play ${esc(title)}">${playIco}</button>
     <span class="sp-time">0:00 / 0:00</span>
-    <input type="range" class="sp-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek">
-    <button type="button" class="sp-mute" aria-label="Mute">🔊</button>
+    <span class="sp-seekwrap"><input type="range" class="sp-seek" min="0" max="100" value="0" step="0.1" aria-label="Seek"></span>
+    <button type="button" class="sp-mute" data-mute aria-label="Mute">${volIco}</button>
+    <span hidden data-icos data-paused-ico="${esc(playIco)}" data-playing-ico="${esc(pauseIco)}" data-vol-ico="${esc(volIco)}" data-mute-ico="${esc(muteIco)}"></span>
     <audio preload="metadata" src="${esc(src)}"></audio>
   </div>`;
 }
@@ -410,12 +416,22 @@ function wirePlayer(rootEl) {
     const au = box.querySelector("audio"); if (!au) return;
     const playBtn = box.querySelector(".sp-play"), seek = box.querySelector(".sp-seek"),
       time = box.querySelector(".sp-time"), muteBtn = box.querySelector(".sp-mute");
+    const icoBox = box.querySelector("[data-icos]");
     const paint = () => {
       const dur = isFinite(au.duration) ? au.duration : 0;
+      const pct = dur ? (au.currentTime / dur) * 100 : 0;
       if (time) time.textContent = fmtClock(au.currentTime) + " / " + fmtClock(dur);
-      if (seek && dur) { seek.value = String((au.currentTime / dur) * 100); }
-      if (playBtn) { playBtn.textContent = au.paused ? "▶" : "❚❚"; playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
-      if (muteBtn) muteBtn.textContent = au.muted ? "🔇" : "🔊";
+      if (seek) { if (dur) seek.value = String(pct); seek.style.setProperty("--fill", pct + "%"); }
+      if (playBtn) {
+        if (icoBox) playBtn.innerHTML = au.paused ? (icoBox.dataset.pausedIco || "▶") : (icoBox.dataset.playingIco || "❚❚");
+        else playBtn.textContent = au.paused ? "▶" : "❚❚";
+        playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause");
+      }
+      if (muteBtn) {
+        if (icoBox) muteBtn.innerHTML = au.muted ? (icoBox.dataset.muteIco || "") : (icoBox.dataset.volIco || "");
+        muteBtn.classList.toggle("is-muted", !!au.muted);
+        muteBtn.setAttribute("aria-label", au.muted ? "Unmute" : "Mute");
+      }
     };
     if (playBtn) playBtn.onclick = async () => {
       if (au.paused) {
@@ -1368,8 +1384,15 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v15";
+const APP_VERSION = "v16";
 const WHATS_NEW = [
+  {
+    version: "v16 — Storage uploads fixed + player revamp", date: "13 Dec 2026",
+    items: [
+      "<b>Project covers and song uploads fixed</b> — the Storage rules now check your email case-insensitively and let the site owner upload to project covers/songs without tripping a membership lookup. If you still see storage/unauthorized, push the new <b>storage.rules</b> in the Firebase <b>Storage → Rules</b> tab (not Files, not Firestore) — publishing is the step that makes it live.",
+      "<b>Player revamped</b> — softer pill player that blends into profile cards (no more black block), centered SVG play/mute icons, and a thin acid seek bar."
+    ]
+  },
   {
     version: "v15 — Profile menu fixed + clearer upload errors", date: "13 Dec 2026",
     items: [

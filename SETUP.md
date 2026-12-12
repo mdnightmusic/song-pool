@@ -1,3 +1,11 @@
+# SONG POOL v16 — setup & update
+
+**What's new in v16:**
+- **Storage upload fix (project covers + songs)** — if uploads to a project said `storage/unauthorized` (e.g. `covers/projects/…`), the deployed Storage rules were denying the write. The v16 `storage.rules` checks emails case-insensitively, lets the site owner write project covers/songs directly, and is null-safe on deletes. The matching `firestore.rules` header now says v16 (logic unchanged since v14).
+- **Upload errors explain the tab** — the failure message now spells out the exact Firebase path: **Build → Storage → Rules → Publish** (the Files tab and the Firestore Rules tab do NOT publish Storage rules). If Publish stays greyed out, add a blank line at the very end of the editor — that forces Firebase to see a change.
+- **What to do:** (1) Firebase → **Build → Storage → Rules** → paste the whole v16 `storage.rules` → **Publish**. (2) GitHub: upload all 7 files from `song-pool-v16\`. (3) Hard-refresh Ctrl+Shift+R. (4) Test: project cover upload + MP3 song upload.
+- **Test:** both uploads should reach 100% and clear. If you still get `storage/unauthorized`, screenshot the whole **Storage → Rules** page showing the deployed text — don't copy from Files or Firestore.
+
 # SONG POOL v14 — setup & update
 
 **What's new in v14:**

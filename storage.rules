@@ -1,6 +1,18 @@
 rules_version = '2';
 
-// SONG POOL v13 — Firebase Storage security rules
+// SONG POOL v16 — Firebase Storage security rules
+// ---------------------------------------------------------------------------
+// v16 fix for "storage/unauthorized" on covers/projects/... and project
+// songs: email checks are now case-insensitive (the app stores lower-case
+// emails; a token email with different casing no longer fails the
+// allowlist / project owner / editors lookups), the site owner bypasses
+// project membership checks, and the size/type helpers are null-safe so
+// deletes aren't denied by a missing request.resource.
+// IMPORTANT: these rules only apply once PUBLISHED in the Storage tab:
+// Firebase console -> Build -> Storage -> Rules -> paste all -> Publish.
+// (The Files tab and the Firestore Rules tab do NOT publish these.)
+// If Publish stays greyed out, the editor matches what's deployed —
+// click at the very end of the text and add a blank line, then Publish.
 // ---------------------------------------------------------------------------
 // Publish: Firebase console -> Storage -> Rules -> paste all -> Publish.
 // (One-time, together with enabling Storage: Build -> Storage -> Get started.)
@@ -34,39 +46,47 @@ service firebase.storage {
     function me() {
       return request.auth.token.email;
     }
+    function meLower() {
+      return me().lower();
+    }
     // Keep in sync with firestore.rules (you@example.com = site owner).
     function isSiteOwner() {
       return signedIn() && me() == "mdnightmusic@gmail.com";
     }
     function allowEntry() {
-      return exists(/databases/(default)/documents/allowlist/$(me()));
+      return exists(/databases/(default)/documents/allowlist/$(me()))
+        || exists(/databases/(default)/documents/allowlist/$(meLower()));
     }
     function approved() {
       return signedIn() && (isSiteOwner() || allowEntry());
     }
     function projHas(pid, field) {
       return exists(/databases/(default)/documents/projects/$(pid))
-        && me() in get(/databases/(default)/documents/projects/$(pid)).data.get(field, []);
+        && (me() in get(/databases/(default)/documents/projects/$(pid)).data.get(field, [])
+            || meLower() in get(/databases/(default)/documents/projects/$(pid)).data.get(field, []));
+    }
+    function isProjOwner(pid) {
+      return exists(/databases/(default)/documents/projects/$(pid))
+        && get(/databases/(default)/documents/projects/$(pid)).data.get("owner", "").lower() == meLower();
     }
     function isProjMember(pid) {
-      return approved() && exists(/databases/(default)/documents/projects/$(pid))
-        && (get(/databases/(default)/documents/projects/$(pid)).data.owner == me()
-            || projHas(pid, "members"));
+      return isSiteOwner()
+        || (approved() && (isProjOwner(pid) || projHas(pid, "members")));
     }
     function isProjEditor(pid) {
-      return approved() && exists(/databases/(default)/documents/projects/$(pid))
-        && (get(/databases/(default)/documents/projects/$(pid)).data.owner == me()
-            || me() in get(/databases/(default)/documents/projects/$(pid)).data.get("editors", []));
+      return isSiteOwner()
+        || (approved() && (isProjOwner(pid) || projHas(pid, "editors")));
     }
     function isAudio() {
-      return request.resource.contentType in ["audio/mpeg", "audio/mp3", "audio/MPEG", "application/octet-stream"];
+      return request.resource == null
+        || request.resource.contentType in ["audio/mpeg", "audio/mp3", "audio/MPEG", "application/octet-stream"];
     }
     function isImage() {
-      return request.resource.contentType.matches("image/.*");
+      return request.resource == null || request.resource.contentType.matches("image/.*");
     }
-    function smallFile() { return request.resource.size <= 10 * 1024 * 1024; }
-    function audioFile() { return request.resource.size <= 50 * 1024 * 1024; }
-    function under10() { return request.resource.size <= 10 * 1024 * 1024; }
+    function smallFile() { return request.resource == null || request.resource.size <= 10 * 1024 * 1024; }
+    function audioFile() { return request.resource == null || request.resource.size <= 10 * 1024 * 1024 * 5; }
+    function under10() { return request.resource == null || request.resource.size <= 10 * 1024 * 1024; }
 
     // --- project song audio -------------------------------------------------
     match /projects/{pid}/songs/{file=**} {
@@ -77,13 +97,13 @@ service firebase.storage {
     // --- singles audio (uploaded from a profile) ------------------------------
     match /users/{em}/singles/{file=**} {
       allow read: if approved();
-      allow write: if approved() && em == me() && isAudio() && audioFile();
+      allow write: if approved() && em.lower() == meLower() && isAudio() && audioFile();
     }
 
     // --- avatar / banner ------------------------------------------------------
     match /users/{em}/profile/{file=**} {
       allow read: if approved();
-      allow write: if approved() && em == me() && isImage() && smallFile();
+      allow write: if approved() && em.lower() == meLower() && isImage() && smallFile();
     }
 
     // --- covers -----------------------------------------------------------------
@@ -97,23 +117,23 @@ service firebase.storage {
     }
     match /covers/singles/{em}/{file=**} {
       allow read: if approved();
-      allow write: if approved() && em == me() && under10();
+      allow write: if approved() && em.lower() == meLower() && under10();
     }
     match /covers/posts/{author}/{file=**} {
       allow read: if approved();
-      allow write: if approved() && author == me() && under10();
+      allow write: if approved() && author.lower() == meLower() && under10();
     }
 
     // --- song-post audio (uploaded from the composer) ----------------------------
     match /posts/{author}/audio/{file=**} {
       allow read: if approved();
-      allow write: if approved() && author == me() && isAudio() && audioFile();
+      allow write: if approved() && author.lower() == meLower() && isAudio() && audioFile();
     }
 
     // --- DM attachments ------------------------------------------------------------
     match /dms/{dmId}/{file=**} {
-      allow read: if approved() && dmId.matches(".*" + me() + ".*");
-      allow write: if approved() && dmId.matches(".*" + me() + ".*") && under10();
+      allow read: if approved() && dmId.matches(".*" + meLower() + ".*");
+      allow write: if approved() && dmId.matches(".*" + meLower() + ".*") && under10();
     }
 
     // Everything else: denied.

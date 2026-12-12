@@ -1,6 +1,15 @@
 rules_version = '2';
 
-// SONG POOL v11 — Firestore security rules
+// SONG POOL v16 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v16 changes:
+//   * Header only — logic below is current through v14 (posts, project
+//     songs, singles, follows, notifications). Publish so the deployed
+//     rules match this download exactly.
+// v14 changes (kept for history):
+//   * users/{email}/following + followers: one-directional follows.
+//   * users/{email}/notifications: own inbox; anyone approved may create
+//     a notification stamped from themselves.
 // ---------------------------------------------------------------------------
 // v11 changes (new collections, everything else unchanged):
 //   * posts/{id} (+comments): profile feed. Any approved user may read and
