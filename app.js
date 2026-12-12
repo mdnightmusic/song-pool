@@ -1688,8 +1688,8 @@ function renderNotes() {
         </form>
         <div class="suggest" data-sharesug style="display:none"></div>
         <div class="share-actions">
-          ${n.visibility !== "public" ? `<button type="button" class="small" data-make-public>\U0001F310 Make public</button>` : ""}
-          ${n.visibility !== "private" ? `<button type="button" class="small" data-make-private>\U0001F512 Make private</button>` : ""}
+          ${n.visibility !== "public" ? `<button type="button" class="small" data-make-public>\u{1F310} Make public</button>` : ""}
+          ${n.visibility !== "private" ? `<button type="button" class="small" data-make-private>\u{1F512} Make private</button>` : ""}
           <button type="button" class="small" data-share-msg>Open in Messages</button>
         </div>
         <p class="msg" data-sharemsg></p>
@@ -1719,7 +1719,8 @@ function renderNotes() {
       sugEl.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => doShare(b.dataset.pick));
     };
     qEl.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(renderSug, 180); });
-    qEl.addEventListener("blur", () => { setTimeout(() => { sugEl.style.display = "none"; }, 200); });
+    qEl.addEventListener("keydown", e => { if (e.key === "Escape") { sugEl.style.display = "none"; sugEl.innerHTML = ""; } });
+    qEl.addEventListener("blur", e => { if (e.relatedTarget && sugEl.contains(e.relatedTarget)) return; setTimeout(() => { if (document.activeElement !== qEl) sugEl.style.display = "none"; }, 250); });
     panel.querySelector(".shareform").onsubmit = ev => { ev.preventDefault(); doShare(qEl.value); };
     const un = panel.querySelector("[data-unshare]");
     if (un) un.onclick = async () => { await setNoteSharing(n.id, { visibility: "private", sharedWith: null }, "Unshared \u2014 back to private."); closeSharePanel(n.id); };
@@ -1733,15 +1734,28 @@ function renderNotes() {
       if (/^\S+@\S+\.\S+$/.test(target)) { location.hash = "#/messages/" + encodeURIComponent(target); }
       else setMsg("Search or type an email first, then open Messages.");
     };
-    ensureNoteProfiles().then(() => {
-      if (!panel.isConnected) return;
-      const nn = noteById2(n.id); if (!nn) return;
-      const qVal = qEl.value;
-      renderSharePanel(nn);
-      const np = sharePanelEl(nn.id);
-      const q2 = np && np.querySelector("[data-shareq]");
-      if (q2 && qVal) { q2.value = qVal; q2.focus(); }
-    });
+    /* v7.1 FIX: this used to re-call renderSharePanel from inside its own
+       .then() — every render queued another render, rebuilding the panel
+       DOM forever, so clicks never landed (frozen "pressable" cursor).
+       Now the profiles refresh runs exactly once per Notes visit and
+       repaints whichever panel is open at that moment. */
+    if (!renderSharePanel._profilesWired) {
+      renderSharePanel._profilesWired = true;
+      ensureNoteProfiles().then(() => {
+        document.querySelectorAll("[data-sharepanel]").forEach(pp => {
+          if (pp.style.display === "none" || !pp.innerHTML) return;
+          const holder = pp.closest("[data-note]");
+          const nn = holder && noteById2(holder.dataset.note);
+          if (!nn) return;
+          const qNow = pp.querySelector("[data-shareq]");
+          const qVal = qNow ? qNow.value : "";
+          renderSharePanel(nn);
+          const np = sharePanelEl(nn.id);
+          const q2 = np && np.querySelector("[data-shareq]");
+          if (q2) { if (qVal) q2.value = qVal; try { q2.focus({ preventScroll: true }); } catch (_) { q2.focus(); } }
+        });
+      });
+    }
   }
 
   function toggleComments(noteId) {

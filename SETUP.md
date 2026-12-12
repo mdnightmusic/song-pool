@@ -1,4 +1,12 @@
-# SONG POOL v7 — setup & update guide
+# SONG POOL v7.1 — setup & update
+
+v7.1 fix (Notes → Share): the "Make public" button showed the raw text
+`U0001F310` instead of 🌐, and clicking Share froze the page (cursor stuck
+as a pointer, nothing clickable). Both were bugs in the share panel: a
+Python-style `\U0001F310` escape (invalid in JavaScript, so it printed
+literally — same for `\U0001F512` 🔒), and the panel re-rendering itself
+forever. Fixed in app.js only; no rules change, nothing to re-publish.
+ guide
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
