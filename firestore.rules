@@ -1,0 +1,199 @@
+rules_version = '2';
+
+// SONG POOL — Firestore security rules
+// ---------------------------------------------------------------------------
+// BEFORE PUBLISHING: change  you@example.com  below to YOUR OWN email
+// (all lowercase) — the email you sign in with. That makes you the site
+// owner/admin. Everyone else must be approved in Admin -> allowlist.
+// Publish at: Firebase console -> Firestore Database -> Rules -> Publish.
+// ---------------------------------------------------------------------------
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null && request.auth.token.email != null;
+    }
+    function me() {
+      return request.auth.token.email;
+    }
+    function isSiteOwner() {
+      return signedIn() && me() == "you@example.com";
+    }
+    function allowEntry() {
+      return exists(/databases/$(database)/documents/allowlist/$(me()));
+    }
+    function approved() {
+      return signedIn() && (isSiteOwner() || allowEntry());
+    }
+    function isAdmin() {
+      return isSiteOwner()
+        || (allowEntry()
+            && get(/databases/$(database)/documents/allowlist/$(me())).data.role == "admin");
+    }
+
+    // ---- helpers for a project -------------------------------------------
+    function proj(pid) {
+      return get(/databases/$(database)/documents/projects/$(pid)).data;
+    }
+    function isProjectOwner(pid) {
+      return approved() && exists(/databases/$(database)/documents/projects/$(pid))
+        && proj(pid).owner == me();
+    }
+    function isProjectMember(pid) {
+      return approved() && exists(/databases/$(database)/documents/projects/$(pid))
+        && me() in proj(pid).members;
+    }
+    function isProjectEditor(pid) {
+      return approved() && exists(/databases/$(database)/documents/projects/$(pid))
+        && (proj(pid).owner == me() || me() in proj(pid).get("editors", []));
+    }
+
+    // ---- allowlist/{email} -------------------------------------------------
+    match /allowlist/{em} {
+      // You can read your own entry (the app checks it on sign-in).
+      allow get: if signedIn() && em == me();
+      allow list: if isAdmin();
+      // First-run bootstrap: the site owner creates their own admin entry.
+      allow create: if isSiteOwner() && em == me()
+        && request.resource.data.email == me()
+        && request.resource.data.role == "admin";
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- access_requests/{email} -------------------------------------------
+    match /access_requests/{em} {
+      allow get: if (signedIn() && em == me()) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if signedIn() && em == me()
+        && request.resource.data.email == me();
+      allow update, delete: if isAdmin();
+    }
+
+    // ---- users/{email} — profiles people search for -------------------------
+    match /users/{em} {
+      allow get, list: if approved();
+      allow create, update: if signedIn() && em == me()
+        && request.resource.data.email == me();
+      allow delete: if isSiteOwner();
+
+      // Friends subcollection: either side of the friendship may write,
+      // so accepting a request can mirror the entry onto both profiles.
+      match /friends/{other} {
+        allow read, write: if approved() && (em == me() || other == me());
+      }
+    }
+
+    // ---- friendRequests/{from__to} -------------------------------------------
+    match /friendRequests/{rid} {
+      allow get, list: if approved()
+        && me() in resource.data.participants;
+      allow create: if approved()
+        && request.resource.data.from == me()
+        && me() in request.resource.data.participants
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.status == "pending";
+      // Only the person who received the request can accept/decline it.
+      allow update: if approved() && resource.data.to == me()
+        && request.resource.data.from == resource.data.from
+        && request.resource.data.to == resource.data.to;
+      allow delete: if approved()
+        && (resource.data.from == me() || resource.data.to == me());
+    }
+
+    // ---- projects/{pid} ------------------------------------------------------
+    match /projects/{pid} {
+      allow get: if isProjectMember(pid);
+      // The app lists with where("members", "array-contains", yourEmail),
+      // which this rule can prove.
+      allow list: if approved() && me() in resource.data.members;
+
+      allow create: if approved()
+        && request.resource.data.owner == me()
+        && me() in request.resource.data.members;
+      // Owner: anything except changing who owns it.
+      // Editor: only adding/removing members (used by "Send project" in Messages).
+      allow update: if (isProjectOwner(pid)
+            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
+          || (isProjectEditor(pid)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(["members", "editors"]));
+      allow delete: if isProjectOwner(pid);
+
+      // Live tracklist — only the owner writes directly.
+      // Editors' changes arrive as proposals (below) and the owner applies them.
+      match /tracks/{tid} {
+        allow read: if isProjectMember(pid);
+        allow create, update, delete: if isProjectOwner(pid);
+      }
+
+      // Editor suggestions waiting for the owner's approval.
+      match /proposals/{prid} {
+        allow read: if isProjectMember(pid);
+        allow create: if isProjectEditor(pid)
+          && request.resource.data.by == me()
+          && request.resource.data.status == "pending";
+        allow update, delete: if isProjectOwner(pid);
+      }
+    }
+
+    // ---- dms/{a__b} + messages -------------------------------------------------
+    // The doc id is "emailA__emailB" sorted, so participation can also be
+    // checked from the id itself (needed for the first message, which is
+    // sent in the same batch that creates the conversation doc).
+    function inDm(dmId) {
+      return signedIn() && dmId.matches(".*" + me() + ".*");
+    }
+
+    match /dms/{dmId} {
+      allow get: if approved() && inDm(dmId);
+      allow list: if approved() && inDm(dmId)
+        && me() in resource.data.participants;
+      allow create, update: if approved() && inDm(dmId)
+        && me() in request.resource.data.participants
+        && request.resource.data.participants.size() == 2;
+      allow delete: if false;
+
+      match /messages/{mid} {
+        allow read: if approved() && inDm(dmId);
+        allow create: if approved() && inDm(dmId)
+          && request.resource.data.from == me();
+        allow update, delete: if false;
+      }
+    }
+
+    // ---- notes/{id} + comments ---------------------------------------------------
+    function canReadNote(noteId) {
+      let note = get(/databases/$(database)/documents/notes/$(noteId)).data;
+      return approved()
+        && (note.ownerEmail == me()
+            || note.visibility == "public"
+            || note.get("sharedWith", "") == me());
+    }
+
+    match /notes/{nid} {
+      allow get, list: if approved()
+        && (resource.data.ownerEmail == me()
+            || resource.data.visibility == "public"
+            || resource.data.get("sharedWith", "") == me());
+      allow create: if approved()
+        && request.resource.data.ownerEmail == me();
+      allow update, delete: if approved()
+        && resource.data.ownerEmail == me()
+        && request.resource.data.ownerEmail == me();
+
+      match /comments/{cid} {
+        allow read: if canReadNote(nid);
+        allow create: if canReadNote(nid)
+          && request.resource.data.authorEmail == me();
+        allow update: if false;
+        allow delete: if approved() && resource.data.authorEmail == me();
+      }
+    }
+
+    // Everything else: denied.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
