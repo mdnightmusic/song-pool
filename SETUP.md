@@ -1,9 +1,36 @@
-# SONG POOL v5 — setup & update guide
+# SONG POOL v6 — setup & update guide
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
 
-**What's new in v5 (this update):**
+**What's new in v6 (this update):**
+- **Messages "Not allowed" FIXED** — the conversation list rule demanded proof of
+  the doc ID, which a list query physically cannot provide, so Firestore denied the
+  whole pane. The rule now only requires "you are a participant" (provable from the
+  query itself). **You MUST publish the new `firestore.rules`** for this fix to apply —
+  code alone can't change it. Firebase → Firestore → Rules → paste all → Publish.
+- **EXAMPLE demo project** — name a project `EXAMPLE` (or hit "Load EXAMPLE demo" on
+  the Projects page) and it seeds a 20-track demo pool with 12 tracks chosen (Keep),
+  6 Maybe, 2 Cut, plus a mock "Launch checklist". The old Projects tip no longer
+  pushes you to name things PEREGRINE. (PEREGRINE still seeds your real 12 tracks
+  silently if you create one — existing PEREGRINE projects are untouched.)
+- **Editable checklists** — every project page now has an Edit checklist button:
+  retitle the checklist, add/edit/delete items. Title + progress (n/m done) show at
+  the top of the card. Owners save live; editors' edits land in the approval tray.
+- **Editable split rules** — "Edit split rules" under the Split rules card: artist
+  name, artist % solo, artist % with feature, feature %. Producers always take the
+  rest, live preview shows the math, and every track's Splits column + "Who's on
+  what" update instantly. Owners save live; editors propose via the tray.
+- **Notes FIXED + revamped** — Save used to silently do nothing (the handler looked
+  up a `button[type=submit]` that didn't exist and threw before any write). Notes now
+  also support: **edit, pin, search, tags (clickable), category, attach to a project,
+  and Drafts** (a private "not finished" state under its own tab, publish when ready).
+- **Send files in DMs** — the 📎 button next to the message box attaches a file to
+  your chat. Images resize automatically and show inline; audio/text files up to
+  ~700 KB download from the chat. Bigger files get a clear error toast instead of
+  a silent failure (Firestore stores the file inside the message, ~1 MB doc cap).
+
+**What's new in v5 (previous update):**
 - **Full underground redesign** — near-black charcoal, acid-lime accent, harsh borders,
   grain + scanline texture, Space Grotesk / JetBrains Mono type. The PEREGRINE page keeps
   the layout you liked (big title → meters → tools → tracklist → checklist/splits → team),
@@ -19,8 +46,7 @@ You need: a Google account, a GitHub account, and these 6 files:
 - **Carried-over v4 fixes**: DM conversation list no longer stalls on "Loading…"
   (no composite-index query), emails are no longer shown twice under a display name,
   tracklist columns resize by dragging their edge, neutral notes placeholder.
-- **Rules unchanged in logic** — no new Firebase setup needed for v5. If you already
-  published the v3 rules you can skip that step this time.
+
 
 Features (unchanged):
 - **Project page**: live PEREGRINE-style tracklist, meters, splits, checklist.
@@ -32,16 +58,16 @@ Features (unchanged):
 
 ---
 
-## If you already have v1–v4 set up — the short update path (5 minutes)
+## If you already have v1–v5 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v5` → **Commit changes**.
+   drag in all 6 files from `song-pool-v6` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules**: logic is unchanged from v3 — if you already published
-   the v3/v4 rules you can skip this. (Fresh installs: change `you@example.com`
-   in `firestore.rules` to your own email, then Firebase → Firestore → Rules →
-   paste all → Publish.)
+2. **Firebase rules — REQUIRED this time.** The Messages fix lives in the rules,
+   not the code. Open `firestore.rules` from this download, make sure
+   `you@example.com` near the top is still YOUR email, then Firebase console →
+   Firestore Database → Rules → select all → paste → **Publish**.
 3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
    your existing projects, team and notes carry over.
 
@@ -99,9 +125,13 @@ which numbered test step fails.
 2. Click the top-right pill → **Edit profile**: set a display name, bio, location, link,
    paste/upload a profile picture and a banner, Save. Then **View public profile** —
    banner + avatar + bio should show. Your Google photo carries over automatically if set.
-3. Create a project named **PEREGRINE** → it opens in the original layout,
-   pre-loaded with your 12 tracks and checklist. Edit a title, flip Keep/Maybe/Cut —
-   watch the acid `SAVED n/n` stamp. Drag a column edge to resize it; double-click resets.
+3. Click **Load EXAMPLE demo** (or create a project named **EXAMPLE**) → it opens with
+   a 20-track demo pool (12 chosen), a mock checklist, and live meters/splits.
+   Try **Edit checklist** (retitle it, add an item) and **Edit split rules**
+   (change the artist % — watch every Splits cell update). Then delete the EXAMPLE
+   project when you're done looking. (Creating **PEREGRINE** still seeds your real
+   12 tracks + checklist.) Edit a title, flip Keep/Maybe/Cut — watch the acid
+   `SAVED n/n` stamp. Drag a column edge to resize it; double-click resets.
 4. **The add-a-person test:** in a private/incognito window sign in with a second
    email → "Request access". As owner, **Admin → Approve**. Refresh the other window; they should get in.
 5. In PEREGRINE: **Team → Invite** the second account as **Editor**. In their window,
@@ -110,11 +140,16 @@ which numbered test step fails.
 6. **Friends**: search for the other account by part of their display name and by part of
    their email — both should find them, with their profile picture. **Add friend**;
    accept it from the other window. Friends list should show avatars.
-7. **Messages**: open a chat (avatar in the header), send a message, then **Send project**
+7. **Messages**: the conversation list should load (not "Not allowed", not stuck).
+   Open a chat (avatar in the header), send a message, then **Send project**
    (pick a fresh project, share as viewer) — it should appear in their project list.
-   The conversation list should load (not stick on "Loading…").
-8. **Notes**: write a private note, a public one, and one shared with the other
-   account. Comment on their note from your window.
+   Then tap **📎**, attach a photo (it should show inline in the chat) and a small
+   audio/text file (it should appear as a download link). A file over ~700 KB should
+   explain itself with a toast, not fail silently.
+8. **Notes**: write a private note and **Save** — it must appear in the list with a
+   toast. Pin it, edit it, add tags, set a category, link it to a project, search for
+   a word in it. Save one as a **Draft** (check the Drafts tab), then Publish it.
+   Write a public one and one shared with the other account. Comment on their note.
 9. Resize the browser / try your phone: everything should reflow cleanly,
    the tracklist scrolls sideways on small screens instead of breaking.
 
@@ -127,5 +162,5 @@ and hard-refresh.
 - Email sign-ups must click a verification link before they can do anything. Google sign-ins are already verified.
 - Verification emails can land in spam the first time.
 - Firebase's free plan (Spark) is plenty for a team this size. No card needed.
-- Creating a project named **PEREGRINE** (any casing) seeds the original 12-track pool + checklist exactly once. Other projects start empty.
+- Creating a project named **EXAMPLE** (any casing) seeds a 20-track demo pool (12 chosen) + mock checklist exactly once. Creating **PEREGRINE** seeds your real 12 tracks + checklist exactly once. Other projects start empty.
 - Viewers can read the pool, checklist and team. Only editors propose changes; only the owner applies them.

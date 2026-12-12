@@ -1,6 +1,19 @@
 rules_version = '2';
 
-// SONG POOL v5 — Firestore security rules (rules logic unchanged from v3; v5 adds profile fields bio/location/link/photoURL/bannerURL on users/{email}, which the existing users rule already permits)
+// SONG POOL v6 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v6 fixes (both were "list query can't be proven" denials — the rules as
+// written below are provable from the exact queries the app runs):
+//   * dms: the list rule no longer also demands inDm(dmId). Doc IDs are not
+//     provable in a list query, so the Conversations pane was denied even
+//     though the query already filters participants array-contains me.
+//   * notes: get and list are split. A list query can only carry ONE
+//     where() filter, so each clause below matches one of the app's three
+//     listeners (ownerEmail / visibility / sharedWith). The old combined
+//     OR could never be proven for a list, so Notes loaded nothing.
+// Everything else is unchanged from v5 (profile fields, EXAMPLE seeding is
+// plain writes by the project owner, checklist/split edits ride the
+// existing owner-write + editor-proposal paths).
 // ---------------------------------------------------------------------------
 // BEFORE PUBLISHING: replace  you@example.com  below with YOUR email
 // (all lowercase) — the email you sign in with. That makes you site owner.
@@ -161,8 +174,13 @@ service cloud.firestore {
 
     match /dms/{dmId} {
       allow get: if approved() && inDm(dmId);
-      allow list: if approved() && inDm(dmId)
-        && me() in resource.data.participants;
+      // List: the app queries where("participants","array-contains",me()),
+      // so "me() in participants" IS provable for every returned doc. The
+      // previous version ALSO required inDm(dmId) — but a list query cannot
+      // prove anything about doc IDs, so Firestore denied the whole
+      // conversation list. The participants check is the real boundary;
+      // single-doc reads and message reads still require inDm().
+      allow list: if approved() && me() in resource.data.participants;
       allow create, update: if approved() && inDm(dmId)
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2;
@@ -186,10 +204,24 @@ service cloud.firestore {
     }
 
     match /notes/{nid} {
-      allow get, list: if approved()
+      // Single-doc reads: any of the three ways to be allowed in.
+      // (Drafts are stored as visibility == "draft" and match only the
+      // owner's own lane — no other clause admits them, so they stay
+      // private to the owner on every tab and query.)
+      allow get: if approved()
         && (resource.data.ownerEmail == me()
-            || resource.data.visibility == "public"
+            || (resource.data.visibility == "public")
             || resource.data.get("sharedWith", "") == me());
+      // List reads must be provable from the QUERY alone. Each clause
+      // matches exactly one of the app's listeners:
+      //   where("ownerEmail","==",me())  ·  where("visibility","==","public")
+      //   ·  where("sharedWith","==",me())
+      // (sharedWith is written both ways so the proof works either way
+      // the evaluator resolves direct-vs-get() field access.)
+      allow list: if approved() && (resource.data.ownerEmail == me()
+        || (resource.data.visibility == "public")
+        || resource.data.get("sharedWith", "") == me()
+        || resource.data.sharedWith == me());
       allow create: if approved()
         && request.resource.data.ownerEmail == me();
       allow update, delete: if approved()

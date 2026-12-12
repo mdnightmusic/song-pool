@@ -1,6 +1,7 @@
-// SONG POOL v5 · sign-in, allowlist, projects, live PEREGRINE-style tracklist with owner approvals,
+// SONG POOL v6 · sign-in, allowlist, projects, live tracklist with owner approvals,
 // team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio), Messages, Notes + comments.
-// v5 = full underground redesign + profile section moved out of People + Friends rename + carried-over v4 fixes.
+// v6 = Messages list rules fix (DM list provable), EXAMPLE demo project (20-track pool),
+// editable per-project checklists + split rules, revamped Notes (edit/pin/search/tags/drafts).
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -92,13 +93,60 @@ function fileToDataUrl(file, maxSide = 512) {
     img.src = url;
   });
 }
+function fileToDataUrlRaw(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result || ""));
+    r.onerror = () => reject(new Error("Couldn't read that file."));
+    r.readAsDataURL(file);
+  });
+}
+const fmtSize = n => !n ? "0 B" : n < 1024 ? n + " B" : n < 1048576 ? (n / 1024).toFixed(1) + " KB" : (n / 1048576).toFixed(1) + " MB";
+/* DM file limits: Firestore docs cap at ~1MiB and whole docs are pulled by
+   every listener, so attachments ride as data URLs with a hard size cap.
+   Images are resized/compressed (in their own thread); audio/text are
+   sent as-is up to the cap and stay downloadable in the chat. */
+const DM_FILE_MAX = 700 * 1024;
+async function prepareDmFile(file) {
+  if (!file) throw new Error("No file selected.");
+  if (file.type && file.type.startsWith("image/")) {
+    const dataUrl = await fileToDataUrl(file, 1280);
+    return { fileName: file.name || "image.jpg", fileType: "image/jpeg", fileSize: Math.round(dataUrl.length * 0.75), isImage: true, dataUrl };
+  }
+  if (file.size > DM_FILE_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — attachments cap at ${fmtSize(DM_FILE_MAX)} (Firestore stores them inside the message). Images get resized down automatically.`);
+  const dataUrl = await fileToDataUrlRaw(file);
+  return { fileName: file.name || "file", fileType: file.type || "application/octet-stream", fileSize: file.size, isImage: false, dataUrl };
+}
 
 function splitsFor(r) {
+  const R = arguments[1] || splitRulesFor(null);
   const out = {}; const feat = String(r.f || "").trim();
-  out['mdnight'] = feat ? 25 : 50; if (feat) out[feat] = 25;
+  out[R.artist] = feat ? R.artistFeatPct : R.artistPct;
+  if (feat) out[feat] = (out[feat] || 0) + R.featPct;
+  const pool = feat ? R.prodFeatPct : R.prodPct;
   const prods = String(r.p || "").split(/\s+x\s+/i).map(x => x.trim()).filter(x => x && x.toUpperCase() !== 'TBC');
-  if (prods.length) prods.forEach(p => out[p] = (out[p] || 0) + 50/prods.length); else out['Producer TBC'] = 50;
+  if (prods.length) prods.forEach(p => out[p] = (out[p] || 0) + pool/prods.length); else out['Producer TBC'] = pool;
   return out;
+}
+/* Per-project split rules (stored on the project doc as splitRules).
+   Defaults reproduce the original math: artist 50 solo / 25 with a feature,
+   feature 25, producers take whatever is left. */
+const DEFAULT_SPLIT_RULES = { artist: "mdnight", artistPct: 50, artistFeatPct: 25, featPct: 25 };
+function rulePct(v, dflt) {
+  const n = parseFloat(v);
+  return (isFinite(n) && n >= 0 && n <= 100) ? n : dflt;
+}
+function splitRulesFor(p) {
+  const r = (p && p.splitRules && typeof p.splitRules === "object") ? p.splitRules : {};
+  const artist = String(r.artist || "").trim() || DEFAULT_SPLIT_RULES.artist;
+  const artistPct = rulePct(r.artistPct, DEFAULT_SPLIT_RULES.artistPct);
+  const artistFeatPct = rulePct(r.artistFeatPct, DEFAULT_SPLIT_RULES.artistFeatPct);
+  const featPct = rulePct(r.featPct, DEFAULT_SPLIT_RULES.featPct);
+  return {
+    artist, artistPct, artistFeatPct, featPct,
+    prodPct: Math.max(0, 100 - artistPct),
+    prodFeatPct: Math.max(0, 100 - artistFeatPct - featPct)
+  };
 }
 const PEREGRINE_SEED = [
   {t:'INTRO',p:'SlayingIbis',f:'',bpm:'',k:'',len:'',s:'Being made',pick:'Keep'},
@@ -120,6 +168,39 @@ const PEREGRINE_CHECKLIST = [
   'Make the rest of the pool (about 10 more songs)','Cut down to 10–12, then sign split sheets',
   'Final mix & master in the studio in Australia (bringing laptop + setup)',
   'After signing: DistroKid splits + APRA AMCOS registration'
+];
+/* EXAMPLE demo project — created by naming a project "EXAMPLE". 20 fictional
+   tracks, 12 picked Keep, so new users see the meters, splits, checklist and
+   editor flow working before touching real songs. */
+const EXAMPLE_SEED = [
+  {t:'COLD OPEN',p:'Nova Wren',f:'',bpm:'92',k:'A min',len:'1:04',s:'Being made',pick:'Keep'},
+  {t:'NEON STAINS',p:'Nova Wren x Kade Sol',f:'',bpm:'138',k:'G min',len:'2:41',s:'Mixed',pick:'Keep'},
+  {t:'SECOND SKIN',p:'Juno Park',f:'',bpm:'127',k:'F# min',len:'2:58',s:'Demo: needs mix/master',pick:'Keep'},
+  {t:'HALF LIGHT',p:'Nova Wren',f:'Vale',bpm:'118',k:'C maj',len:'3:12',s:'Demo: needs mix/master',pick:'Keep'},
+  {t:'STATIC BLOOM',p:'Kade Sol',f:'',bpm:'150',k:'D min',len:'2:33',s:'Being made',pick:'Keep'},
+  {t:'PAPER CUTS',p:'Juno Park',f:'',bpm:'104',k:'E min',len:'2:47',s:'Mixed',pick:'Keep'},
+  {t:'GLITTER ROT',p:'Nova Wren x Ren Ito',f:'',bpm:'132',k:'A# min',len:'2:29',s:'Demo: needs mix/master',pick:'Keep'},
+  {t:'LOWTIDE',p:'Ren Ito',f:'',bpm:'96',k:'F maj',len:'3:05',s:'Being made',pick:'Keep'},
+  {t:'OVEREXPOSED',p:'Kade Sol',f:'Vale',bpm:'144',k:'G# min',len:'2:52',s:'Demo: needs mix/master',pick:'Keep'},
+  {t:'BARE WIRE',p:'Juno Park x Ren Ito',f:'',bpm:'122',k:'D maj',len:'2:38',s:'Not uploaded',pick:'Keep'},
+  {t:'VELVET STATIC',p:'Nova Wren',f:'',bpm:'135',k:'C min',len:'2:44',s:'Being made',pick:'Keep'},
+  {t:'LAST TRAIN OUT',p:'Ren Ito',f:'',bpm:'110',k:'E maj',len:'3:01',s:'Demo: needs mix/master',pick:'Keep'},
+  {t:'GHOST FREQUENCY',p:'TBC',f:'',bpm:'128',k:'B min',len:'',s:'Not made',pick:'Maybe'},
+  {t:'SUGAR DAMAGE',p:'Milo Frost',f:'',bpm:'141',k:'F min',len:'',s:'Not made',pick:'Maybe'},
+  {t:'HALFWAY HAUNTED',p:'Juno Park',f:'',bpm:'115',k:'A min',len:'',s:'Not made',pick:'Maybe'},
+  {t:'AFTERGLOW FM',p:'Nova Wren x Milo Frost',f:'',bpm:'98',k:'G maj',len:'',s:'Not made',pick:'Maybe'},
+  {t:'CRASH TEST',p:'Kade Sol',f:'Ren Ito',bpm:'148',k:'D# min',len:'',s:'Not made',pick:'Maybe'},
+  {t:'FIELD RECORDING',p:'Ren Ito',f:'',bpm:'84',k:'',len:'',s:'Not made',pick:'Maybe'},
+  {t:'DELETE ME LATER',p:'Milo Frost',f:'',bpm:'130',k:'C# min',len:'',s:'Not made',pick:'Cut'},
+  {t:'SCRAP REEL',p:'TBC',f:'Vale',bpm:'120',k:'',len:'',s:'Not made',pick:'Cut'}
+];
+const EXAMPLE_CHECKLIST = [
+  'This is a demo checklist — edit or delete these items to make it yours',
+  'Lock the intro: COLD OPEN runs under a minute — keep it that sharp',
+  'Send SECOND SKIN + PAPER CUTS to Juno Park for a bounce-back',
+  'Confirm features: Vale on HALF LIGHT and OVEREXPOSED',
+  'Book the mix session — the Mixed tracks go first',
+  'Cut the pool to 10–12, sign split sheets, then master'
 ];
 
 /* ---------- state ---------- */
@@ -457,10 +538,11 @@ function renderHome() {
     <h2>Your projects</h2><p class="sub">Albums, EPs, singles. Each one has its own team.</p>
     <div class="statstrip" id="homeStats"></div>
     <form id="np" class="inline">
-      <input id="pname" maxlength="80" placeholder="New project name (e.g. PEREGRINE)" required>
+      <input id="pname" maxlength="80" placeholder="New project name (e.g. EXAMPLE)" required>
       <button class="hot">+ Create project</button>
+      <button type="button" id="mkExample">Load EXAMPLE demo</button>
     </form>
-    <div class="hintbox">Tip: name a project <b>PEREGRINE</b> and it starts with the original 12-track pool + checklist, ready to edit. Use <b>Friends</b> to find people, <b>Messages</b> to send them a project, and <b>Notes</b> for private or public notes.</div>
+    <div class="hintbox">Tip: name a project <b>EXAMPLE</b> (or hit Load EXAMPLE demo) and it starts with a 20-track demo pool — 12 chosen — plus a mock checklist, so you can see how everything works before touching real songs. Use <b>Friends</b> to find people, <b>Messages</b> to send them a project or a file, and <b>Notes</b> for private or public notes.</div>
     <div id="plist"></div>`;
   $("#np").onsubmit = ev => { ev.preventDefault(); run($("#np button"), async () => {
     const name = $("#pname").value.trim(); if (!name) return;
@@ -469,6 +551,8 @@ function renderHome() {
       location.hash = "#/p/" + ref.id;
     } catch (err) { toast(errText(err), true); }
   }); };
+  const mkEx = $("#mkExample");
+  if (mkEx) mkEx.onclick = () => { $("#pname").value = "EXAMPLE"; $("#np").requestSubmit(); };
   paintProjectList();
 }
 function paintProjectList() {
@@ -541,14 +625,14 @@ function renderProject(id) {
       <p class="note">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
 
       <section class="lower">
-        <div class="card flush"><h2>Before the Gold Coast move <small id="checkScope"></small></h2><div id="checklist"></div>
-          <p class="note">${canEdit ? (r === "owner" ? "Tick items off — saves live." : "Ticking sends the checklist to the owner for approval.") : "Checklist is read-only for viewers."}</p></div>
+        <div class="card flush"><h2><span id="checkTitle">${esc(checklistTitleFor(p))}</span> <small id="checkScope"></small></h2><div id="checklist"></div>
+          <div id="checklistEditor"></div>
+          <p class="note">${canEdit ? (r === "owner" ? "Tick items off — saves live. Edit title/items below." : "Your checklist changes go to the owner for approval (tray above).") : "Checklist is read-only for viewers."}</p></div>
         <div class="card flush"><h2>Split rules</h2>
           <div class="rules">
-            <div><b>1 producer</b><span>mdnight 50 · producer 50</span></div>
-            <div><b>2 producers</b><span>mdnight 50 · producers 25 each</span></div>
-            <div><b>+ any feature</b><span>mdnight 25 · feature 25 · producers still split 50</span></div>
+            <div id="splitRulesView"></div>
           </div>
+          <div id="splitRulesEditor"></div>
           <h2 style="margin-top:16px">Who's on what <small>(whole pool, minus cuts)</small></h2>
           <div id="shares"><div class="note">No producers or features yet.</div></div>
         </div>
@@ -559,7 +643,7 @@ function renderProject(id) {
     wireProject(p);
   }
   paintTeam(id);
-  paintTracks(); paintStats(); paintChecklist(); paintTray();
+  paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray();
 }
 const COL_DEFAULTS = [44, 220, 180, 120, 70, 90, 86, 190, 150, 190, 64];
 const COL_KEY = "sp-track-cols-v5";
@@ -635,19 +719,34 @@ async function maybeSeed(id) {
   if (pj.seeded) return;
   const p = projects.find(x => x.id === id); if (!p) return;
   if (pj.tracks.length || p.tracksSeeded) { pj.seeded = true; return; }
-  if (p.owner !== email || String(p.name).trim().toUpperCase() !== "PEREGRINE") { pj.seeded = true; return; }
+  if (p.owner !== email) { pj.seeded = true; return; }
+  const pname = String(p.name).trim().toUpperCase();
+  const isExample = pname === "EXAMPLE", isPeregrine = pname === "PEREGRINE";
+  if (!isExample && !isPeregrine) { pj.seeded = true; return; }
   pj.seeded = true;
   try {
-    for (let i = 0; i < PEREGRINE_SEED.length; i++)
-      await addDoc(collection(db, "projects", id, "tracks"), { ...PEREGRINE_SEED[i], order: i + 1, createdAt: serverTimestamp(), updatedBy: email });
-    await updateDoc(doc(db, "projects", id), { tracksSeeded: true, checklist: PEREGRINE_CHECKLIST.map(text => ({ text, done: false })) });
-    toast("PEREGRINE pool loaded — 12 tracks from your original tracker.");
+    const seed = isExample ? EXAMPLE_SEED : PEREGRINE_SEED;
+    const checklist = isExample ? EXAMPLE_CHECKLIST : PEREGRINE_CHECKLIST;
+    const b = writeBatch(db);
+    seed.forEach((row, i) => {
+      const ref = doc(collection(db, "projects", id, "tracks"));
+      b.set(ref, { ...row, order: i + 1, createdAt: serverTimestamp(), updatedBy: email });
+    });
+    b.update(doc(db, "projects", id), {
+      tracksSeeded: true,
+      checklist: checklist.map(text => ({ text, done: false })),
+      checklistTitle: isExample ? "Launch checklist" : "Before the Gold Coast move"
+    });
+    await b.commit();
+    toast(isExample ? "EXAMPLE loaded — 20 demo tracks, 12 chosen, mock checklist included."
+      : "PEREGRINE pool loaded — 12 tracks from your original tracker.");
   } catch (e) { console.warn("seed", e); }
 }
 function curProject() { return projects.find(x => x.id === pj.id); }
 function tracksTable() {
+  const R = splitRulesFor(curProject());
   const head = ['#','Track','Producer(s)','Feature','BPM','Key','Length','Status','Pick','mdnight %','Splits'];
-  return [head].concat(pj.tracks.map((r,i) => { const sp = splitsFor(r); return [i+1, r.t||"", r.p||"", r.f||"", r.bpm||"", r.k||"", r.len||"", r.s||"", r.pick||"", sp.mdnight, Object.entries(sp).map(([n,v]) => n + " " + (+v.toFixed(1)) + "%").join("; ")]; }));
+  return [head].concat(pj.tracks.map((r,i) => { const sp = splitsFor(r, R); return [i+1, r.t||"", r.p||"", r.f||"", r.bpm||"", r.k||"", r.len||"", r.s||"", r.pick||"", sp[R.artist] ?? "", Object.entries(sp).map(([n,v]) => n + " " + (+v.toFixed(1)) + "%").join("; ")]; }));
 }
 function downloadText(name, type, text) {
   try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
@@ -667,7 +766,8 @@ function paintTracks() {
       const tr = document.createElement("tr");
       tr.className = (row.pick || "Maybe").toLowerCase() === "cut" ? "cutrow cut" : (row.pick || "").toLowerCase();
       if (pendingIds.has(row.id)) tr.classList.add("pendingprop");
-      const sp = splitsFor(row);
+      const rules = splitRulesFor(p);
+      const sp = splitsFor(row, rules);
       const locked = !canEdit;
       tr.innerHTML = `<td class="num">${i+1}</td>
         <td class="title"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title"></td>
@@ -681,7 +781,7 @@ function paintTracks() {
         <td class="split" data-split>${Object.entries(sp).map(([n,v]) => n === 'mdnight' ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · ")}</td>
         <td>${pendingIds.has(row.id) ? '<span class="prowtag">approval</span>' : ""}${canEdit ? '<button class="del" title="Remove track">✕</button>' : ""}</td>`;
       tr.querySelectorAll("[data-k]").forEach(el => {
-        el.addEventListener("input", () => { row[el.dataset.k] = el.value; paintStats(); const cell = tr.querySelector("[data-split]"); if (cell) { const s2 = splitsFor(row); cell.innerHTML = Object.entries(s2).map(([n,v]) => n === 'mdnight' ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · "); } });
+        el.addEventListener("input", () => { row[el.dataset.k] = el.value; paintStats(); const cell = tr.querySelector("[data-split]"); if (cell) { const s2 = splitsFor(row, splitRulesFor(p)); cell.innerHTML = Object.entries(s2).map(([n,v]) => n === splitRulesFor(p).artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · "); } });
         el.addEventListener("change", () => saveTrackField(p, row, el.dataset.k, el.value));
       });
       tr.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => saveTrackField(p, row, "pick", b.dataset.pick));
@@ -744,8 +844,9 @@ function paintStats() {
   set("mTodo", pj.tracks.filter(r => ['Not made','Being made','Not uploaded'].includes(r.s)).length);
   const sh = $("#shares"); if (!sh) return;
   const list = pj.tracks.filter(r => r.pick !== "Cut");
+  const R = splitRulesFor(curProject());
   const prod = {}, feat = {};
-  list.forEach(r => { const sp = splitsFor(r), f = String(r.f||"").trim(); Object.entries(sp).forEach(([k,v]) => { if (k === 'mdnight' || k === 'Producer TBC') return; const bin = (k === f) ? feat : prod; (bin[k] = bin[k] || []).push([r.t, v]); }); });
+  list.forEach(r => { const sp = splitsFor(r, R), f = String(r.f||"").trim(); Object.entries(sp).forEach(([k,v]) => { if (k === R.artist || k === 'Producer TBC') return; const bin = (k === f) ? feat : prod; (bin[k] = bin[k] || []).push([r.t, v]); }); });
   sh.innerHTML = "";
   const block = (title, obj) => {
     const e = Object.entries(obj); if (!e.length) return;
@@ -757,25 +858,149 @@ function paintStats() {
   block("Producers", prod); block("Features", feat);
   if (!sh.innerHTML) sh.innerHTML = '<div class="note">No producers or features yet.</div>';
 }
+
+/* ---------- checklist helpers ---------- */
+function checklistTitleFor(p) {
+  if (p.checklistTitle && String(p.checklistTitle).trim()) return String(p.checklistTitle).trim();
+  const n = String(p.name || "").trim().toUpperCase();
+  if (n === "EXAMPLE") return "Launch checklist";
+  if (n === "PEREGRINE") return "Before the Gold Coast move";
+  return "Project checklist";
+}
 function currentChecklist(p) {
   if (Array.isArray(p.checklist) && p.checklist.length) return p.checklist;
-  if (String(p.name).trim().toUpperCase() === "PEREGRINE") return PEREGRINE_CHECKLIST.map(text => ({ text, done: false }));
+  const n = String(p.name || "").trim().toUpperCase();
+  if (n === "PEREGRINE") return PEREGRINE_CHECKLIST.map(text => ({ text, done: false }));
+  if (n === "EXAMPLE") return EXAMPLE_CHECKLIST.map(text => ({ text, done: false }));
   return [];
+}
+async function saveChecklist(p, next, opts = {}) {
+  const clean = (Array.isArray(next) ? next : []).filter(c => c && String(c.text || "").trim()).map(c => ({ text: String(c.text).trim().slice(0, 220), done: !!c.done }));
+  const title = String(opts.title ?? (p.checklistTitle || checklistTitleFor(p))).trim().slice(0, 80) || "Project checklist";
+  const summary = opts.summary || "Checklist update";
+  const r = roleOf(p);
+  if (r === "owner") {
+    try { await updateDoc(doc(db, "projects", p.id), { checklist: clean, checklistTitle: title }); toast("Checklist saved."); }
+    catch (err) { toast(errText(err), true); }
+  } else if (r === "editor") {
+    await submitProposal(p, { type: "checklist", trackId: null, data: { checklist: clean, checklistTitle: title }, summary });
+  }
+}
+function paintSplitRules() {
+  const view = $("#splitRulesView"); if (!view) return;
+  const p = curProject(); if (!p) return;
+  const r = roleOf(p), canEdit = r === "owner" || r === "editor";
+  const R = splitRulesFor(p);
+  view.innerHTML = `
+    <div><b>1 producer</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} · producer ${+R.prodPct.toFixed(1)}</span></div>
+    <div><b>2+ producers</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} · producers split ${+R.prodPct.toFixed(1)}</span></div>
+    <div><b>+ any feature</b><span>${esc(R.artist)} ${+R.artistFeatPct.toFixed(1)} · feature ${+R.featPct.toFixed(1)} · producers split ${+R.prodFeatPct.toFixed(1)}</span></div>`;
+  const ed = $("#splitRulesEditor"); if (!ed) return;
+  if (!canEdit) { ed.innerHTML = '<p class="note">Only the owner can change split rules. Editors can propose a change.</p>'; return; }
+  ed.innerHTML = `
+    <details class="split-edit">
+      <summary>${r === "owner" ? "Edit split rules" : "Propose split-rule change"} <small>(producers take the rest)</small></summary>
+      <form id="splitRulesF" class="split-form">
+        <label>Artist name<input id="srArtist" maxlength="40" value="${esc(R.artist)}" required></label>
+        <label>Artist % (no feature)<input id="srArtistPct" type="number" min="0" max="100" step="0.5" value="${R.artistPct}" required></label>
+        <label>Artist % (with feature)<input id="srArtistFeatPct" type="number" min="0" max="100" step="0.5" value="${R.artistFeatPct}" required></label>
+        <label>Feature %<input id="srFeatPct" type="number" min="0" max="100" step="0.5" value="${R.featPct}" required></label>
+        <div class="split-preview" id="splitPreview"></div>
+        <button class="hot" type="submit">${r === "owner" ? "Save split rules" : "Send to owner for approval"}</button>
+      </form>
+    </details>`;
+  const f = $("#splitRulesF");
+  const preview = () => {
+    const a = String($("#srArtist").value || "").trim() || "artist";
+    const ap = rulePct($("#srArtistPct").value, R.artistPct);
+    const afp = rulePct($("#srArtistFeatPct").value, R.artistFeatPct);
+    const fp = rulePct($("#srFeatPct").value, R.featPct);
+    const pp = Math.max(0, 100 - ap), pfp = Math.max(0, 100 - afp - fp);
+    $("#splitPreview").textContent = `Solo: ${a} ${ap}% · producer ${pp}% — With feature: ${a} ${afp}% · feature ${fp}% · producers ${pfp}%`;
+    $("#splitPreview").classList.toggle("bad", afp + fp > 100);
+  };
+  ["srArtist", "srArtistPct", "srArtistFeatPct", "srFeatPct"].forEach(id => $("#" + id).addEventListener("input", preview));
+  preview();
+  f.onsubmit = ev => { ev.preventDefault(); run(f.querySelector("button"), async () => {
+    const artist = $("#srArtist").value.trim().slice(0, 40);
+    const artistPct = rulePct($("#srArtistPct").value, NaN);
+    const artistFeatPct = rulePct($("#srArtistFeatPct").value, NaN);
+    const featPct = rulePct($("#srFeatPct").value, NaN);
+    if (!artist || !isFinite(artistPct) || !isFinite(artistFeatPct) || !isFinite(featPct)) return toast("Fill in the artist name and all three percentages.", true);
+    if (artistFeatPct + featPct > 100) return toast("With-feature percentages add up to more than 100%. Producers take the rest — lower artist or feature %.", true);
+    await saveSplitRules(p, { artist, artistPct, artistFeatPct, featPct });
+  }); };
+}
+/* ---------- split-rules helpers ---------- */
+function splitRulesSummary(R) {
+  return `${esc(R.artist)} ${+R.artistPct.toFixed(1)} solo · ${esc(R.artist)} ${+R.artistFeatPct.toFixed(1)} + feature ${+R.featPct.toFixed(1)} (producers take the rest)`;
+}
+async function saveSplitRules(p, rules) {
+  const r = roleOf(p);
+  if (r === "owner") {
+    try { await updateDoc(doc(db, "projects", p.id), { splitRules: rules }); toast("Split rules saved."); }
+    catch (err) { toast(errText(err), true); }
+  } else if (r === "editor") {
+    await submitProposal(p, { type: "splitRules", trackId: null, data: { splitRules: rules }, summary: `Split rules → ${rules.artist} ${rules.artistPct}% solo, ${rules.artistFeatPct}% + feature ${rules.featPct}%` });
+  }
 }
 function paintChecklist() {
   const el = $("#checklist"); if (!el) return;
   const p = curProject(); if (!p) return;
   const r = roleOf(p), canEdit = r === "owner" || r === "editor";
   const items = currentChecklist(p);
+  const titleEl = $("#checkTitle"); if (titleEl) titleEl.textContent = checklistTitleFor(p);
+  const scopeEl = $("#checkScope");
+  const doneN = items.filter(c => c.done).length;
+  if (scopeEl) scopeEl.textContent = items.length ? `${doneN}/${items.length} done` : "";
+  const ed = $("#checklistEditor");
+  if (canEdit && ed) {
+    const edited = ed.dataset.editing === "1";
+    if (!edited) {
+      ed.innerHTML = `<button type="button" class="small" id="checkEditBtn">Edit checklist</button>
+        <span class="note" style="margin:0 0 0 8px">${r === "owner" ? "Add, edit, delete or retitle items." : "Sends your changes to the owner for approval."}</span>`;
+      $("#checkEditBtn").onclick = () => { ed.dataset.editing = "1"; paintEditor(); };
+    }
+    function paintEditor() {
+      const cur = currentChecklist(p).map(c => ({ text: c.text, done: !!c.done }));
+      let rows = cur.length ? cur : [{ text: "", done: false }];
+      const renderRows = () => {
+        ed.innerHTML = `
+          <label>Checklist title<input id="ckTitle" maxlength="80" value="${esc(checklistTitleFor(p))}"></label>
+          <div id="ckRows">${rows.map((c, i) => `
+            <div class="ck-row">
+              <input type="checkbox" data-ckdone="${i}" ${c.done ? "checked" : ""} aria-label="Mark done">
+              <input data-cktext="${i}" maxlength="220" value="${esc(c.text)}" placeholder="Checklist item ${i + 1}…" aria-label="Checklist item ${i + 1}">
+              <button type="button" class="small danger" data-ckdel="${i}" title="Remove item">✕</button>
+            </div>`).join("")}</div>
+          <div class="ck-actions">
+            <button type="button" class="small" id="ckAdd">+ Add item</button>
+            <button type="button" class="small hot" id="ckSave">${r === "owner" ? "Save checklist" : "Send to owner"}</button>
+            <button type="button" class="small" id="ckCancel">Cancel</button>
+          </div>
+          <p class="note" style="margin-top:6px">Ticking an item in the list above still saves instantly — this editor is for the wording and order of items.</p>`;
+        const collect = () => rows.map((c, i) => ({ text: ($("#ckRows").querySelector(`[data-cktext="${i}"]`) || {}).value ?? c.text, done: ($("#ckRows").querySelector(`[data-ckdone="${i}"]`) || {}).checked ?? c.done }));
+        ed.querySelectorAll("[data-ckdel]").forEach(b => b.onclick = () => { rows = collect(); rows.splice(+b.dataset.ckdel, 1); if (!rows.length) rows = [{ text: "", done: false }]; renderRows(); });
+        $("#ckAdd").onclick = () => { rows = collect(); rows.push({ text: "", done: false }); renderRows(); const last = ed.querySelectorAll("[data-cktext]"); if (last.length) last[last.length - 1].focus(); };
+        $("#ckCancel").onclick = () => { ed.dataset.editing = ""; paintChecklist(); };
+        $("#ckSave").onclick = e => run(e.currentTarget, async () => {
+          const next = collect();
+          await saveChecklist(p, next, { title: $("#ckTitle").value, summary: r === "editor" ? "Checklist edited (title/items)" : undefined });
+          ed.dataset.editing = ""; paintChecklist();
+        });
+      };
+      renderRows();
+    }
+    if (edited) paintEditor();
+  } else if (ed) { ed.innerHTML = ""; ed.dataset.editing = ""; }
   el.innerHTML = items.length ? items.map((c, i) => `
     <label class="checkline ${c.done ? "done" : ""}" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:14px;margin:0">
       <input type="checkbox" data-i="${i}" ${c.done ? "checked" : ""} ${canEdit ? "" : "disabled"}><span>${esc(c.text)}</span>
     </label>`).join("")
-    : '<div class="empty">No checklist yet for this project.</div>';
+    : (canEdit ? '<div class="empty">No checklist yet — hit Edit checklist to add the first item.</div>' : '<div class="empty">No checklist yet for this project.</div>');
   el.querySelectorAll("input[data-i]").forEach(cb => cb.onchange = async () => {
     const next = currentChecklist(p).map((c, i) => i === +cb.dataset.i ? { ...c, done: cb.checked } : c);
-    if (r === "owner") { try { await updateDoc(doc(db, "projects", p.id), { checklist: next }); } catch (err) { toast(errText(err), true); } }
-    else await submitProposal(p, { type: "checklist", trackId: null, data: { checklist: next }, summary: `Checklist: “${next[+cb.dataset.i].text}” → ${cb.checked ? "done" : "not done"}` });
+    await saveChecklist(p, next, { summary: `Checklist: “${next[+cb.dataset.i].text}” → ${cb.checked ? "done" : "not done"}` });
   });
 }
 function paintTray() {
@@ -800,7 +1025,16 @@ function paintTray() {
 }
 function propDiff(pr) {
   const d = pr.data || {};
-  if (pr.type === "checklist") return `Checklist becomes: ${(d.checklist||[]).filter(c => c.done).length} done · ${(d.checklist||[]).length} total`;
+  if (pr.type === "checklist") {
+    const items = d.checklist || [];
+    const head = d.checklistTitle ? `“${esc(d.checklistTitle)}” — ` : "";
+    const lines = items.map(c => `${c.done ? "☑" : "☐"} ${esc(c.text)}`).join("<br>");
+    return `${head}Checklist becomes ${items.filter(c => c.done).length} done · ${items.length} total${lines ? `<br>${lines}` : ""}`;
+  }
+  if (pr.type === "splitRules") {
+    const R = splitRulesFor({ splitRules: d.splitRules });
+    return `Split rules become: ${splitRulesSummary(R)}`;
+  }
   const parts = [];
   [['t','Track'],['p','Producer(s)'],['f','Feature'],['bpm','BPM'],['k','Key'],['len','Length'],['s','Status'],['pick','Pick']].forEach(([k,label]) => { if (d[k] !== undefined && d[k] !== "") parts.push(`${label}: <b>${esc(d[k])}</b>`); });
   return parts.join(" · ") || esc(JSON.stringify(d));
@@ -812,10 +1046,11 @@ async function decideProposal(p, propId, approve) {
       if (pr.type === "add") await addDoc(collection(db, "projects", p.id, "tracks"), { ...pr.data, createdAt: serverTimestamp(), updatedBy: pr.by });
       else if (pr.type === "edit" && pr.trackId) await updateDoc(doc(db, "projects", p.id, "tracks", pr.trackId), { ...pr.data, updatedBy: pr.by, updatedAt: serverTimestamp() });
       else if (pr.type === "delete" && pr.trackId) await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId));
-      else if (pr.type === "checklist") await updateDoc(doc(db, "projects", p.id), { checklist: pr.data.checklist || [] });
+      else if (pr.type === "checklist") await updateDoc(doc(db, "projects", p.id), { checklist: pr.data.checklist || [], checklistTitle: pr.data.checklistTitle || checklistTitleFor(p) });
+      else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || DEFAULT_SPLIT_RULES });
     }
     await updateDoc(doc(db, "projects", p.id, "proposals", propId), { status: approve ? "approved" : "rejected", reviewedBy: email, reviewedAt: serverTimestamp() });
-    toast(approve ? "Approved — pool updated." : "Rejected.");
+    toast(approve ? "Approved — applied." : "Rejected.");
   } catch (err) { toast(errText(err), true); }
 }
 let teamProfiles = {};
@@ -997,7 +1232,7 @@ function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
-    <h2>Messages</h2><p class="sub">Direct messages · send a project to a friend in one tap</p>
+    <h2>Messages</h2><p class="sub">Direct messages · send a project or a file to a friend in one tap</p>
     <div class="dmgrid">
       <div>
         <div class="card flush"><h3>Conversations</h3><div id="threads"><div class="empty">Loading…</div></div></div>
@@ -1044,14 +1279,28 @@ function renderMessages(openWith = null) {
         <select id="shareRole" aria-label="Access to give" style="flex:0 1 130px;min-width:110px"><option value="editor">As editor</option><option value="viewer">As viewer</option></select>
         <button type="submit" class="hot">Send project</button>
       </form>
-      <form id="chatF" class="chatform"><input id="chatTxt" maxlength="1000" placeholder="Message ${esc(active.split("@")[0])}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button></form>`;
+      <form id="chatF" class="chatform">
+        <input type="file" id="chatFile" hidden aria-label="Attach a file">
+        <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)}">📎</button>
+        <span id="attachName" class="attach-name"></span>
+        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(active.split("@")[0])}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
+      </form>`;
     if (chatUnsub) { chatUnsub(); chatUnsub = null; }
     chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
       const el = $("#msgs"); if (!el) return;
       const msgs = snap.docs.map(d => d.data());
-      el.innerHTML = msgs.length ? msgs.map(m => m.type === "project"
-        ? `<div class="bubble ${m.from === email ? "me" : "them"}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${esc(displayLabel(m.from, profiles))} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`
-        : `<div class="bubble ${m.from === email ? "me" : "them"}">${esc(m.text)}<small>${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`).join("")
+      const stamp = m => `${esc(displayLabel(m.from, profiles))} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
+      el.innerHTML = msgs.length ? msgs.map(m => {
+        const cls = `bubble ${m.from === email ? "me" : "them"}`;
+        if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
+        if (m.type === "file" && m.dataUrl) {
+          const inner = m.isImage
+            ? `<img class="chat-img" src="${esc(m.dataUrl)}" alt="${esc(m.fileName || "image")}">`
+            : `<a class="chat-file" href="${esc(m.dataUrl)}" download="${esc(m.fileName || "file")}">⬇ ${esc(m.fileName || "file")}<small>${esc(m.fileType || "")} · ${fmtSize(m.fileSize || 0)}</small></a>`;
+          return `<div class="${cls}">${inner}${m.text ? `<div class="chat-cap">${esc(m.text)}</div>` : ""}<small>${stamp(m)}</small></div>`;
+        }
+        return `<div class="${cls}">${esc(m.text)}<small>${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`;
+      }).join("")
         : '<div class="empty">No messages yet — say hi below.</div>';
       el.scrollTop = el.scrollHeight;
     }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
@@ -1071,16 +1320,35 @@ function renderMessages(openWith = null) {
         toast(`“${proj.name}” sent to ${active}.`);
       } catch (err) { toast(errText(err), true); }
     }); };
-    $("#chatF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
-      const txt = $("#chatTxt").value.trim(); if (!txt) return;
-      try { await sendDm(id, { type: "text", text: txt }); $("#chatTxt").value = ""; }
-      catch (err) { toast(errText(err), true); }
+    const fileInp = $("#chatFile"), attachBtn = $("#attachBtn"), attachName = $("#attachName");
+    if (attachBtn && fileInp) attachBtn.onclick = () => fileInp.click();
+    if (fileInp) fileInp.onchange = () => {
+      const f = fileInp.files && fileInp.files[0];
+      if (attachName) attachName.textContent = f ? `${f.name} · ${fmtSize(f.size)}` : "";
+    };
+    $("#chatF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button.hot"), async () => {
+      const txt = $("#chatTxt").value.trim();
+      const f = fileInp && fileInp.files && fileInp.files[0];
+      if (!txt && !f) return;
+      try {
+        if (f) {
+          const prep = await prepareDmFile(f);
+          await sendDm(id, { type: "file", text: txt, ...prep });
+          fileInp.value = ""; if (attachName) attachName.textContent = "";
+        } else {
+          await sendDm(id, { type: "text", text: txt });
+        }
+        $("#chatTxt").value = "";
+      } catch (err) { toast(err.message || errText(err), true); }
     }); };
   }
   async function sendDm(id, msg) {
     const dmRef = doc(db, "dms", id);
     const batch = writeBatch(db);
-    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "project" ? "📁 " + msg.projectName : msg.text, updatedAt: serverTimestamp() }, { merge: true });
+    const last = msg.type === "project" ? "📁 " + msg.projectName
+      : msg.type === "file" ? "📎 " + (msg.fileName || "file")
+      : msg.text;
+    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: last, updatedAt: serverTimestamp() }, { merge: true });
     const mref = doc(collection(db, "dms", id, "messages"));
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
     await batch.commit();
@@ -1089,50 +1357,140 @@ function renderMessages(openWith = null) {
 }
 
 /* ---------- NOTES + comments ---------- */
+const NOTE_CATEGORIES = ["General", "Lyrics", "Session", "Business", "Promo"];
+function parseTags(s) {
+  return String(s || "").split(/[\s,]+/).map(x => x.replace(/^#/, "").toLowerCase()).filter(Boolean).slice(0, 8);
+}
 function renderNotes() {
   $("#view").innerHTML = `
-    <h2>Notes</h2><p class="sub">Private to you, public to everyone approved, or shared with one person</p>
+    <h2>Notes</h2><p class="sub">Private to you, public to everyone approved, or shared with one person · pin, tag and link notes to projects</p>
     <div class="grid2">
-      <div class="card flush"><h3>New note</h3>
+      <div class="card flush"><h3 id="noteFormTitle">New note</h3>
         <form id="noteF">
+          <input type="hidden" id="nId">
           <label>Title<input id="nTitle" maxlength="120" required placeholder="Give your note a title…"></label>
-          <label>Note<textarea id="nBody" rows="4" maxlength="4000" required placeholder="Write it here…"></textarea></label>
+          <label>Note<textarea id="nBody" rows="5" maxlength="4000" required placeholder="Write it here…"></textarea></label>
+          <div class="inline" style="margin:0 0 10px">
+            <label style="flex:1;min-width:140px;margin:0">Category
+              <select id="nCat">${NOTE_CATEGORIES.map(c => `<option>${c}</option>`).join("")}</select></label>
+            <label style="flex:1;min-width:160px;margin:0">Project (optional)
+              <select id="nProj"><option value="">None</option>${projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label>
+          </div>
+          <label>Tags (space or comma separated)<input id="nTags" maxlength="120" placeholder="e.g. hook, demo, gw"></label>
           <label>Who can see it?
-            <select id="nVis"><option value="private">Private — only me</option><option value="public">Public — everyone on the site</option><option value="shared">Shared — one person (below)</option></select></label>
+            <select id="nVis"><option value="private">Private — only me</option><option value="public">Public — everyone on the site</option><option value="shared">Shared — one person (below)</option><option value="draft">Draft — only me, not finished</option></select></label>
           <label id="nToWrap" style="display:none">Share with (email)<input id="nTo" type="email" placeholder="teammate@example.com"></label>
-          <button class="hot big">Save note</button>
+          <div class="links" style="margin-top:4px">
+            <button type="button" class="link" id="nCancelEdit" style="display:none">Cancel edit</button>
+            <span></span>
+          </div>
+          <button id="nSaveBtn" class="hot big" type="submit">Save note</button>
+          <p class="note" id="draftHint" style="margin-top:8px"></p>
         </form>
       </div>
       <div>
-        <div class="tabs" id="noteTabs">
-          <button data-t="all" class="on">All I can see</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button>
+        <div class="inline" style="margin:0 0 6px">
+          <input id="noteSearch" type="search" placeholder="Search notes — title, body, tags…" aria-label="Search notes">
+          <select id="noteCatF" aria-label="Filter by category" style="flex:0 1 150px;min-width:120px">
+            <option value="">All categories</option>${NOTE_CATEGORIES.map(c => `<option>${c}</option>`).join("")}
+          </select>
+        </div>
+        <div class="tabs" id="noteTabs" style="margin-top:4px">
+          <button data-t="all" class="on">All I can see</button><button data-t="pinned">📌 Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button><button data-t="drafts">Drafts</button>
         </div>
         <div id="noteList"><div class="empty">Loading notes…</div></div>
       </div>
     </div>`;
+  // v6 FIX: the old handler called run(form.querySelector("button[type=submit]"))
+  // but the save button had no explicit type and (inside the form) the lookup
+  // happened against the form element, not #noteF's button — in the shipped
+  // build the selector returned null and run() threw before any write, so
+  // Save silently did nothing. The button is now #nSaveBtn with type="submit"
+  // and referenced directly; every failure now surfaces via toast either way.
   let tab = "all";
   const byId = new Map();
+  const noteById = id => byId.get(id);
+  const projName = pid => { const p = projects.find(x => x.id === pid); return p ? p.name : ""; };
+  const catOf = n => NOTE_CATEGORIES.includes(n.category) ? n.category : "General";
+  const tagsOf = n => Array.isArray(n.tags) ? n.tags : parseTags(n.tags || "");
+  const isDraft = n => n.visibility === "draft";
+  const setDraftHint = () => {
+    const h = $("#draftHint");
+    if (h) h.textContent = $("#nVis").value === "draft" ? "Drafts are private to you and parked under the Drafts tab until you publish them." : "";
+  };
+  const resetForm = () => {
+    $("#nId").value = "";
+    $("#noteF").reset();
+    $("#nToWrap").style.display = "none";
+    $("#noteFormTitle").textContent = "New note";
+    $("#nSaveBtn").textContent = "Save note";
+    const ce = $("#nCancelEdit"); if (ce) ce.style.display = "none";
+    setDraftHint();
+  };
+  const startEdit = n => {
+    $("#nId").value = n.id;
+    $("#nTitle").value = n.title || "";
+    $("#nBody").value = n.body || "";
+    $("#nCat").value = catOf(n);
+    $("#nProj").value = n.projectId || "";
+    $("#nTags").value = tagsOf(n).join(", ");
+    $("#nVis").value = n.visibility || "private";
+    $("#nTo").value = n.sharedWith || "";
+    $("#nToWrap").style.display = n.visibility === "shared" ? "" : "none";
+    $("#noteFormTitle").textContent = "Edit note";
+    $("#nSaveBtn").textContent = "Update note";
+    const ce = $("#nCancelEdit"); if (ce) ce.style.display = "";
+    setDraftHint();
+    $("#nTitle").focus();
+    $("#view").scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  $("#nCancelEdit").onclick = resetForm;
+  $("#nVis").onchange = e => { $("#nToWrap").style.display = e.target.value === "shared" ? "" : "none"; setDraftHint(); };
+  setDraftHint();
   const paint = () => {
     const el = $("#noteList"); if (!el) return;
-    let notes = [...byId.values()].sort((a,b) => tsOf(b) - tsOf(a));
-    if (tab === "mine") notes = notes.filter(n => n.ownerEmail === email);
+    const q = ($("#noteSearch") && $("#noteSearch").value || "").trim().toLowerCase();
+    const catF = ($("#noteCatF") && $("#noteCatF").value) || "";
+    let notes = [...byId.values()].sort((a, b) => tsOf(b) - tsOf(a));
+    if (tab === "mine") notes = notes.filter(n => n.ownerEmail === email && !isDraft(n));
     if (tab === "public") notes = notes.filter(n => n.visibility === "public");
     if (tab === "shared") notes = notes.filter(n => n.sharedWith === email && n.ownerEmail !== email);
+    if (tab === "pinned") notes = notes.filter(n => n.pinned && n.ownerEmail === email);
+    if (tab === "drafts") notes = notes.filter(n => isDraft(n) && n.ownerEmail === email);
+    if (tab === "all") notes = notes.filter(n => !isDraft(n) || n.ownerEmail === email);
+    if (catF) notes = notes.filter(n => catOf(n) === catF);
+    if (q) notes = notes.filter(n => `${n.title || ""} ${n.body || ""} ${tagsOf(n).join(" ")} ${catOf(n)}`.toLowerCase().includes(q));
+    notes.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || tsOf(b) - tsOf(a));
     el.innerHTML = notes.length ? notes.map(n => `
-      <article class="note-card" data-note="${esc(n.id)}">
-        <div class="meta">${n.visibility === "public" ? "🌐 public" : n.visibility === "shared" ? "✉ shared with " + esc(n.sharedWith || "") : "🔒 private"} · by ${esc(n.ownerName || n.ownerEmail)}${n.createdAt && n.createdAt.toDate ? " · " + esc(n.createdAt.toDate().toLocaleString()) : ""}</div>
+      <article class="note-card ${n.pinned ? "pinned" : ""}" data-note="${esc(n.id)}">
+        <div class="meta">${n.pinned ? "📌 pinned · " : ""}${n.visibility === "public" ? "🌐 public" : n.visibility === "shared" ? "✉ shared with " + esc(n.sharedWith || "") : isDraft(n) ? "📝 draft" : "🔒 private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · 📁 <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerName || n.ownerEmail)}${n.createdAt && n.createdAt.toDate ? " · " + esc(n.createdAt.toDate().toLocaleString()) : ""}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(n.updatedAt.toDate().toLocaleString()) : ""}</div>
         <h3>${esc(n.title)}</h3>
         <div class="note-body">${esc(n.body)}</div>
+        ${tagsOf(n).length ? `<div class="note-tags">${tagsOf(n).map(t => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
         <div class="links" style="margin-top:10px">
           <button class="small" data-open="${esc(n.id)}">Comments</button>
-          ${n.ownerEmail === email ? `<button class="small" data-del="${esc(n.id)}">Delete</button>` : ""}
+          ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "📌 Pin"}</button>
+          <button class="small" data-edit="${esc(n.id)}">Edit</button>
+          ${isDraft(n) ? `<button class="small ok" data-publish="${esc(n.id)}">Publish</button>` : ""}
+          <button class="small danger" data-del="${esc(n.id)}">Delete</button>` : ""}
         </div>
         <div data-comments="${esc(n.id)}" style="display:none"></div>
       </article>`).join("")
-      : '<div class="empty">No notes here yet. Write your first one on the left.</div>';
+      : `<div class="empty">${q || catF ? "No notes match that search." : tab === "drafts" ? "No drafts yet — pick Draft in the form to park one here." : tab === "pinned" ? "Nothing pinned yet — pin a note to keep it at the top." : "No notes here yet. Write your first one on the left."}</div>`;
     el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
       if (!confirmClick(b, "Delete note?")) return;
       try { await deleteDoc(doc(db, "notes", b.dataset.del)); toast("Note deleted."); } catch (err) { toast(errText(err), true); }
+    });
+    el.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
+      const n = noteById(b.dataset.pin); if (!n) return;
+      try { await updateDoc(doc(db, "notes", n.id), { pinned: !n.pinned, updatedAt: serverTimestamp() }); } catch (err) { toast(errText(err), true); }
+    });
+    el.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { const n = noteById(b.dataset.edit); if (n) startEdit(n); });
+    el.querySelectorAll("[data-publish]").forEach(b => b.onclick = async () => {
+      try { await updateDoc(doc(db, "notes", b.dataset.publish), { visibility: "private", updatedAt: serverTimestamp() }); toast("Draft published as private. Change visibility by editing it."); } catch (err) { toast(errText(err), true); }
+    });
+    el.querySelectorAll("[data-tag]").forEach(b => b.onclick = () => {
+      const s = $("#noteSearch"); if (s) { s.value = b.dataset.tag; paint(); }
     });
     el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => toggleComments(b.dataset.open));
   };
@@ -1144,15 +1502,37 @@ function renderNotes() {
     const b = ev.target.closest("button[data-t]"); if (!b) return; tab = b.dataset.t;
     document.querySelectorAll("#noteTabs button").forEach(x => x.classList.toggle("on", x === b)); paint();
   };
-  $("#nVis").onchange = e => { $("#nToWrap").style.display = e.target.value === "shared" ? "" : "none"; };
-  $("#noteF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button[type=submit]"), async () => {
+  let searchT;
+  $("#noteSearch").addEventListener("input", () => { clearTimeout(searchT); searchT = setTimeout(paint, 160); });
+  $("#noteCatF").onchange = paint;
+  $("#noteF").onsubmit = ev => { ev.preventDefault(); run($("#nSaveBtn"), async () => {
     const vis = $("#nVis").value;
     const sharedWith = vis === "shared" ? $("#nTo").value.trim().toLowerCase() : null;
     if (vis === "shared" && !/^\S+@\S+\.\S+$/.test(sharedWith || "")) return toast("Type the email of the person you're sharing with.", true);
     if (vis === "shared" && sharedWith === email) return toast("That's you — pick Private instead.", true);
+    const title = $("#nTitle").value.trim();
+    const body = $("#nBody").value.trim();
+    if (!title || !body) return toast("Give the note a title and some content first.", true);
+    const fields = {
+      title, body,
+      category: $("#nCat").value,
+      projectId: $("#nProj").value || null,
+      projectName: $("#nProj").value ? projName($("#nProj").value) : null,
+      tags: parseTags($("#nTags").value),
+      visibility: vis,
+      sharedWith,
+      updatedAt: serverTimestamp()
+    };
+    const editId = $("#nId").value;
     try {
-      await addDoc(collection(db, "notes"), { title: $("#nTitle").value.trim(), body: $("#nBody").value.trim(), visibility: vis, sharedWith, ownerEmail: email, ownerName: myName || email, createdAt: serverTimestamp() });
-      $("#noteF").reset(); $("#nToWrap").style.display = "none"; toast("Note saved.");
+      if (editId) {
+        await updateDoc(doc(db, "notes", editId), fields);
+        toast(vis === "draft" ? "Draft saved." : "Note updated.");
+      } else {
+        await addDoc(collection(db, "notes"), { ...fields, ownerEmail: email, ownerName: myName || email, pinned: false, createdAt: serverTimestamp() });
+        toast(vis === "draft" ? "Draft saved." : "Note saved.");
+      }
+      resetForm();
     } catch (err) { toast(errText(err), true); }
   }); };
   function toggleComments(noteId) {
