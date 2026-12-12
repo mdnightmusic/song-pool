@@ -1,59 +1,47 @@
-# SONG POOL v4 — setup & update guide
-
-**What's new in v4 (this update — the touch-ups from Claude's screenshot pass):**
-- **Messages list stuck on "Loading…" — FIXED.** The conversations query asked
-  Firestore to sort by `updatedAt` server-side, which needs a composite index
-  that was never created, so it errored silently forever. v4 sorts in the
-  browser instead (no index, no Firebase console visit needed) and now shows a
-  real error message if loading ever fails again.
-- **DM header showed the email twice** (name line + same email underneath) —
-  now the email only appears when it's different from the display name.
-  Same fix applied to thread list, friends list and friend requests.
-- **Tracklist columns are resizable.** Drag any column's right edge in the
-  header to make it wider/narrower (Track, Producer(s), Feature, BPM, Key,
-  Length, Status, Pick, Splits). Widths save in your browser; double-click an
-  edge to reset that column. The table no longer squeezes columns off-screen.
-- **Notes title placeholder** no longer says "Chorus idea for DUCK" — neutral
-  "Give your note a title…".
-
-Everything else is unchanged from v3: same dark studio look, same PEREGRINE
-layout, approval tray for editors, People/friends, send-project DMs, notes.
+# SONG POOL v5 — setup & update guide
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
 
-**What's new in v3 (this update):**
-- **Brand-new look** — dark studio theme, falcon-orange accent, clean rounded cards.
-  The PEREGRINE project page keeps the exact layout you liked
-  (big title → meters → tools → tracklist table → checklist/splits → team),
-  just prettier and easier to scan. No more cramped newspaper-y styling.
-- **"Not allowed" when adding a person — FIXED.** The old rules only let you
-  create *your own* allowlist entry, so approving/adding anyone else was denied.
-  The new `firestore.rules` lets admins approve other people, lets editors update
-  project teams (so "Send project" works), and fixes friend-request accept/decline.
+**What's new in v5 (this update):**
+- **Full underground redesign** — near-black charcoal, acid-lime accent, harsh borders,
+  grain + scanline texture, Space Grotesk / JetBrains Mono type. The PEREGRINE page keeps
+  the layout you liked (big title → meters → tools → tracklist → checklist/splits → team),
+  now with drag-to-resize columns.
+- **Profile lives top-right** — click your avatar pill (top-right) → **Edit profile**:
+  display name, bio, location, link, profile picture and banner image (paste a URL or
+  upload a file; uploads are resized in your browser). **View public profile** shows the
+  banner + avatar + bio card friends/teammates see.
+- **Friends is its own section** (renamed from People, old `#/people` links still work).
+  Search matches **display name OR email** with live suggestions as you type, and every
+  result/friend/request/DM/team row shows the person's profile picture (initials fallback).
+  Profile settings are **not** in Friends anymore.
+- **Carried-over v4 fixes**: DM conversation list no longer stalls on "Loading…"
+  (no composite-index query), emails are no longer shown twice under a display name,
+  tracklist columns resize by dragging their edge, neutral notes placeholder.
+- **Rules unchanged in logic** — no new Firebase setup needed for v5. If you already
+  published the v3 rules you can skip that step this time.
 
-Features (unchanged from v2, all working against the new rules):
+Features (unchanged):
 - **Project page**: live PEREGRINE-style tracklist, meters, splits, checklist.
-- **Team**: owner invites by email, editor/viewer roles. Editors propose changes;
+- **Team**: owner invites by email, editor/viewer roles with avatars. Editors propose changes;
   the owner approves them in the **approval tray** before anything hits the pool.
-- **People**: search approved users by name/email, send/accept friend requests.
-- **Messages**: DM a friend, and **Send project** shares a project as viewer/editor.
+- **Friends**: search approved users by name/email, send/accept friend requests.
+- **Messages**: DM a friend (avatars in thread list + chat header), **Send project** shares as viewer/editor.
 - **Notes**: private, public, or shared with one person — with comments.
 
 ---
 
-## If you already have v3 set up — the short update path (5 minutes)
+## If you already have v1–v4 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v4` → **Commit changes**.
+   drag in all 6 files from `song-pool-v5` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules**: v4 rules are unchanged from v3, so if you already
-   published the v3 `firestore.rules` you can skip re-publishing. If you
-   never did (or aren't sure), open `firestore.rules`, make sure your own
-   email is in it where `you@example.com` was (all lowercase), then
-   Firebase Console → **Firestore Database → Rules** → delete everything
-   in the box → paste the whole file → **Publish**.
+2. **Firebase rules**: logic is unchanged from v3 — if you already published
+   the v3/v4 rules you can skip this. (Fresh installs: change `you@example.com`
+   in `firestore.rules` to your own email, then Firebase → Firestore → Rules →
+   paste all → Publish.)
 3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
    your existing projects, team and notes carry over.
 
@@ -106,23 +94,28 @@ which numbered test step fails.
 ## 8. Test it (do this after updating — covers the bug you hit)
 
 1. Open your site, sign in with the owner email. You should land on "Your projects"
-   with the new dark look and **People / Messages / Notes / Admin** in the top bar.
-2. Create a project named **PEREGRINE** → it opens in the original layout,
+   with the new underground look and **Friends / Messages / Notes / Admin** in the top bar,
+   plus your avatar pill top-right.
+2. Click the top-right pill → **Edit profile**: set a display name, bio, location, link,
+   paste/upload a profile picture and a banner, Save. Then **View public profile** —
+   banner + avatar + bio should show. Your Google photo carries over automatically if set.
+3. Create a project named **PEREGRINE** → it opens in the original layout,
    pre-loaded with your 12 tracks and checklist. Edit a title, flip Keep/Maybe/Cut —
-   watch the orange `SAVED n/n` stamp.
-3. **The add-a-person test:** in a private/incognito window sign in with a second
-   email → "Request access". As owner, **Admin → Approve**. (v2 failed here with
-   "Not allowed" — v3 rules fix it.) Refresh the other window; they should get in.
-4. In PEREGRINE: **Team → Invite** the second account as **Editor**. In their window,
+   watch the acid `SAVED n/n` stamp. Drag a column edge to resize it; double-click resets.
+4. **The add-a-person test:** in a private/incognito window sign in with a second
+   email → "Request access". As owner, **Admin → Approve**. Refresh the other window; they should get in.
+5. In PEREGRINE: **Team → Invite** the second account as **Editor**. In their window,
    edit a song and add one — both say "waiting for approval". As owner, the
    **approval tray** shows them; approve one, reject one.
-5. **People**: set your display name, search for the other account, **Add friend**;
-   accept it from the other window.
-6. **Messages**: open a chat, send a message, then **Send project** (pick a fresh
-   project, share as viewer) — it should appear in their project list.
-7. **Notes**: write a private note, a public one, and one shared with the other
+6. **Friends**: search for the other account by part of their display name and by part of
+   their email — both should find them, with their profile picture. **Add friend**;
+   accept it from the other window. Friends list should show avatars.
+7. **Messages**: open a chat (avatar in the header), send a message, then **Send project**
+   (pick a fresh project, share as viewer) — it should appear in their project list.
+   The conversation list should load (not stick on "Loading…").
+8. **Notes**: write a private note, a public one, and one shared with the other
    account. Comment on their note from your window.
-8. Resize the browser / try your phone: everything should reflow cleanly,
+9. Resize the browser / try your phone: everything should reflow cleanly,
    the tracklist scrolls sideways on small screens instead of breaking.
 
 If any step fails, tell me the step number + any red text. "Not allowed" =

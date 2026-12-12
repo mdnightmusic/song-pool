@@ -1,5 +1,6 @@
-// SONG POOL · sign-in, allowlist, projects, live PEREGRINE-style tracklist with owner approvals,
-// team invites, People (search + friends), Messages (DMs + send projects), Notes + comments.
+// SONG POOL v5 · sign-in, allowlist, projects, live PEREGRINE-style tracklist with owner approvals,
+// team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio), Messages, Notes + comments.
+// v5 = full underground redesign + profile section moved out of People + Friends rename + carried-over v4 fixes.
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -60,7 +61,37 @@ const errText = e => e && e.code === "permission-denied"
 const secs = v => { v = String(v || "").trim(); if (!v) return null; const m = v.match(/^(\d+):(\d{1,2})$/); if (m) return +m[1]*60 + +m[2]; const n = parseFloat(v); return isNaN(n) ? null : Math.round(n*60); };
 const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
 const initials = s => String(s || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0,2).toUpperCase();
-const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : (d && d._t) || 0;
+const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : (d && d._t) || (d && d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0);
+const safeUrl = u => { const s = String(u || "").trim(); return /^https?:\/\//i.test(s) || s.startsWith("data:image/") ? s : ""; };
+function avatarHTML(pr, label, cls = "") {
+  const url = pr && safeUrl(pr.photoURL);
+  return `<span class="pf-avatar ${esc(cls)}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
+}
+function avatarFor(em, profiles = {}, cls = "") {
+  const pr = profiles[em] || (em === email ? myProfile : null);
+  return avatarHTML(pr, displayLabel(em, profiles), cls);
+}
+function subLabel(em, profiles = {}) {
+  const name = displayLabel(em, profiles);
+  return name && name !== em ? em : "";
+}
+const linkHref = u => { const s = safeUrl(u); if (!s) return ""; return /^https?:\/\//i.test(s) ? s : s; };
+function fileToDataUrl(file, maxSide = 512) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
+    img.src = url;
+  });
+}
 
 function splitsFor(r) {
   const out = {}; const feat = String(r.f || "").trim();
@@ -97,6 +128,7 @@ let user = null, email = "", access = null;
 let projects = [], projectsLoaded = false, unsubProjects = null;
 let routeSubs = [], authSeq = 0;
 let myName = "";
+let myProfile = {};
 let navUnsub = [];
 
 if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE")) {
@@ -112,7 +144,7 @@ function clearRouteSubs() { routeSubs.forEach(u => u()); routeSubs = []; }
 
 async function onAuth(u) {
   const seq = ++authSeq; stopAll();
-  user = u; access = null; email = ""; myName = "";
+  user = u; access = null; email = ""; myName = ""; myProfile = {};
   projects = []; projectsLoaded = false;
   if (!u) return renderLogin();
   if (!u.emailVerified) return renderVerify();
@@ -136,19 +168,39 @@ async function ensureProfile() {
   try {
     const ref = doc(db, "users", email);
     const snap = await getDoc(ref);
-    const data = { email, displayName: (snap.exists() && snap.data().displayName) || user.displayName || email.split("@")[0], updatedAt: serverTimestamp() };
+    const existing = snap.exists() ? snap.data() : {};
+    const photo = safeUrl(existing.photoURL) || safeUrl(user.photoURL);
+    const data = {
+      email,
+      displayName: existing.displayName || user.displayName || email.split("@")[0],
+      bio: existing.bio || "", location: existing.location || "",
+      link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
+      updatedAt: serverTimestamp()
+    };
     await setDoc(ref, data, { merge: true });
-    myName = data.displayName;
-  } catch (_) { myName = user.displayName || email; }
+    myName = data.displayName; myProfile = data;
+  } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; }
+}
+async function saveMyProfile(patch) {
+  const clean = {
+    displayName: String(patch.displayName ?? myName).trim().slice(0, 60) || myName,
+    bio: String(patch.bio ?? "").slice(0, 280),
+    location: String(patch.location ?? "").slice(0, 60),
+    link: String(patch.link ?? "").slice(0, 200),
+    photoURL: safeUrl(patch.photoURL ?? myProfile.photoURL),
+    bannerURL: safeUrl(patch.bannerURL ?? myProfile.bannerURL)
+  };
+  await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
+  myName = clean.displayName; myProfile = { ...myProfile, ...clean };
+  paintWho();
+}
+function paintWho() {
+  const el = $("#whoPill"); if (!el) return;
+  const name = myName || email;
+  el.innerHTML = `${avatarHTML(myProfile, name)}<span><span class="pf-name">${esc(name)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
 }
 function displayLabel(em, profiles = {}) {
   const pr = profiles[em]; return (pr && pr.displayName) || (em === email ? myName : "") || em;
-}
-// Second line under a name: the email ONLY when it adds info (i.e. the
-// label isn't already the email). Stops "name@email.com / name@email.com".
-function subLabel(em, profiles = {}) {
-  const label = displayLabel(em, profiles);
-  return label !== em ? em : "";
 }
 function startProjects() {
   const q = query(collection(db, "projects"), where("members", "array-contains", email));
@@ -251,20 +303,116 @@ function renderFatal(e) {
 }
 
 /* ---------- layout + routing ---------- */
+let profilePopCleanup = null;
+function closeProfilePop() {
+  const pop = $("#profilePop"); if (pop) pop.remove();
+  if (profilePopCleanup) { profilePopCleanup(); profilePopCleanup = null; }
+}
+function profileEditorHTML() {
+  const p = myProfile || {};
+  return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
+    <div class="pf-head">${avatarHTML(p, myName || email, "lg")}
+      <div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div></div></div>
+    <div class="exp-pad" style="padding-top:16px">
+    <form id="pfEditF">
+      <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
+      <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
+      <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
+      <label>Link (Instagram, SoundCloud…)<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="https://…"></label>
+      <label>Profile picture URL<input id="pfPhoto" maxlength="600" value="${esc(p.photoURL || "")}" placeholder="https://… (or upload below)"></label>
+      <div class="imgprev"><span id="pfPrev">${avatarHTML(p, myName || email, "md")}</span>
+        <label class="button filebtn" style="margin:0">Upload picture<input id="pfPhotoFile" type="file" accept="image/*" hidden></label>
+        <button type="button" class="small" id="pfPhotoClear">Remove</button></div>
+      <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://… (or upload below)"></label>
+      <label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
+      <div class="note" style="margin-top:10px">Uploads are resized in your browser and saved to your profile. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
+      <p id="pfMsg" class="msg"></p>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
+        <button type="submit" class="hot" style="flex:1;min-width:140px">Save profile</button>
+        <button type="button" id="pfCancel">Cancel</button>
+      </div>
+    </form></div>`;
+}
+function openProfileEditor() {
+  closeProfilePop();
+  const wrap = document.createElement("div");
+  wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
+  wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML()}</div>`;
+  document.body.appendChild(wrap);
+  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  const onClick = e => { if (e.target === wrap) close(); };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick);
+  profilePopCleanup = close;
+  const bannerPrev = () => { const el = $("#pfBannerPrev"); if (el) el.style.backgroundImage = safeUrl($("#pfBanner").value.trim()) ? `url('${safeUrl($("#pfBanner").value.trim())}')` : ""; };
+  const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim() }, $("#pfName").value || myName, "md"); };
+  $("#pfPhoto").addEventListener("input", photoPrev);
+  $("#pfBanner").addEventListener("input", bannerPrev);
+  $("#pfName").addEventListener("input", photoPrev);
+  $("#pfPhotoFile").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try { $("#pfPhoto").value = await fileToDataUrl(f, 512); photoPrev(); } catch (err) { toast(err.message, true); }
+  });
+  $("#pfBannerFile").addEventListener("change", async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try { $("#pfBanner").value = await fileToDataUrl(f, 1200); bannerPrev(); } catch (err) { toast(err.message, true); }
+  });
+  $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
+  $("#pfCancel").onclick = close;
+  $("#pfEditF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button[type=submit]"), async () => {
+    const msg = $("#pfMsg");
+    try {
+      await saveMyProfile({
+        displayName: $("#pfName").value, bio: $("#pfBio").value, location: $("#pfLoc").value,
+        link: $("#pfLink").value, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value
+      });
+      toast("Profile saved."); close();
+    } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
+  }); };
+  const first = $("#pfName"); if (first) first.focus();
+}
+function openProfileMenu() {
+  closeProfilePop();
+  const pill = $("#whoPill"); if (!pill) return;
+  const rect = pill.getBoundingClientRect();
+  const pop = document.createElement("div");
+  pop.id = "profilePop"; pop.className = "expbox popup";
+  pop.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(320px,calc(100vw - 24px))`;
+  pop.innerHTML = `
+    <div style="display:flex;gap:12px;align-items:center;padding:16px 18px;border-bottom:2px solid var(--ink)">
+      ${avatarHTML(myProfile, myName || email, "md")}
+      <div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(myName || email)}</b>
+      <small style="color:var(--mute);font-family:var(--mono);font-size:11px;overflow-wrap:anywhere">${esc(email)}</small></div></div>
+    <button type="button" class="p-row" id="pmEdit">✎ Edit profile</button>
+    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">View public profile</a>
+    <a class="p-row" href="#/friends" style="text-decoration:none">Friends</a>
+    <button type="button" class="p-row" id="pmOut">Sign out</button>`;
+  document.body.appendChild(pop);
+  const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; };
+  const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
+  const onKey = e => { if (e.key === "Escape") cleanup(); };
+  setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
+  profilePopCleanup = cleanup;
+  $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
+  $("#pmView").onclick = cleanup;
+  pop.querySelector('a[href="#/friends"]').onclick = cleanup;
+  $("#pmOut").onclick = () => { cleanup(); signOut(auth); };
+}
 function renderLayout() {
   root.innerHTML = `<div class="wrap">
     <header class="top">
       <a class="brand" href="#/">${brand()}</a>
       <nav>
         <a href="#/" data-nav="home">Projects</a>
-        <a href="#/people" data-nav="people">People<span class="navcount" id="navFriends" style="display:none">0</span></a>
+        <a href="#/friends" data-nav="friends">Friends<span class="navcount" id="navFriends" style="display:none">0</span></a>
         <a href="#/messages" data-nav="messages">Messages</a>
         <a href="#/notes" data-nav="notes">Notes</a>
         ${access === "admin" ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}
       </nav>
-      <div class="who"><span>${esc(myName ? myName + " · " : "")}${esc(email)}</span><button id="out" class="small">Sign out</button></div>
+      <div class="who"><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
-  $("#out").onclick = () => signOut(auth);
+  paintWho();
+  $("#whoPill").onclick = e => { e.stopPropagation(); const open = !!$("#profilePop"); closeProfilePop(); if (!open) openProfileMenu(); };
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
     el.style.display = snap.empty ? "none" : ""; el.textContent = snap.size;
@@ -274,12 +422,15 @@ const parts = () => location.hash.replace(/^#/, "").split("/").filter(Boolean).m
 function route() {
   if (!user || !access) return;
   if (!$("#view")) renderLayout();
+  closeProfilePop();
   clearRouteSubs();
   const p = parts();
-  const key = p[0] === "admin" ? "admin" : p[0] === "people" ? "people" : p[0] === "messages" ? "messages" : p[0] === "notes" ? "notes" : "home";
+  const seg = p[0] === "people" ? "friends" : p[0];
+  const key = seg === "admin" ? "admin" : seg === "friends" ? "friends" : seg === "messages" ? "messages" : seg === "notes" ? "notes" : seg === "profile" ? "profile" : "home";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
-  if (p[0] === "people") return renderPeople();
+  if (p[0] === "people" || p[0] === "friends") return renderFriends();
+  if (p[0] === "profile") return renderMyProfilePage();
   if (p[0] === "messages") return renderMessages(p[1] || null);
   if (p[0] === "notes") return renderNotes();
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
@@ -304,11 +455,12 @@ function renderHome() {
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
     <h2>Your projects</h2><p class="sub">Albums, EPs, singles. Each one has its own team.</p>
+    <div class="statstrip" id="homeStats"></div>
     <form id="np" class="inline">
       <input id="pname" maxlength="80" placeholder="New project name (e.g. PEREGRINE)" required>
       <button class="hot">+ Create project</button>
     </form>
-    <div class="hintbox">Tip: name a project <b>PEREGRINE</b> and it starts with the original 12-track pool + checklist, ready to edit. Use <b>People</b> to find friends, <b>Messages</b> to send them a project, and <b>Notes</b> for private or public notes.</div>
+    <div class="hintbox">Tip: name a project <b>PEREGRINE</b> and it starts with the original 12-track pool + checklist, ready to edit. Use <b>Friends</b> to find people, <b>Messages</b> to send them a project, and <b>Notes</b> for private or public notes.</div>
     <div id="plist"></div>`;
   $("#np").onsubmit = ev => { ev.preventDefault(); run($("#np button"), async () => {
     const name = $("#pname").value.trim(); if (!name) return;
@@ -321,6 +473,15 @@ function renderHome() {
 }
 function paintProjectList() {
   const el = $("#plist"); if (!el) return;
+  const stats = $("#homeStats");
+  if (stats) {
+    const owned = projects.filter(p => p.owner === email).length;
+    const kept = projects.reduce((n, p) => n + ((p.keptCount) || 0), 0);
+    stats.innerHTML = projectsLoaded ? `
+      <div class="m"><label>Projects</label><div class="v">${projects.length}</div><div class="h">${owned} owned by you</div></div>
+      <div class="m"><label>Teammates</label><div class="v">${new Set(projects.flatMap(p => p.members || [])).size}</div><div class="h">across your projects</div></div>`
+      : '<div class="m"><label>Loading</label><div class="v">…</div><div class="h">counting your projects</div></div>';
+  }
   if (!projectsLoaded) { el.innerHTML = '<div class="empty">Loading…</div>'; return; }
   if (!projects.length) { el.innerHTML = '<div class="empty">No projects yet. Create your first one above.</div>'; return; }
   el.innerHTML = `<div class="grid">${projects.map(p => {
@@ -372,11 +533,12 @@ function renderProject(id) {
         <span class="tip">${r === "owner" ? "Edits save live for the whole team. Producers: separate with “ x ”." : canEdit ? "Your edits go to the owner for approval (tray below). Producers: “ x ”." : "You can view the pool. Editors’ changes wait for the owner’s approval."}</span>
       </div>
 
-      <p class="note" style="margin:0 0 8px">Tip: drag a column edge to resize it — widths save in this browser. Double-click an edge to reset.</p>
-      <div class="tablewrap" id="tableWrap"><table class="trk" id="trkTable">
-        <thead><tr><th>#</th><th data-col="t">Track</th><th data-col="p">Producer(s)</th><th data-col="f">Feature</th><th data-col="bpm">BPM</th><th data-col="k">Key</th><th data-col="len">Length</th><th data-col="s">Status</th><th data-col="pick">Pick</th><th data-col="split">Splits</th><th></th></tr></thead>
+      <div class="tablewrap"><table id="trackTable">
+        <colgroup id="trackCols"></colgroup>
+        <thead><tr><th>#</th><th>Track</th><th>Producer(s)</th><th>Feature</th><th>BPM</th><th>Key</th><th>Length</th><th>Status</th><th>Pick</th><th>Splits</th><th></th></tr></thead>
         <tbody id="rows"><tr><td colspan="11" class="empty">Loading tracklist…</td></tr></tbody>
       </table></div>
+      <p class="note">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
 
       <section class="lower">
         <div class="card flush"><h2>Before the Gold Coast move <small id="checkScope"></small></h2><div id="checklist"></div>
@@ -398,6 +560,40 @@ function renderProject(id) {
   }
   paintTeam(id);
   paintTracks(); paintStats(); paintChecklist(); paintTray();
+}
+const COL_DEFAULTS = [44, 220, 180, 120, 70, 90, 86, 190, 150, 190, 64];
+const COL_KEY = "sp-track-cols-v5";
+function loadColWidths() {
+  try { const v = JSON.parse(localStorage.getItem(COL_KEY) || "null"); return Array.isArray(v) && v.length === COL_DEFAULTS.length ? v : COL_DEFAULTS.slice(); }
+  catch (_) { return COL_DEFAULTS.slice(); }
+}
+function saveColWidths(w) { try { localStorage.setItem(COL_KEY, JSON.stringify(w)); } catch (_) {} }
+function wireColumnResize() {
+  const table = $("#trackTable"); if (!table || table.dataset.wired) return; table.dataset.wired = "1";
+  const cg = $("#trackCols"); const ths = [...table.querySelectorAll("thead th")];
+  let widths = loadColWidths();
+  const apply = () => {
+    cg.innerHTML = widths.map(w => `<col style="width:${Math.round(w)}px">`).join("");
+    ths.forEach((th, i) => {
+      if (!th.querySelector(".resizer")) {
+        const rz = document.createElement("span"); rz.className = "resizer"; rz.title = "Drag to resize · double-click to reset"; th.appendChild(rz);
+      }
+      th.style.position = "sticky";
+    });
+  };
+  apply();
+  ths.forEach((th, i) => {
+    const rz = th.querySelector(".resizer"); if (!rz) return;
+    rz.addEventListener("pointerdown", ev => {
+      ev.preventDefault(); ev.stopPropagation();
+      const startX = ev.clientX, startW = widths[i] || th.getBoundingClientRect().width;
+      document.body.classList.add("colresizing");
+      const move = e => { widths[i] = Math.max(44, Math.min(520, startW + (e.clientX - startX))); apply(); };
+      const up = () => { document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); document.body.classList.remove("colresizing"); saveColWidths(widths); };
+      document.addEventListener("pointermove", move); document.addEventListener("pointerup", up);
+    });
+    rz.addEventListener("dblclick", ev => { ev.preventDefault(); widths[i] = COL_DEFAULTS[i] || 120; saveColWidths(widths); apply(); });
+  });
 }
 function wireProject(p) {
   const id = p.id, r0 = roleOf(p);
@@ -432,51 +628,8 @@ function wireProject(p) {
     try { await deleteDoc(doc(db, "projects", id)); location.hash = "#/"; toast("Project deleted."); }
     catch (err) { toast(errText(err), true); }
   };
-  void r0;
   wireColumnResize();
-}
-/* ---------- resizable tracklist columns (per-browser, saved) ---------- */
-const COL_DEFAULTS = { t: 190, p: 200, f: 130, bpm: 72, k: 96, len: 84, s: 196, pick: 150, split: 210 };
-let colWidths = {};
-try { colWidths = JSON.parse(localStorage.getItem("sp_colwidths_v4") || "{}") || {}; } catch (_) { colWidths = {}; }
-COL_DEFAULTS && Object.entries(COL_DEFAULTS).forEach(([k, d]) => { if (!colWidths[k]) colWidths[k] = d; });
-function saveColWidths() { try { localStorage.setItem("sp_colwidths_v4", JSON.stringify(colWidths)); } catch (_) {} applyColWidths(); }
-function applyColWidths() {
-  const table = $("#trkTable"); if (!table) return;
-  const parts = ["44px"];
-  ["t","p","f","bpm","k","len","s","pick","split"].forEach(k => parts.push((colWidths[k] || COL_DEFAULTS[k]) + "px"));
-  parts.push("44px");
-  table.style.width = "max-content";
-  table.style.minWidth = "100%";
-  const colgroup = table.querySelector("colgroup");
-  if (colgroup) [...colgroup.children].forEach((c, i) => { c.style.width = parts[i] || ""; });
-  else {
-    const cg = document.createElement("colgroup");
-    parts.forEach(w => { const c = document.createElement("col"); c.style.width = w; cg.appendChild(c); });
-    table.insertBefore(cg, table.firstChild);
-  }
-}
-function wireColumnResize() {
-  applyColWidths();
-  const table = $("#trkTable"); if (!table || table.dataset.resizeWired) return;
-  table.dataset.resizeWired = "1";
-  const keys = ["t","p","f","bpm","k","len","s","pick","split"];
-  table.querySelectorAll("th[data-col]").forEach(th => {
-    const key = th.dataset.col, idx = keys.indexOf(key);
-    const handle = document.createElement("span");
-    handle.className = "colhandle"; handle.title = "Drag to resize · double-click to reset"; handle.setAttribute("aria-hidden", "true");
-    th.appendChild(handle);
-    handle.addEventListener("pointerdown", ev => {
-      ev.preventDefault(); ev.stopPropagation();
-      const startX = ev.clientX, startW = colWidths[key] || COL_DEFAULTS[key];
-      handle.setPointerCapture && ev.pointerId != null && handle.setPointerCapture(ev.pointerId);
-      const move = e2 => { colWidths[key] = Math.max(52, Math.min(560, Math.round(startW + (e2.clientX - startX)))); applyColWidths(); };
-      const up = () => { window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); saveColWidths(); };
-      window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
-      void idx;
-    });
-    handle.addEventListener("dblclick", ev => { ev.preventDefault(); colWidths[key] = COL_DEFAULTS[key]; saveColWidths(); });
-  });
+  void r0;
 }
 async function maybeSeed(id) {
   if (pj.seeded) return;
@@ -665,13 +818,16 @@ async function decideProposal(p, propId, approve) {
     toast(approve ? "Approved — pool updated." : "Rejected.");
   } catch (err) { toast(errText(err), true); }
 }
+let teamProfiles = {};
 function paintTeam(id) {
   const card = $("#teamCard"); if (!card) return;
   const p = projects.find(x => x.id === id) || curProject(); if (!p) return;
   const r = roleOf(p);
+  loadProfiles().then(m => { teamProfiles = m; if ($("#teamCard")) paintTeam(id); }).catch(() => {});
   const rows = (p.members || []).map(m => {
     const mr = roleOf(p, m), self = m === email;
-    return `<div class="row"><div class="grow"><b>${esc(m)}</b>${self ? ' <small>you</small>' : ""}</div><span class="badge ${mr}">${mr}</span>
+    const nm = displayLabel(m, teamProfiles);
+    return `<div class="row">${avatarFor(m, teamProfiles)}<div class="grow"><b>${esc(nm)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
       ${r === "owner" && m !== p.owner ? `<button class="small" data-role="${esc(m)}">${mr === "editor" ? "Make viewer" : "Make editor"}</button><button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
   }).join("");
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
@@ -714,35 +870,28 @@ async function loadProfiles() {
   try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => map[d.id] = d.data()); } catch (_) {}
   return map;
 }
-function renderPeople() {
+function renderFriends() {
   $("#view").innerHTML = `
-    <h2>People</h2><p class="sub">Find teammates, add friends, then message or share projects</p>
+    <h2>Friends</h2><p class="sub">Find teammates by display name or email · add friends · message or share projects</p>
     <div class="grid2">
-      <div class="card flush"><h3>Your profile</h3>
-        <form id="profF" class="inline" style="margin-top:0">
-          <input id="profName" maxlength="60" value="${esc(myName)}" placeholder="Display name people search for" aria-label="Display name">
-          <button class="hot">Save</button></form>
-        <p class="note">Signed in as <b>${esc(email)}</b>. People find you by this name or your email.</p>
-        <h3 style="margin-top:18px">Search people</h3>
-        <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Name or email…" aria-label="Search people"><button>Search</button></form>
-        <div id="results"><div class="empty">Search above — try part of a name or email.</div></div>
+      <div class="card flush"><h3>Search people <small>live</small></h3>
+        <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Display name or email…" aria-label="Search people by display name or email" autocomplete="off"><button>Search</button></form>
+        <div id="suggest" class="suggest" style="display:none"></div>
+        <div id="results"><div class="empty">Start typing — matches appear as you type, or press Search.</div></div>
+        <p class="note">Profile settings live in the pill at the top-right, not here. <button type="button" class="link" id="editProfFromFriends">Edit your profile</button></p>
       </div>
       <div>
         <div class="card flush"><h3>Friend requests <small id="reqCount"></small></h3><div id="incoming"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Your friends</h3><div id="friends"><div class="empty">Loading…</div></div></div>
       </div>
     </div>`;
-  $("#profF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
-    const name = $("#profName").value.trim(); if (!name) return toast("Name can't be empty.", true);
-    try { await setDoc(doc(db, "users", email), { email, displayName: name.slice(0,60), updatedAt: serverTimestamp() }, { merge: true }); myName = name; toast("Profile saved."); }
-    catch (err) { toast(errText(err), true); }
-  }); };
+  $("#editProfFromFriends").onclick = openProfileEditor;
   let myFriends = new Set(), reqs = [];
   const profiles = {};
   let profilesReady = loadProfiles().then(m => Object.assign(profiles, m));
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
-    el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row"><span class="avatar">${esc(initials(displayLabel(em, profiles)))}</span>
+    el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
       <div class="grow"><b>${esc(displayLabel(em, profiles))}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a></div>`).join("")
       : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
@@ -752,10 +901,10 @@ function renderPeople() {
     const inc = reqs.filter(r => r.to === email && r.status === "pending");
     const out = reqs.filter(r => r.from === email && r.status === "pending");
     $("#reqCount").textContent = inc.length ? `(${inc.length})` : "";
-    el.innerHTML = (inc.map(r => `<div class="row"><span class="avatar">${esc(initials(displayLabel(r.from, profiles)))}</span>
+    el.innerHTML = (inc.map(r => `<div class="row">${avatarFor(r.from, profiles)}
         <div class="grow"><b>${esc(displayLabel(r.from, profiles))}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
         <button class="small ok" data-accept="${esc(r.from)}">Accept</button><button class="small" data-decline="${esc(r.from)}">Decline</button></div>`).join("")
-      + out.map(r => `<div class="row"><div class="grow"><b>${esc(displayLabel(r.to, profiles))}</b><small>request sent · ${esc(r.to)}</small></div><span class="badge pending">waiting</span></div>`).join(""))
+      + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${esc(displayLabel(r.to, profiles))}</b><small>request sent${subLabel(r.to, profiles) ? " · " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
       || '<div class="empty">No requests waiting.</div>';
     el.querySelectorAll("[data-accept]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept)));
     el.querySelectorAll("[data-decline]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
@@ -790,8 +939,8 @@ function renderPeople() {
         : pendingIn ? `<button class="small ok" data-accept2="${esc(em)}">Accept request</button>`
         : pendingOut ? `<span class="badge pending">Request sent</span>`
         : `<button class="small hot" data-add="${esc(em)}">Add friend</button>`;
-      return `<div class="row"><span class="avatar">${esc(initials(u.displayName || em))}</span>
-        <div class="grow"><b>${esc(u.displayName || em)}</b><small>${esc(em)}</small></div>${btn}</div>`;
+      return `<div class="row">${avatarHTML(u, u.displayName || em)}
+        <div class="grow"><b>${esc(u.displayName || em)}</b>${(u.displayName && u.displayName !== em) ? `<small>${esc(em)}</small>` : ""}</div>${btn}</div>`;
     }).join("");
     out.querySelectorAll("[data-add]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       const other = b.dataset.add;
@@ -800,6 +949,47 @@ function renderPeople() {
     }));
     out.querySelectorAll("[data-accept2]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept2)));
   }); };
+  // Live suggestions: search by display name OR email as you type (loads directory once).
+  let dirPromise = null, debounce = null;
+  const ensureDir = () => { if (!dirPromise) dirPromise = loadProfiles().then(m => { Object.assign(profiles, m); return m; }); return dirPromise; };
+  const qEl = $("#q"), sugEl = $("#suggest");
+  const renderSuggest = async () => {
+    const q = qEl.value.trim().toLowerCase();
+    if (!q) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
+    const all = await ensureDir();
+    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))).slice(0, 8);
+    if (!hits.length) { sugEl.style.display = "none"; return; }
+    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || u.email)}</b><small>${esc(u.email)}</small></span></button>`).join("");
+    sugEl.style.display = "";
+    sugEl.querySelectorAll("[data-sug]").forEach(b => b.onclick = () => { qEl.value = b.dataset.sug; sugEl.style.display = "none"; $("#searchF").requestSubmit(); });
+  };
+  qEl.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(renderSuggest, 180); });
+  qEl.addEventListener("blur", () => { setTimeout(() => { sugEl.style.display = "none"; }, 200); });
+  ensureDir();
+}
+
+function renderMyProfilePage() {
+  const p = myProfile || {};
+  const link = linkHref(p.link);
+  $("#view").dataset.pid = "";
+  $("#view").innerHTML = `
+    <h2>Profile</h2><p class="sub">What approved teammates see when they find you</p>
+    <div class="card flush" style="padding:0;overflow:hidden">
+      <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
+      <div class="pf-head">${avatarHTML(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div></div></div>
+      ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : ""}
+      <div class="pf-facts">
+        ${p.location ? `<span>◎ ${esc(p.location)}</span>` : ""}
+        ${link ? `<span>↗ <a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.link)}</a></span>` : ""}
+        <span>member · ${esc(access || "")}</span>
+      </div>
+      <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap">
+        <button class="hot" id="viewEditBtn">Edit profile</button>
+        <a class="button" href="#/friends"><button>Find friends</button></a>
+        <a class="button" href="#/messages"><button>Messages</button></a>
+      </div>
+    </div>`;
+  $("#viewEditBtn").onclick = openProfileEditor;
 }
 
 /* ---------- MESSAGES: DMs + send projects ---------- */
@@ -813,7 +1003,7 @@ function renderMessages(openWith = null) {
         <div class="card flush"><h3>Conversations</h3><div id="threads"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Start a chat</h3>
           <form id="newDm" class="inline" style="margin-top:0"><input id="newEmail" type="email" required placeholder="Person’s email" aria-label="Email to message"><button class="hot">Open</button></form>
-          <p class="note">Or add them as a friend in <a href="#/people">People</a> first.</p></div>
+          <p class="note">Or add them as a friend in <a href="#/friends">Friends</a> first.</p></div>
       </div>
       <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
     </div>`;
@@ -823,25 +1013,18 @@ function renderMessages(openWith = null) {
     const el = $("#threads"); if (!el) return;
     el.innerHTML = threads.length ? threads.map(t => {
       const other = t.participants.find(x => x !== email) || "";
-      const sub = subLabel(other, profiles);
-      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}"><b>${esc(displayLabel(other, profiles))}</b>${sub ? `<br><small>${esc(sub)}</small>` : ""}${t.lastMessage ? `<br><small>${sub ? "" : ""}${esc(String(t.lastMessage).slice(0,40))}</small>` : ""}</button>`;
+      const nm = displayLabel(other, profiles);
+      const sub = (nm !== other ? other : "") + (t.lastMessage ? (nm !== other ? " · " : "") + String(t.lastMessage).slice(0, 40) : "");
+      return `<button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(nm)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
   };
-  // NOTE: no orderBy() here on purpose. A where("participants","array-contains")
-  // + orderBy("updatedAt") query needs a composite Firestore index; without it
-  // the listener errored silently and the list sat on "Loading…" forever.
-  // We sort client-side instead — correct at this app's scale, zero setup.
+  // v4 fix retained: no orderBy (which needed a composite index nobody created) — sort in browser.
   routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
-    threads = snap.docs.map(d => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : tsOf(b)) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : tsOf(a))));
+    threads = snap.docs.map(d => d.data()).sort((a, b) => tsOf(b) - tsOf(a) || (b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0));
     paintThreads();
     if (active) paintChat(false);
-  }, e => {
-    console.warn("dms list", e);
-    const el = $("#threads");
-    if (el) el.innerHTML = `<div class="empty">Couldn't load conversations (${esc(e.code || e.message || "error")}).<br>Publish the new <b>firestore.rules</b> from this download, then reload.</div>`;
-  }));
+  }, err => { const el = $("#threads"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; }));
   $("#newDm").onsubmit = ev => { ev.preventDefault();
     const em = $("#newEmail").value.trim().toLowerCase();
     if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
@@ -852,8 +1035,9 @@ function renderMessages(openWith = null) {
     const box = $("#chatbox"); if (!box || !active) return;
     const id = dmId(email, active);
     const mine = projects.filter(p => isMember(p));
+    const otherName = displayLabel(active, profiles);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:3px solid var(--ink)"><b>${esc(displayLabel(active, profiles))}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute)">${esc(subLabel(active, profiles))}</small>` : ""}</div>
+      <div style="padding:12px 14px;border-bottom:2px solid var(--acid);display:flex;gap:10px;align-items:center">${avatarFor(active, profiles)}<div><b>${esc(otherName)}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute);font-family:var(--mono)">${esc(subLabel(active, profiles))}</small>` : ""}</div></div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <form id="shareF" class="chatform" style="border-top:2px dashed #bbb">
         <select id="shareProj" aria-label="Project to send" style="flex:1;min-width:120px">${mine.map(p => `<option value="${esc(p.id)}">${esc(p.name)}${roleOf(p) === "owner" ? " (yours)" : ""}</option>`).join("") || '<option value="">No projects yet</option>'}</select>
