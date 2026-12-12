@@ -1,7 +1,11 @@
 rules_version = '2';
 
-// SONG POOL v21 — Firestore security rules
+// SONG POOL v22 — Firestore security rules
 // ---------------------------------------------------------------------------
+// v22 change (comment/header only — logic unchanged from v21):
+//   * The profile-completion tracker now dissolves at 100% in the app and
+//     stays gone. A normal profile save may set profileCompleteDismissed
+//     to true once complete; it is never required and never blocks saves.
 // v21 change (small, targeted):
 //   * Notes list: added one clause — a list query filtering on
 //     ownerEmail==<someone else> AND visibility=="public" is now allowed.

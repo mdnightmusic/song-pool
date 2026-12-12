@@ -1,4 +1,10 @@
-# SONG POOL v19 — setup & update
+# SONG POOL v22 — setup & update
+
+**What's new in v22:**
+- **File pickers labelled** — in Song posts and Publish a single, the first Choose file now reads **♪ Song file (MP3)** and the second **▣ Cover art (image, optional)**. No more identical "Choose File" boxes.
+- **Profile tracker dissolves at 100% — permanently** — once all 6 fields are filled, “Profile complete” disappears from your profile page, the top-right pill menu and Edit profile. Removing your banner later does **not** bring it back (the app remembers you finished).
+- **What to do:** upload all 7 files from `song-pool-v22\` to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **`firestore.rules` logic is unchanged (header only) and `storage.rules` is unchanged — no Firebase publish needed.**
+- **Test:** open Song post — top picker says Song file (MP3), second says Cover art. On your profile (already 100% in the screenshot) the Profile complete card should be gone after this upload; in Edit profile the strip is gone too. Remove your banner, save, reopen — tracker stays gone.
 
 **What's new in v20:**
 - **Follower / following counts are clickable now** — on your own profile AND on other people's profile pages. Clicking "N followers" or "N following" opens a list modal (Followers / Following tabs); tapping any person opens their profile page. Your profile's **Followers tab** opens the same modal. (v14 rendered the counts as buttons but never wired them — dead clicks.)

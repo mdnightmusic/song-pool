@@ -632,6 +632,9 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .track-audio .clink{color:var(--acid);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
 .coverpick{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin-top:9px}
 .coverpick img{width:64px;height:64px;object-fit:cover;border:1px solid var(--line-strong);border-radius:10px}
+.filepick{margin-top:9px}
+.filepick-label{display:block;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:1.2px;text-transform:uppercase;color:var(--acid);margin-bottom:6px}
+.filepick .coverpick{margin-top:0}
 
 /* ---------- responsive ---------- */
 @media (max-width:1000px){.tip{margin-left:0;max-width:none}}

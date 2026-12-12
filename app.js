@@ -738,8 +738,8 @@ function composerHTML(opts = {}) {
       <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
     </div>
     <div class="c-row" data-csongrow style="display:none;flex-direction:column;align-items:stretch">
-      <input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)">
-      <div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div>
+      <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
+      <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
       <div data-csongprev></div>
     </div>
     <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">Posts show on your profile to approved teammates.</span></div>
@@ -1193,8 +1193,13 @@ async function ensureProfile() {
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
       socials: cleanSocials(existing.socials),
       accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
+      /* v22: once the profile hits 100% the tracker dissolves for good. */
+      profileCompleteDismissed: existing.profileCompleteDismissed === true,
       updatedAt: serverTimestamp()
     };
+    /* v22: anyone already at 100% on upgrade locks the dismissal in on
+       sign-in, so clearing a field later can never resurrect the tracker. */
+    data.profileCompleteDismissed = data.profileCompleteDismissed === true || profileCompleteness(data).pct >= 100;
     /* v9.1: never re-grant or strip the tick from a normal sign-in write.
        Only an admin (Admin → Verify accounts) can change `verified`. */
     if (access !== "admin") delete data.verified;
@@ -1231,6 +1236,8 @@ async function saveMyProfile(patch) {
        editor (which doesn't own this field) can never wipe it. */
     notifyMuted: (myProfile && myProfile.notifyMuted) || {}
   };
+  /* v22: profile-completion tracker stays dismissed forever once earned. */
+  clean.profileCompleteDismissed = myProfile.profileCompleteDismissed === true || profileCompleteness(clean).pct >= 100;
   /* The tick is admin-granted only — a profile save must never set it. */
   clean.verified = myProfile.verified === true;
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
@@ -1245,8 +1252,12 @@ async function saveMyProfile(patch) {
     const pm = $("#profilePop .pm-head .pm-comp");
     if (pm) {
       const comp = profileCompleteness(myProfile);
-      pm.textContent = `PROFILE ${comp.done}/6 — ${comp.pct}%`;
-      const bar = $("#profilePop .pm-head .bar i"); if (bar) bar.style.width = comp.pct + "%";
+      if (myProfile.profileCompleteDismissed === true || comp.pct >= 100) {
+        const head = $("#profilePop .pm-head"); if (head) head.querySelectorAll(".pm-comp,.bar").forEach(n => n.remove());
+      } else {
+        pm.textContent = `PROFILE ${comp.done}/6 — ${comp.pct}%`;
+        const bar = $("#profilePop .pm-head .bar i"); if (bar) bar.style.width = comp.pct + "%";
+      }
     }
   } catch (_) {}
 }
@@ -1451,11 +1462,11 @@ function profileEditorHTML() {
   return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
       <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p)}</div></div>
-    <div class="pf-strip">
+    ${((p && p.profileCompleteDismissed === true) || comp.pct >= 100) ? "" : `<div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
       <div class="pf-preview"><span class="pf-preview-label">LIVE PREVIEW</span><span id="pfPrevPill"></span></div>
-    </div>
+    </div>`}
     <div class="exp-pad" style="padding-top:6px"><div data-upbar-slot></div>
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
@@ -1550,9 +1561,18 @@ function openProfileEditor() {
       photoURL: $("#pfPhoto") ? $("#pfPhoto").value : "",
       bannerURL: $("#pfBanner") ? $("#pfBanner").value : ""
     });
-    const bar = $("#pfCompBar"); if (bar) bar.style.width = comp.pct + "%";
-    const val = wrap.querySelector(".pf-strip-val");
-    if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
+    /* v22: tracker dissolves at 100% and never comes back. */
+    const isDone = (myProfile && myProfile.profileCompleteDismissed === true) || comp.pct >= 100;
+    const compStrip = wrap.querySelector(".pf-strip");
+    if (isDone) {
+      if (compStrip) compStrip.remove();
+    } else if (compStrip) {
+      const bar = $("#pfCompBar"); if (bar) bar.style.width = comp.pct + "%";
+      const val = wrap.querySelector(".pf-strip-val");
+      if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
+      const prev = $("#pfPrevPill");
+      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+    }
   };
   $("#pfPhoto").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
   $("#pfBanner").addEventListener("input", () => { bannerPrev(); paintEditorPreview(); });
@@ -1626,8 +1646,8 @@ function openProfileMenu() {
       ${avatarHTMLSwatch(myProfile, myName || email, "md")}
       <div class="pm-who"><b class="pm-name">${esc(myName || email)}${verifiedTick(myProfile)}</b>
       <small class="pm-email">${esc(email)}</small>
-      <div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
-      <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div></div></div>
+      ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
+      <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
@@ -1667,8 +1687,15 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v21";
+const APP_VERSION = "v22";
 const WHATS_NEW = [
+  {
+    version: "v22 — Labelled file pickers, profile tracker dissolves at 100%", date: "13 Dec 2026",
+    items: [
+      "<b>Song post + Singles pickers are labelled now</b> — the top Choose file reads <b>♪ Song file (MP3)</b> and the second reads <b>▣ Cover art (image, optional)</b>, so you can tell them apart at a glance. No more guessing which is which.",
+      "<b>Profile complete dissolves at 100% — for good</b> — the moment all 6 fields are filled, the tracker vanishes from your profile page, your top-right pill menu and the editor. Removing your banner later won't bring it back: once you've hit 100% it's done."
+    ]
+  },
   {
     version: "v21 — Other people's public notes fixed, slim play button, profile counter unstuck", date: "13 Dec 2026",
     items: [
@@ -2927,7 +2954,7 @@ function renderMyProfilePage() {
         <span>member · ${esc(access || "")}</span>
       </div>
       <section class="meters pf-meters" aria-label="Profile stats">
-        <div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>
+        ${(!p.profileCompleteDismissed && comp.pct < 100) ? `<div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>` : ""}
         <div class="m"><label>Projects</label><div class="v">${myProjects}</div><div class="h">on your list</div></div>
         <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
         <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
@@ -2997,8 +3024,8 @@ function profileSectionsHTML(target, isMine) {
     <div class="pf-sec" data-psec="singles" style="display:none">
       ${isMine ? `<div class="composer"><h3 style="margin-top:0">Publish a single</h3>
         <input type="text" data-single-title maxlength="120" placeholder="Single title (defaults to file name)" style="width:100%;margin-bottom:10px">
-        <input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Single audio file (MP3)" style="width:100%">
-        <div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Single cover art (optional)"><input type="text" data-single-coverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div>
+        <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Song file (MP3)" style="width:100%"></div>
+        <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-single-coverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
         <div data-single-prev></div>
         <div class="c-row" style="margin-top:11px"><button type="button" class="hot" data-single-post>Publish single</button><span class="note" style="margin:0">MP3 only · up to ${esc(fmtSize(SONG_MAX))} · cover optional.</span></div>
       </div>` : ""}
