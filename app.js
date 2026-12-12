@@ -201,13 +201,20 @@ const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID().repl
 function storageReady() { return !!storage; }
 function storageErrText(e) {
   const c = (e && e.code) || "";
-  if (c === "storage/unauthorized" || c === "storage/unauthenticated")
-    return "Storage said no. Turn Storage ON in Firebase (Build → Storage → Get started), publish the included storage.rules, then try again.";
+  const raw = (e && e.message) || String(e || "");
+  /* v15: say WHICH failure it is. unauthorized/unauthenticated = rules or
+     sign-in; bucket-not-found = Storage was never turned on (no bucket). */
+  if (c === "storage/unauthenticated")
+    return "Storage: you're not signed in (" + c + "). Sign in again, then retry.";
+  if (c === "storage/unauthorized")
+    return "Storage rules said no (" + c + "). Publish the included storage.rules (Firebase → Storage → Rules → Publish), make sure you're signed in with an approved account, then retry. Detail: " + raw;
+  if (c === "storage/bucket-not-found" || c === "storage/object-not-found")
+    return "No Storage bucket yet (" + c + "). Firebase console → Build → Storage → Get started → Production mode → location us-central1 (creates song-pool.firebasestorage.app), then publish storage.rules and retry.";
   if (c === "storage/quota-exceeded" || c === "storage/retry-limit-exceeded" || c === "storage/maximum-file-size-exceeded")
-    return "That upload is over the free-plan storage limit (or the file is too big). Try a smaller file, or check Firebase → Usage.";
-  if (c === "storage/object-not-found" || c === "storage/bucket-not-found")
-    return "No Storage bucket yet. Firebase console → Build → Storage → Get started (creates song-pool.firebasestorage.app), then try again.";
-  return (e && e.message) || String(e);
+    return "That upload is over the free-plan storage limit, or the file is too big (" + c + "). Try a smaller file, or check Firebase → Usage and billing. Detail: " + raw;
+  if (c === "storage/canceled" || c === "storage/unknown")
+    return "Upload didn't finish (" + (c || "unknown") + "). Detail: " + raw;
+  return raw;
 }
 function uploadTo(path, file, onProg) {
   return new Promise((resolve, reject) => {
@@ -1331,7 +1338,7 @@ function openProfileMenu() {
     <a class="p-row" href="#/notes" style="text-decoration:none">☰<span>Notes<small>mine, shared, drafts</small></span></a>
     <button type="button" class="p-row danger-item" id="pmOut">→<span>Sign out<small>${esc(email)}</small></span></button>`;
   document.body.appendChild(pop);
-  const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; };
+  const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; const p2 = $("#whoPill"); if (p2) p2.setAttribute("aria-expanded", "false"); };
   const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
   const onKey = e => { if (e.key === "Escape") cleanup(); };
   setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
@@ -1361,8 +1368,15 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v14";
+const APP_VERSION = "v15";
 const WHATS_NEW = [
+  {
+    version: "v15 — Profile menu fixed + clearer upload errors", date: "13 Dec 2026",
+    items: [
+      "<b>Profile pill works again</b> — clicking your name top-right now opens the dropdown (Edit profile, View public profile, What's New, Sign out). It was missing its click wiring in v14.",
+      "<b>Upload errors say the real reason</b> — Storage failures now name the cause: rules not published, not signed in, or no bucket yet. If it says bucket-not-found, do Firebase → Build → Storage → Get started (Production, us-central1), then publish storage.rules."
+    ]
+  },
   {
     version: "v14 — Follow, notifications + upload fixes", date: "13 Dec 2026",
     items: [
@@ -1490,6 +1504,16 @@ function renderLayout() {
   paintWho();
   const bell = $("#bellBtn");
   if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
+  /* v15: the profile pill was never wired in v14 — clicks did nothing.
+     Toggle the menu on click; keep aria-expanded honest. */
+  const pill = $("#whoPill");
+  if (pill) pill.onclick = e => {
+    e.stopPropagation();
+    const wasOpen = !!$("#profilePop");
+    closeProfilePop();
+    if (!wasOpen) openProfileMenu();
+    pill.setAttribute("aria-expanded", wasOpen ? "false" : "true");
+  };
   wireBellBadge();
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
