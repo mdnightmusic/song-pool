@@ -1,7 +1,9 @@
-// SONG POOL v6 · sign-in, allowlist, projects, live tracklist with owner approvals,
-// team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio), Messages, Notes + comments.
-// v6 = Messages list rules fix (DM list provable), EXAMPLE demo project (20-track pool),
-// editable per-project checklists + split rules, revamped Notes (edit/pin/search/tags/drafts).
+// SONG POOL v8 · sign-in, allowlist, projects, live tracklist with owner approvals,
+// team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio/socials), Messages, Notes + comments.
+// v8 = notes-delete fix (comments cleaned first + case-insensitive owner rule),
+// public-note share links (#/notes/<id> deep link + Copy link), profile name/email
+// spacing, and clickable social icons (@ handles -> Instagram/TikTok/X/YouTube/
+// SoundCloud/Spotify/website) on the profile page.
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
@@ -77,6 +79,45 @@ function subLabel(em, profiles = {}) {
   return name && name !== em ? em : "";
 }
 const linkHref = u => { const s = safeUrl(u); if (!s) return ""; return /^https?:\/\//i.test(s) ? s : s; };
+/* ---------- v8: socials (handles -> clickable icon links) ---------- */
+const SOCIAL_DEFS = [
+  { key: "instagram", label: "Instagram", base: "https://instagram.com/", icon: "IG" },
+  { key: "tiktok", label: "TikTok", base: "https://tiktok.com/@", icon: "TT" },
+  { key: "twitter", label: "X (Twitter)", base: "https://x.com/", icon: "X" },
+  { key: "youtube", label: "YouTube", base: "https://youtube.com/@", icon: "YT" },
+  { key: "soundcloud", label: "SoundCloud", base: "https://soundcloud.com/", icon: "SC" },
+  { key: "spotify", label: "Spotify", base: "https://open.spotify.com/", icon: "SP" },
+  { key: "website", label: "Website", base: "", icon: "↗" }
+];
+function socialsOf(p) {
+  const s = (p && p.socials && typeof p.socials === "object") ? p.socials : {};
+  const out = [];
+  SOCIAL_DEFS.forEach(d => {
+    let v = String(s[d.key] || "").trim();
+    if (!v) return;
+    let href = "";
+    if (/^https?:\/\//i.test(v)) href = v;
+    else if (d.key === "website") href = "https://" + v.replace(/^@/, "");
+    else if (d.key === "spotify") href = d.base + v.replace(/^@/, "").replace(/^spotify:/i, "");
+    else href = d.base + v.replace(/^@/, "");
+    const handle = /^https?:\/\//i.test(v) ? v.replace(/^https?:\/\//i, "").replace(/\/$/, "") : ("@" + v.replace(/^@/, ""));
+    out.push({ ...d, value: v, href, handle });
+  });
+  return out;
+}
+function socialsHTML(p, withHandle = false) {
+  const list = socialsOf(p);
+  if (!list.length) return "";
+  return `<span class="pf-socials">${list.map(s =>
+    `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${esc(s.label)}${withHandle ? " — " + esc(s.handle) : ""}" aria-label="${esc(s.label + ": " + s.handle)}"><span class="pf-social-ic" aria-hidden="true">${esc(s.icon)}</span>${withHandle ? `<span class="pf-social-h">${esc(s.handle)}</span>` : ""}</a>`
+  ).join("")}</span>`;
+}
+function cleanSocials(raw) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const out = {};
+  SOCIAL_DEFS.forEach(d => { const v = String(src[d.key] || "").trim().slice(0, 120); if (v) out[d.key] = v; });
+  return out;
+}
 function fileToDataUrl(file, maxSide = 512) {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -256,6 +297,7 @@ async function ensureProfile() {
       displayName: existing.displayName || user.displayName || email.split("@")[0],
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
+      socials: cleanSocials(existing.socials),
       accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
       updatedAt: serverTimestamp()
     };
@@ -271,6 +313,7 @@ async function saveMyProfile(patch) {
     link: String(patch.link ?? "").slice(0, 200),
     photoURL: safeUrl(patch.photoURL ?? myProfile.photoURL),
     bannerURL: safeUrl(patch.bannerURL ?? myProfile.bannerURL),
+    socials: cleanSocials(patch.socials ?? myProfile.socials),
     accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16")
   };
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
@@ -285,7 +328,7 @@ function profileCompleteness(p) {
   if ((p.displayName || "").trim()) n++;
   if ((p.bio || "").trim()) n++;
   if ((p.location || "").trim()) n++;
-  if ((p.link || "").trim()) n++;
+  if ((p.link || "").trim() || socialsOf(p).length) n++;
   if (safeUrl(p.photoURL)) n++;
   if (safeUrl(p.bannerURL)) n++;
   return { done: n, total: 6, pct: Math.round(n / 6 * 100) };
@@ -305,7 +348,7 @@ function avatarHTMLSwatch(pr, label, cls = "") {
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span><span class="pf-name">${esc(name)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
 }
 function displayLabel(em, profiles = {}) {
   const pr = profiles[em]; return (pr && pr.displayName) || (em === email ? myName : "") || em;
@@ -421,19 +464,23 @@ function profileEditorHTML() {
   const comp = profileCompleteness(p);
   return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
-      <div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div></div></div>
+      <div class="pf-meta"><b>${esc(myName || email)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p)}</div></div>
     <div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
-      <div class="pf-preview"><span class="pf-preview-label">LIVE PREVIEW</span>
-        <span class="pf-pill" style="pointer-events:none">${avatarHTMLSwatch(p, myName || email)}<span><span class="pf-name">${esc(myName || email)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span></span></div>
+      <div class="pf-preview"><span class="pf-preview-label">LIVE PREVIEW</span><span id="pfPrevPill"></span></div>
     </div>
     <div class="exp-pad" style="padding-top:6px">
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
       <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
-      <label>Link (Instagram, SoundCloud…)<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="https://…"></label>
+      <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="https://… (shown at the top of your profile)"></label>
+      <div class="pf-social-edit">
+        <div class="pf-social-edit-h">Socials — put your @handle and an icon appears on your profile</div>
+        ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-soc-lab"><span class="pf-social-ic">${esc(d.icon)}</span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${esc((p.socials && p.socials[d.key]) || "")}" placeholder="${d.key === "website" ? "yoursite.com" : "@yourhandle"}"></label>`).join("")}
+        <p class="note" style="margin-top:6px">Paste a full URL instead of a handle if you prefer — either works. Tap an icon on your profile to check where it lands.</p>
+      </div>
       <label>Profile picture URL<input id="pfPhoto" maxlength="600" value="${esc(p.photoURL || "")}" placeholder="https://… (or upload below)"></label>
       <div class="imgprev"><span id="pfPrev">${avatarHTML(p, myName || email, "md")}</span>
         <label class="button filebtn" style="margin:0">Upload picture<input id="pfPhotoFile" type="file" accept="image/*" hidden></label>
@@ -468,15 +515,25 @@ function openProfileEditor() {
   let pickedAccent = (myProfile && myProfile.accent) || "#c8ff16";
   wrap._pickedAccent = pickedAccent;
   const paintEditorPreview = () => {
-    const strip = wrap.querySelector(".pf-preview .pf-pill");
-    if (strip) strip.innerHTML = `${avatarHTMLSwatch({ photoURL: $("#pfPhoto").value.trim(), accent: pickedAccent }, $("#pfName").value || myName)}<span><span class="pf-name">${esc($("#pfName").value || myName)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">\u25be</span>`;
+    const readSocials = () => {
+      const o = {};
+      SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) o[d.key] = el.value; });
+      return o;
+    };
+    const nm = ($("#pfName") ? $("#pfName").value : "") || myName || email;
+    const prevSocials = cleanSocials(readSocials());
+    const strip = $("#pfPrevPill");
+    if (strip) strip.innerHTML = `<span class="pf-pill" style="pointer-events:none">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm)}<span class="pf-who-txt"><span class="pf-name">${esc(nm)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span></span>${socialsHTML({ socials: prevSocials }, true)}`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
-    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, $("#pfName") ? ($("#pfName").value || myName) : myName, "lg");
+    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "lg");
+    const headMeta = wrap.querySelector(".pf-head .pf-meta");
+    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML({ socials: prevSocials })}`;
     const comp = profileCompleteness({
-      displayName: $("#pfName") ? $("#pfName").value : myName,
+      displayName: nm,
       bio: $("#pfBio") ? $("#pfBio").value : "",
       location: $("#pfLoc") ? $("#pfLoc").value : "",
       link: $("#pfLink") ? $("#pfLink").value : "",
+      socials: prevSocials,
       photoURL: $("#pfPhoto") ? $("#pfPhoto").value : "",
       bannerURL: $("#pfBanner") ? $("#pfBanner").value : ""
     });
@@ -488,6 +545,7 @@ function openProfileEditor() {
   $("#pfBanner").addEventListener("input", () => { bannerPrev(); paintEditorPreview(); });
   $("#pfName").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
   ["pfBio", "pfLoc", "pfLink"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", paintEditorPreview); });
+  SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) el.addEventListener("input", paintEditorPreview); });
   wrap.querySelectorAll("[data-swatch]").forEach(b => b.onclick = () => {
     pickedAccent = b.dataset.swatch; wrap._pickedAccent = pickedAccent;
     wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x === b));
@@ -509,9 +567,11 @@ function openProfileEditor() {
   $("#pfEditF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button[type=submit]"), async () => {
     const msg = $("#pfMsg");
     try {
+      const soc = {};
+      SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) soc[d.key] = el.value; });
       await saveMyProfile({
         displayName: $("#pfName").value, bio: $("#pfBio").value, location: $("#pfLoc").value,
-        link: $("#pfLink").value, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value,
+        link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value,
         accent: wrap._pickedAccent || pickedAccent
       });
       toast("Profile saved."); close();
@@ -530,11 +590,11 @@ function openProfileMenu() {
   pop.innerHTML = `
     <div class="pm-head">
       ${avatarHTMLSwatch(myProfile, myName || email, "md")}
-      <div style="min-width:0;flex:1"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(myName || email)}</b>
-      <small style="color:var(--mute);font-family:var(--mono);font-size:11px;overflow-wrap:anywhere">${esc(email)}</small>
+      <div class="pm-who"><b class="pm-name">${esc(myName || email)}</b>
+      <small class="pm-email">${esc(email)}</small>
       <div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div></div></div>
-    <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, links</small></span></button>
+    <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
     <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
     <a class="p-row" href="#/messages" style="text-decoration:none">✉<span>Messages<small>conversations</small></span></a>
@@ -586,7 +646,7 @@ function route() {
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
   if (p[0] === "profile") return renderMyProfilePage();
   if (p[0] === "messages") return renderMessages(p[1] || null);
-  if (p[0] === "notes") return renderNotes();
+  if (p[0] === "notes") return renderNotes(p[1] || null);
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
   renderHome();
 }
@@ -1200,7 +1260,7 @@ function renderFriends() {
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
     el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
-      <div class="grow"><b>${esc(displayLabel(em, profiles))}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div>
+      <div class="grow"><b>${esc(displayLabel(em, profiles))}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a></div>`).join("")
       : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
   };
@@ -1287,7 +1347,7 @@ function renderMyProfilePage() {
     <h2>Profile</h2><p class="sub">What approved teammates see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
-      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div>
+      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
@@ -1462,7 +1522,7 @@ const NOTE_CATEGORIES = ["General", "Lyrics", "Session", "Business", "Promo"];
 function parseTags(s) {
   return String(s || "").split(/[\s,]+/).map(x => x.replace(/^#/, "").toLowerCase()).filter(Boolean).slice(0, 8);
 }
-function renderNotes() {
+function renderNotes(openId = null) {
   $("#view").innerHTML = `
     <h2>Notes</h2><p class="sub">Private to you, public to everyone approved, or shared with one person · pin, tag and link notes to projects</p>
     <div class="grid2">
@@ -1502,6 +1562,36 @@ function renderNotes() {
         <div id="noteList"><div class="empty">Loading notes…</div></div>
       </div>
     </div>`;
+  /* v8: public-note link helpers. A public note's link is this page URL with
+     #/notes/<id> appended — anyone approved who opens it lands here with that
+     note scrolled into view (and expanded). No unauthenticated access: the
+     link still requires sign-in + allowlist, like every other page. */
+  const noteLink = id => location.origin + location.pathname + "#/notes/" + encodeURIComponent(id);
+  const copyText = async txt => {
+    try { await navigator.clipboard.writeText(txt); return true; }
+    catch (_) {
+      const ta = document.createElement("textarea");
+      ta.value = txt; ta.style.cssText = "position:fixed;opacity:0";
+      document.body.appendChild(ta); ta.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (_) {}
+      ta.remove();
+      return ok;
+    }
+  };
+  const focusNote = id => {
+    if (!id) return;
+    let tries = 0;
+    const attempt = () => {
+      const card = document.querySelector(`[data-note="${CSS.escape(id)}"]`);
+      if (card) {
+        card.classList.add("note-flash");
+        card.scrollIntoView({ behavior: "smooth", block: "center" });
+        setTimeout(() => card.classList.remove("note-flash"), 2600);
+      } else if (++tries < 12) setTimeout(attempt, 250);
+    };
+    attempt();
+  };
   // v6 FIX: the old handler called run(form.querySelector("button[type=submit]"))
   // but the save button had no explicit type and (inside the form) the lookup
   // happened against the form element, not #noteF's button — in the shipped
@@ -1527,6 +1617,27 @@ function renderNotes() {
     $("#nSaveBtn").textContent = "Save note";
     const ce = $("#nCancelEdit"); if (ce) ce.style.display = "none";
     setDraftHint();
+  };
+  /* v8 delete: remove comments first (so nothing is orphaned under a note
+     only its owner could read), then the note itself — and drop it from the
+     local map immediately so the card vanishes without a page refresh while
+     the realtime listeners catch up. */
+  const deleteNoteFlow = async (btn, noteId) => {
+    if (!confirmClick(btn, "Delete note?")) return;
+    const card = btn.closest("[data-note]");
+    try {
+      const cSnap = await getDocs(query(collection(db, "notes", noteId, "comments")));
+      if (!cSnap.empty) {
+        const b = writeBatch(db);
+        cSnap.docs.forEach(d => b.delete(d.ref));
+        await b.commit();
+      }
+      await deleteDoc(doc(db, "notes", noteId));
+      byId.delete(noteId);
+      paint();
+      toast("Note deleted.");
+    } catch (err) { toast(errText(err), true); }
+    void card;
   };
   const startEdit = n => {
     $("#nId").value = n.id;
@@ -1559,6 +1670,12 @@ function renderNotes() {
     if (tab === "pinned") notes = notes.filter(n => n.pinned && n.ownerEmail === email);
     if (tab === "drafts") notes = notes.filter(n => isDraft(n) && n.ownerEmail === email);
     if (tab === "all") notes = notes.filter(n => !isDraft(n) || n.ownerEmail === email);
+    /* v8 deep link: #/notes/<id> must show that note even if it's under a
+       different tab than the one currently selected. */
+    if (openId && !notes.some(n => n.id === openId)) {
+      const hit = byId.get(openId);
+      if (hit) notes = [hit, ...notes];
+    }
     if (catF) notes = notes.filter(n => catOf(n) === catF);
     if (q) notes = notes.filter(n => `${n.title || ""} ${n.body || ""} ${tagsOf(n).join(" ")} ${catOf(n)}`.toLowerCase().includes(q));
     notes.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || tsOf(b) - tsOf(a));
@@ -1568,6 +1685,7 @@ function renderNotes() {
         <h3>${esc(n.title)}</h3>
         <div class="note-body">${esc(n.body)}</div>
         ${tagsOf(n).length ? `<div class="note-tags">${tagsOf(n).map(t => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
+        ${n.visibility === "public" ? `<div class="note-linkrow"><span class="note-link">${esc(noteLink(n.id))}</span><button type="button" class="small" data-copylink="${esc(n.id)}">Copy link</button></div>` : ""}
         <div class="links" style="margin-top:10px">
           <button class="small" data-open="${esc(n.id)}">Comments</button>
           ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "📌 Pin"}</button>
@@ -1580,9 +1698,10 @@ function renderNotes() {
         <div data-comments="${esc(n.id)}" style="display:none"></div>
       </article>`).join("")
       : `<div class="empty">${q || catF ? "No notes match that search." : tab === "drafts" ? "No drafts yet — pick Draft in the form to park one here." : tab === "pinned" ? "Nothing pinned yet — pin a note to keep it at the top." : "No notes here yet. Write your first one on the left."}</div>`;
-    el.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-      if (!confirmClick(b, "Delete note?")) return;
-      try { await deleteDoc(doc(db, "notes", b.dataset.del)); toast("Note deleted."); } catch (err) { toast(errText(err), true); }
+    el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteNoteFlow(b, b.dataset.del));
+    el.querySelectorAll("[data-copylink]").forEach(b => b.onclick = async () => {
+      const ok = await copyText(noteLink(b.dataset.copylink));
+      toast(ok ? "Link copied — send it to a friend." : "Copy failed — long-press the link above to copy it.", !ok);
     });
     el.querySelectorAll("[data-share]").forEach(b => b.onclick = () => toggleSharePanel(b.dataset.share));
     el.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
@@ -1598,10 +1717,34 @@ function renderNotes() {
     });
     el.querySelectorAll("[data-open]").forEach(b => b.onclick = () => toggleComments(b.dataset.open));
   };
-  const sub = (q, mapFn) => routeSubs.push(onSnapshot(q, snap => { snap.docs.forEach(d => byId.set(d.id, { id: d.id, ...d.data(), _t: tsOf(d.data()) })); paint(); }, e => { const el = $("#noteList"); if (el && !byId.size) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
-  sub(query(collection(db, "notes"), where("ownerEmail", "==", email)), null);
-  sub(query(collection(db, "notes"), where("visibility", "==", "public")), null);
-  sub(query(collection(db, "notes"), where("sharedWith", "==", email)), null);
+  /* v8: each listener now REBUILDS its own lane instead of only adding.
+     The old code only ever set() docs, so a deleted note lingered in the
+     map until a full page refresh (Commander's report). docChanges() is
+     not used because three listeners feed one map — each lane tracks its
+     own id set and pruning is exact per lane. */
+  const sub = (lane, q) => {
+    const seen = new Set();
+    return routeSubs.push(onSnapshot(q, snap => {
+      const now = new Set();
+      snap.docs.forEach(d => { now.add(d.id); byId.set(d.id, { id: d.id, ...d.data(), _t: tsOf(d.data()) }); });
+      seen.forEach(id => { if (!now.has(id)) byId.delete(id); });
+      seen.clear(); now.forEach(id => seen.add(id));
+      paint();
+      if (openId) focusNote(openId);
+    }, e => { const el = $("#noteList"); if (el && !byId.size) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
+  };
+  sub("mine", query(collection(db, "notes"), where("ownerEmail", "==", email)));
+  sub("public", query(collection(db, "notes"), where("visibility", "==", "public")));
+  sub("shared", query(collection(db, "notes"), where("sharedWith", "==", email)));
+  /* v8 deep link: also fetch the linked note directly, so landing on
+     #/notes/<id> works even when it matches none of the three lanes above
+     (e.g. it's your own public note already in "mine" — harmless duplicate). */
+  if (openId) {
+    getDoc(doc(db, "notes", openId)).then(snap => {
+      if (snap.exists()) byId.set(snap.id, { id: snap.id, ...snap.data(), _t: tsOf(snap.data()) });
+      paint(); focusNote(openId);
+    }).catch(() => {});
+  }
   $("#noteTabs").onclick = ev => {
     const b = ev.target.closest("button[data-t]"); if (!b) return; tab = b.dataset.t;
     document.querySelectorAll("#noteTabs button").forEach(x => x.classList.toggle("on", x === b)); paint();
@@ -1682,6 +1825,7 @@ function renderNotes() {
           : n.visibility === "public" ? `<p class="note" style="margin-top:0">This note is <b>public</b> \u2014 every approved member can see it. Sharing with one person makes it private to just them.</p>`
           : isDraft(n) ? `<p class="note" style="margin-top:0">Drafts stay private until published. Share one and it leaves Drafts as a shared note.</p>`
           : `<p class="note" style="margin-top:0">Currently private \u2014 only you can see it.</p>`}
+        ${n.visibility === "public" ? `<div class="note-linkrow" style="margin:10px 0 2px"><span class="note-link">${esc(noteLink(n.id))}</span><button type="button" class="small" data-copylink2>Copy link</button></div><p class="note" style="margin-top:6px">Send that link to a friend — anyone approved who opens it lands right here on this note. It still needs a Song Pool sign-in.</p>` : ""}
         <form class="shareform">
           <input type="search" data-shareq placeholder="Search display name or email\u2026" aria-label="Search people to share with" autocomplete="off">
           <button type="submit" class="hot">Share</button>
@@ -1725,9 +1869,22 @@ function renderNotes() {
     const un = panel.querySelector("[data-unshare]");
     if (un) un.onclick = async () => { await setNoteSharing(n.id, { visibility: "private", sharedWith: null }, "Unshared \u2014 back to private."); closeSharePanel(n.id); };
     const pub = panel.querySelector("[data-make-public]");
-    if (pub) pub.onclick = async () => { await setNoteSharing(n.id, { visibility: "public", sharedWith: null }, "Note is now public to approved members."); closeSharePanel(n.id); };
+    if (pub) pub.onclick = async () => {
+      const ok = await setNoteSharing(n.id, { visibility: "public", sharedWith: null }, "Note is now public — copy its link from the card to send it to a friend.");
+      if (ok) {
+        const got = await copyText(noteLink(n.id));
+        if (got) toast("Public link copied to your clipboard.");
+        closeSharePanel(n.id);
+      }
+    };
     const priv = panel.querySelector("[data-make-private]");
     if (priv) priv.onclick = async () => { await setNoteSharing(n.id, { visibility: "private", sharedWith: null }, "Note is now private."); closeSharePanel(n.id); };
+    const cp2 = panel.querySelector("[data-copylink2]");
+    if (cp2) cp2.onclick = async () => {
+      const ok = await copyText(noteLink(n.id));
+      if (ok) setMsg("Link copied — paste it to a friend.", false);
+      else setMsg("Copy failed — long-press the link above to copy it.");
+    };
     const msgBtn = panel.querySelector("[data-share-msg]");
     if (msgBtn) msgBtn.onclick = () => {
       const target = (n.visibility === "shared" && n.sharedWith) ? n.sharedWith : qEl.value.trim().toLowerCase();

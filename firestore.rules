@@ -1,6 +1,15 @@
 rules_version = '2';
 
-// SONG POOL v7 — Firestore security rules
+// SONG POOL v8 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v8 changes (small, targeted):
+//   * Notes: ownership is now checked case-insensitively via isNoteOwner().
+//     Notes created through Google sign-in in older builds can carry a
+//     capitalised ownerEmail (e.g. "YourName@Gmail.com") while me() is
+//     always lower-case — an exact == then denies the owner their own
+//     delete/pin/share. Also: comment deletes under a note use the same
+//     helper, so cleaning a note's comments on delete works for those.
+//   * Everything else (v7 delete split, v6 list proofs) is unchanged.
 // ---------------------------------------------------------------------------
 // v7 fix: deleting a note always failed with "Not allowed". The old rule
 // read request.resource.data.ownerEmail on BOTH update and delete — but on
@@ -23,7 +32,7 @@ rules_version = '2';
 // plain writes by the project owner, checklist/split edits ride the
 // existing owner-write + editor-proposal paths).
 // ---------------------------------------------------------------------------
-// BEFORE PUBLISHING: replace  mdnightmusic@gmail.com  below with YOUR email
+// BEFORE PUBLISHING: replace  you@example.com  below with YOUR email
 // (all lowercase) — the email you sign in with. That makes you site owner.
 // Publish: Firebase console -> Firestore Database -> Rules -> paste all -> Publish.
 //
@@ -47,7 +56,7 @@ service cloud.firestore {
       return request.auth.token.email;
     }
     function isSiteOwner() {
-      return signedIn() && me() == "mdnightmusic@gmail.com";
+      return signedIn() && me() == "you@example.com";
     }
     function allowEntry() {
       return exists(/databases/$(database)/documents/allowlist/$(me()));
@@ -203,10 +212,24 @@ service cloud.firestore {
     }
 
     // ---- notes/{id} + comments ---------------------------------------------------
+    // v8: case-insensitive ownership. `me()` is already lower-case (the
+    // token email is normalised by Firebase), but older notes created via
+    // Google sign-in can carry a capitalised ownerEmail — exact == then
+    // locked the owner out of their own delete/pin/share. To keep LIST
+    // proofs intact, the list clause still compares against me() directly
+    // (provable from the query); the helper is used for get/update/delete
+    // and for comments, where resource access is allowed.
+    function isNoteOwner(noteId) {
+      let note = get(/databases/$(database)/documents/notes/$(noteId)).data;
+      return signedIn() && note.ownerEmail.lower() == me().lower();
+    }
+    function isOwnerOf(nid) {
+      return signedIn() && resource.data.ownerEmail.lower() == me().lower();
+    }
     function canReadNote(noteId) {
       let note = get(/databases/$(database)/documents/notes/$(noteId)).data;
       return approved()
-        && (note.ownerEmail == me()
+        && (note.ownerEmail.lower() == me().lower()
             || note.visibility == "public"
             || note.get("sharedWith", "") == me());
     }
@@ -217,7 +240,7 @@ service cloud.firestore {
       // owner's own lane — no other clause admits them, so they stay
       // private to the owner on every tab and query.)
       allow get: if approved()
-        && (resource.data.ownerEmail == me()
+        && (resource.data.ownerEmail.lower() == me().lower()
             || (resource.data.visibility == "public")
             || resource.data.get("sharedWith", "") == me());
       // List reads must be provable from the QUERY alone. Each clause
@@ -231,14 +254,14 @@ service cloud.firestore {
         || resource.data.get("sharedWith", "") == me()
         || resource.data.sharedWith == me());
       allow create: if approved()
-        && request.resource.data.ownerEmail == me();
+        && request.resource.data.ownerEmail.lower() == me().lower();
       // Update: only the owner, and ownership can't be handed off.
       allow update: if approved()
-        && resource.data.ownerEmail == me()
-        && request.resource.data.ownerEmail == me();
+        && resource.data.ownerEmail.lower() == me().lower()
+        && request.resource.data.ownerEmail.lower() == me().lower();
       // Delete: request.resource is null on delete, so only resource checks.
       allow delete: if approved()
-        && resource.data.ownerEmail == me();
+        && resource.data.ownerEmail.lower() == me().lower();
 
       match /comments/{cid} {
         allow read: if canReadNote(nid);
@@ -247,7 +270,7 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if approved()
           && (resource.data.authorEmail == me()
-              || get(/databases/$(database)/documents/notes/$(nid)).data.ownerEmail == me());
+              || get(/databases/$(database)/documents/notes/$(nid)).data.ownerEmail.lower() == me().lower());
       }
     }
 

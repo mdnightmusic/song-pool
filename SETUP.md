@@ -1,12 +1,30 @@
-# SONG POOL v7.1 — setup & update
+# SONG POOL v8 — setup & update
 
-v7.1 fix (Notes → Share): the "Make public" button showed the raw text
-`U0001F310` instead of 🌐, and clicking Share froze the page (cursor stuck
-as a pointer, nothing clickable). Both were bugs in the share panel: a
-Python-style `\U0001F310` escape (invalid in JavaScript, so it printed
-literally — same for `\U0001F512` 🔒), and the panel re-rendering itself
-forever. Fixed in app.js only; no rules change, nothing to re-publish.
- guide
+**What's new in v8:**
+- **Deleting a note now drops it instantly** — deleting a note used to leave the
+  card on screen until you refreshed the page (the app only ever *added* notes
+  from its realtime listeners). Each listener now rebuilds its own lane, so
+  deletes, unshares and visibility changes update the list live. Delete also
+  removes the note's comments first, and the rules check ownership
+  case-insensitively — older notes created via Google sign-in could carry a
+  capitalised `ownerEmail` and lock the owner out of their own delete.
+  **Publish the new `firestore.rules`** for this one.
+- **Public notes get a real share link** — make a note public and its card shows
+  a copyable link (`…/#/notes/<id>`) with a **Copy link** button; the Share
+  panel shows it too, and *Make public* copies it for you automatically.
+  Anyone approved who opens the link lands on the Notes page with that note
+  scrolled into view and highlighted. It still needs a sign-in + allowlist —
+  the link is a shortcut, not a back door.
+- **Profile socials that actually show** — Edit profile now has @handle fields
+  for Instagram, TikTok, X, YouTube, SoundCloud, Spotify and a website. Filled
+  ones appear as clickable icons on your profile page (and in your Friends
+  list row), with the @handle beside them on the profile page. Paste a full URL
+  instead of a handle if you prefer — either works. The lone **Main link**
+  field still shows in the profile facts line.
+- **Name/email spacing fixed** — display name and email were crushed together
+  in the top-right pill, the profile popover, the profile page head and friend
+  rows. They now stack with proper breathing room everywhere.
+
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
@@ -90,15 +108,16 @@ Features (unchanged):
 
 ---
 
-## If you already have v1–v5 set up — the short update path (5 minutes)
+## If you already have v1–v7 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v7` → **Commit changes**.
+   drag in all 6 files from `song-pool-v8` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules — REQUIRED again this time.** The note-delete fix lives in the rules,
-   not the code. Open `firestore.rules` from this download, make sure
-   `you@example.com` near the top is still YOUR email, then Firebase console →
+2. **Firebase rules — REQUIRED again this time.** The case-insensitive owner
+   check lives in the rules, not the code. Open `firestore.rules` from this
+   download, make sure `you@example.com` near the top is still YOUR email, then
+   Firebase console →
    Firestore Database → Rules → select all → paste → **Publish**.
 3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
    your existing projects, team and notes carry over.
@@ -185,8 +204,13 @@ which numbered test step fails.
    Then, on a private note of yours, tap **Share** (no editing needed): search
    the other account by name, tap them — it should disappear from your private
    view as "shared with …" and show up in their **Shared with me** tab. Unshare
-   it from the same panel and confirm it's private again. Finally **Delete** a
-   throwaway note of yours — it should delete cleanly (no "Not allowed").
+   it from the same panel and confirm it's private again. On the public note,
+   **Copy link**, paste it into a new tab — you should land back on Notes with
+   that note highlighted. Finally **Delete** a throwaway note of yours — it
+   should vanish from the list immediately (no refresh, no "Not allowed").
+   Then check your profile: Edit profile → fill in an Instagram **@handle** →
+   Save → **View public profile** — the IG icon should sit under your email and
+   open your Instagram. Name and email should now have clear space between them.
 9. Resize the browser / try your phone: everything should reflow cleanly,
    the tracklist scrolls sideways on small screens instead of breaking.
 

@@ -399,6 +399,47 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .rise{animation:rise .35s ease both}
 
+/* ---------- v8: name/email spacing + social icons + note links ---------- */
+/* The pill text wrapper was a bare inline <span> with a <br> — name and email
+   sat on adjacent lines with no gap. Stack them as blocks with real space. */
+.pf-who-txt{display:flex;flex-direction:column;line-height:1.25;min-width:0}
+.pf-pill .pf-name{line-height:1.25}
+.pf-pill .pf-sub{display:block;margin-top:3px;line-height:1.3}
+/* Profile head + popover: email gets its own breathing room under the name. */
+.pf-head .pf-meta b{display:block;line-height:1.15}
+.pf-head .pf-meta .pf-email{margin-top:5px;line-height:1.4}
+.pf-head .pf-meta div.pf-email{font-size:12.5px}
+.pm-who{min-width:0;flex:1}
+.pm-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
+.pm-email{display:block;margin-top:4px;line-height:1.4;color:var(--mute);font-family:var(--mono);font-size:11px;overflow-wrap:anywhere}
+.pm-head .pm-comp{margin-top:9px}
+/* Friend / request / search rows: name, then email with a gap, then socials. */
+.row .grow b{line-height:1.3}
+.row small{display:block;margin-top:3px;line-height:1.4}
+/* Social icons — monogram chips that match the acid-lime house style. */
+.pf-socials{display:inline-flex;flex-wrap:wrap;gap:7px;margin-top:9px;vertical-align:middle}
+.pf-social{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--ink)}
+.pf-social-ic{display:inline-flex;align-items:center;justify-content:center;min-width:30px;height:30px;padding:0 6px;
+  border:1px solid var(--line-strong);border-radius:999px;background:var(--card2);color:var(--acid);
+  font-family:var(--mono);font-weight:700;font-size:10.5px;letter-spacing:.5px;transition:.15s}
+.pf-social:hover .pf-social-ic{border-color:var(--acid);background:var(--acid);color:#0a0a0b;transform:translateY(-1px)}
+.pf-social-h{font-family:var(--mono);font-size:11.5px;color:var(--mute);overflow-wrap:anywhere}
+.pf-social:hover .pf-social-h{color:var(--acid)}
+.row .pf-socials{margin-top:6px}
+/* Editor: the socials fields. */
+.pf-social-edit{border:1px solid var(--line);border-radius:var(--radius-sm);padding:14px 16px;margin:4px 0 16px;background:rgba(200,255,22,.03)}
+.pf-social-edit-h{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--acid);margin-bottom:12px}
+.pf-soc-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.pf-soc-row:last-of-type{margin-bottom:2px}
+.pf-soc-lab{display:inline-flex;align-items:center;gap:9px;min-width:148px;font-family:var(--mono);font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--ink)}
+.pf-soc-row input{flex:1;margin-top:0}
+@media (max-width:560px){.pf-soc-lab{min-width:118px}.pf-soc-row{gap:9px}}
+/* Public note link row + deep-link flash. */
+.note-linkrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
+.note-link{font-family:var(--mono);font-size:11.5px;color:var(--acid);border:1px dashed var(--line-strong);border-radius:8px;
+  padding:6px 10px;background:rgba(200,255,22,.04);overflow-wrap:anywhere;flex:1;min-width:180px}
+.note-card.note-flash{outline:3px solid var(--acid);outline-offset:2px;box-shadow:0 0 0 6px rgba(200,255,22,.18),var(--shadow-sm)}
+
 /* ---------- responsive ---------- */
 @media (max-width:1000px){.tip{margin-left:0;max-width:none}}
 @media (max-width:900px){.dmgrid{grid-template-columns:minmax(0,1fr)}}
