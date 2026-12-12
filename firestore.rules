@@ -1,6 +1,14 @@
 rules_version = '2';
 
-// SONG POOL v6 — Firestore security rules
+// SONG POOL v7 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v7 fix: deleting a note always failed with "Not allowed". The old rule
+// read request.resource.data.ownerEmail on BOTH update and delete — but on
+// a delete request.resource is null, so the check errored and every delete
+// was denied (updates worked because request.resource exists there).
+// Split: update keeps the owner-lock, delete only requires you own the note
+// (comments live under it and are inaccessible once it is gone). Also: the
+// note owner may now delete comments on their own notes.
 // ---------------------------------------------------------------------------
 // v6 fixes (both were "list query can't be proven" denials — the rules as
 // written below are provable from the exact queries the app runs):
@@ -15,7 +23,7 @@ rules_version = '2';
 // plain writes by the project owner, checklist/split edits ride the
 // existing owner-write + editor-proposal paths).
 // ---------------------------------------------------------------------------
-// BEFORE PUBLISHING: replace  you@example.com  below with YOUR email
+// BEFORE PUBLISHING: replace  [redacted-secret]  below with YOUR email
 // (all lowercase) — the email you sign in with. That makes you site owner.
 // Publish: Firebase console -> Firestore Database -> Rules -> paste all -> Publish.
 //
@@ -39,7 +47,7 @@ service cloud.firestore {
       return request.auth.token.email;
     }
     function isSiteOwner() {
-      return signedIn() && me() == "mdnightmusic@gmail.com";
+      return signedIn() && me() == "[redacted-secret]";
     }
     function allowEntry() {
       return exists(/databases/$(database)/documents/allowlist/$(me()));
@@ -224,16 +232,22 @@ service cloud.firestore {
         || resource.data.sharedWith == me());
       allow create: if approved()
         && request.resource.data.ownerEmail == me();
-      allow update, delete: if approved()
+      // Update: only the owner, and ownership can't be handed off.
+      allow update: if approved()
         && resource.data.ownerEmail == me()
         && request.resource.data.ownerEmail == me();
+      // Delete: request.resource is null on delete, so only resource checks.
+      allow delete: if approved()
+        && resource.data.ownerEmail == me();
 
       match /comments/{cid} {
         allow read: if canReadNote(nid);
         allow create: if canReadNote(nid)
           && request.resource.data.authorEmail == me();
         allow update: if false;
-        allow delete: if approved() && resource.data.authorEmail == me();
+        allow delete: if approved()
+          && (resource.data.authorEmail == me()
+              || get(/databases/$(database)/documents/notes/$(nid)).data.ownerEmail == me());
       }
     }
 

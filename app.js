@@ -256,6 +256,7 @@ async function ensureProfile() {
       displayName: existing.displayName || user.displayName || email.split("@")[0],
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
+      accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
       updatedAt: serverTimestamp()
     };
     await setDoc(ref, data, { merge: true });
@@ -269,16 +270,42 @@ async function saveMyProfile(patch) {
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
     photoURL: safeUrl(patch.photoURL ?? myProfile.photoURL),
-    bannerURL: safeUrl(patch.bannerURL ?? myProfile.bannerURL)
+    bannerURL: safeUrl(patch.bannerURL ?? myProfile.bannerURL),
+    accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16")
   };
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
   paintWho();
 }
+
+/* v7 profile helpers: completeness + accent swatches + display initials. */
+function profileCompleteness(p) {
+  p = p || {};
+  let n = 0;
+  if ((p.displayName || "").trim()) n++;
+  if ((p.bio || "").trim()) n++;
+  if ((p.location || "").trim()) n++;
+  if ((p.link || "").trim()) n++;
+  if (safeUrl(p.photoURL)) n++;
+  if (safeUrl(p.bannerURL)) n++;
+  return { done: n, total: 6, pct: Math.round(n / 6 * 100) };
+}
+function initialsOf(name) {
+  return String(name || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+}
+const PROFILE_SWATCHES = ["#c8ff16", "#ff5a2a", "#ffb224", "#3dff7a", "#7dd3fc", "#f2f2e9"];
+function avatarHTMLSwatch(pr, label, cls = "") {
+  const url = pr && safeUrl(pr.photoURL);
+  const sw = pr && pr.accent && /^#[0-9a-f]{6}$/i.test(pr.accent) ? pr.accent : "";
+  const bg = sw ? `background:${sw};border-color:${sw}` : "";
+  const fg = sw && sw.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
+  return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
+}
+
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTML(myProfile, name)}<span><span class="pf-name">${esc(name)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span><span class="pf-name">${esc(name)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
 }
 function displayLabel(em, profiles = {}) {
   const pr = profiles[em]; return (pr && pr.displayName) || (em === email ? myName : "") || em;
@@ -391,10 +418,17 @@ function closeProfilePop() {
 }
 function profileEditorHTML() {
   const p = myProfile || {};
+  const comp = profileCompleteness(p);
   return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
-    <div class="pf-head">${avatarHTML(p, myName || email, "lg")}
+    <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
       <div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div></div></div>
-    <div class="exp-pad" style="padding-top:16px">
+    <div class="pf-strip">
+      <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
+        <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
+      <div class="pf-preview"><span class="pf-preview-label">LIVE PREVIEW</span>
+        <span class="pf-pill" style="pointer-events:none">${avatarHTMLSwatch(p, myName || email)}<span><span class="pf-name">${esc(myName || email)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span></span></div>
+    </div>
+    <div class="exp-pad" style="padding-top:6px">
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
@@ -405,7 +439,11 @@ function profileEditorHTML() {
         <label class="button filebtn" style="margin:0">Upload picture<input id="pfPhotoFile" type="file" accept="image/*" hidden></label>
         <button type="button" class="small" id="pfPhotoClear">Remove</button></div>
       <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://… (or upload below)"></label>
-      <label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
+      <div class="imgprev"><label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
+        <button type="button" class="small" id="pfBannerClear">Remove banner</button></div>
+      <label style="margin-top:14px">Avatar accent
+        <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}</span>
+        <span class="note" style="margin-top:2px">Colour behind your initials when you have no picture. The acid lime is the house colour.</span></label>
       <div class="note" style="margin-top:10px">Uploads are resized in your browser and saved to your profile. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
       <p id="pfMsg" class="msg"></p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
@@ -427,9 +465,37 @@ function openProfileEditor() {
   profilePopCleanup = close;
   const bannerPrev = () => { const el = $("#pfBannerPrev"); if (el) el.style.backgroundImage = safeUrl($("#pfBanner").value.trim()) ? `url('${safeUrl($("#pfBanner").value.trim())}')` : ""; };
   const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim() }, $("#pfName").value || myName, "md"); };
-  $("#pfPhoto").addEventListener("input", photoPrev);
-  $("#pfBanner").addEventListener("input", bannerPrev);
-  $("#pfName").addEventListener("input", photoPrev);
+  let pickedAccent = (myProfile && myProfile.accent) || "#c8ff16";
+  wrap._pickedAccent = pickedAccent;
+  const paintEditorPreview = () => {
+    const strip = wrap.querySelector(".pf-preview .pf-pill");
+    if (strip) strip.innerHTML = `${avatarHTMLSwatch({ photoURL: $("#pfPhoto").value.trim(), accent: pickedAccent }, $("#pfName").value || myName)}<span><span class="pf-name">${esc($("#pfName").value || myName)}</span><br><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">\u25be</span>`;
+    const headAv = wrap.querySelector(".pf-head .pf-avatar");
+    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, $("#pfName") ? ($("#pfName").value || myName) : myName, "lg");
+    const comp = profileCompleteness({
+      displayName: $("#pfName") ? $("#pfName").value : myName,
+      bio: $("#pfBio") ? $("#pfBio").value : "",
+      location: $("#pfLoc") ? $("#pfLoc").value : "",
+      link: $("#pfLink") ? $("#pfLink").value : "",
+      photoURL: $("#pfPhoto") ? $("#pfPhoto").value : "",
+      bannerURL: $("#pfBanner") ? $("#pfBanner").value : ""
+    });
+    const bar = $("#pfCompBar"); if (bar) bar.style.width = comp.pct + "%";
+    const val = wrap.querySelector(".pf-strip-val");
+    if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
+  };
+  $("#pfPhoto").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
+  $("#pfBanner").addEventListener("input", () => { bannerPrev(); paintEditorPreview(); });
+  $("#pfName").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
+  ["pfBio", "pfLoc", "pfLink"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", paintEditorPreview); });
+  wrap.querySelectorAll("[data-swatch]").forEach(b => b.onclick = () => {
+    pickedAccent = b.dataset.swatch; wrap._pickedAccent = pickedAccent;
+    wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x === b));
+    paintEditorPreview();
+  });
+  const bannerClearBtn = $("#pfBannerClear");
+  if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerPrev(); paintEditorPreview(); };
+  paintEditorPreview();
   $("#pfPhotoFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
     try { $("#pfPhoto").value = await fileToDataUrl(f, 512); photoPrev(); } catch (err) { toast(err.message, true); }
@@ -445,7 +511,8 @@ function openProfileEditor() {
     try {
       await saveMyProfile({
         displayName: $("#pfName").value, bio: $("#pfBio").value, location: $("#pfLoc").value,
-        link: $("#pfLink").value, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value
+        link: $("#pfLink").value, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value,
+        accent: wrap._pickedAccent || pickedAccent
       });
       toast("Profile saved."); close();
     } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
@@ -459,15 +526,20 @@ function openProfileMenu() {
   const pop = document.createElement("div");
   pop.id = "profilePop"; pop.className = "expbox popup";
   pop.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(320px,calc(100vw - 24px))`;
+  const comp = profileCompleteness(myProfile);
   pop.innerHTML = `
-    <div style="display:flex;gap:12px;align-items:center;padding:16px 18px;border-bottom:2px solid var(--ink)">
-      ${avatarHTML(myProfile, myName || email, "md")}
-      <div style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(myName || email)}</b>
-      <small style="color:var(--mute);font-family:var(--mono);font-size:11px;overflow-wrap:anywhere">${esc(email)}</small></div></div>
-    <button type="button" class="p-row" id="pmEdit">✎ Edit profile</button>
-    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">View public profile</a>
-    <a class="p-row" href="#/friends" style="text-decoration:none">Friends</a>
-    <button type="button" class="p-row" id="pmOut">Sign out</button>`;
+    <div class="pm-head">
+      ${avatarHTMLSwatch(myProfile, myName || email, "md")}
+      <div style="min-width:0;flex:1"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(myName || email)}</b>
+      <small style="color:var(--mute);font-family:var(--mono);font-size:11px;overflow-wrap:anywhere">${esc(email)}</small>
+      <div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
+      <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div></div></div>
+    <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, links</small></span></button>
+    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
+    <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
+    <a class="p-row" href="#/messages" style="text-decoration:none">✉<span>Messages<small>conversations</small></span></a>
+    <a class="p-row" href="#/notes" style="text-decoration:none">☰<span>Notes<small>mine, shared, drafts</small></span></a>
+    <button type="button" class="p-row danger-item" id="pmOut">→<span>Sign out<small>${esc(email)}</small></span></button>`;
   document.body.appendChild(pop);
   const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; };
   const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
@@ -477,6 +549,7 @@ function openProfileMenu() {
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
   $("#pmView").onclick = cleanup;
   pop.querySelector('a[href="#/friends"]').onclick = cleanup;
+  pop.querySelectorAll('a[href="#/messages"], a[href="#/notes"]').forEach(a => a.onclick = cleanup);
   $("#pmOut").onclick = () => { cleanup(); signOut(auth); };
 }
 function renderLayout() {
@@ -1206,25 +1279,47 @@ function renderFriends() {
 function renderMyProfilePage() {
   const p = myProfile || {};
   const link = linkHref(p.link);
+  const comp = profileCompleteness(p);
+  const myProjects = projects.length;
+  const myNotes = null; /* live count painted post-load below */
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
     <h2>Profile</h2><p class="sub">What approved teammates see when they find you</p>
-    <div class="card flush" style="padding:0;overflow:hidden">
+    <div class="card flush rise" style="padding:0;overflow:hidden">
       <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
-      <div class="pf-head">${avatarHTML(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div></div></div>
-      ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : ""}
+      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}</b><div>${esc(email)}</div>
+        <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
+      ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
         ${p.location ? `<span>◎ ${esc(p.location)}</span>` : ""}
         ${link ? `<span>↗ <a href="${esc(link)}" target="_blank" rel="noopener">${esc(p.link)}</a></span>` : ""}
         <span>member · ${esc(access || "")}</span>
+        <span>SIGN-IN <span style="color:var(--acid)">${esc((user && user.providerData && user.providerData[0] && user.providerData[0].providerId) || "email")}</span></span>
       </div>
+      <section class="meters pf-meters" aria-label="Profile stats">
+        <div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>
+        <div class="m"><label>Projects</label><div class="v">${myProjects}</div><div class="h">on your list</div></div>
+        <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
+        <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
+      </section>
       <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap">
         <button class="hot" id="viewEditBtn">Edit profile</button>
         <a class="button" href="#/friends"><button>Find friends</button></a>
         <a class="button" href="#/messages"><button>Messages</button></a>
+        <a class="button" href="#/notes"><button>Notes</button></a>
       </div>
     </div>`;
   $("#viewEditBtn").onclick = openProfileEditor;
+  const bioLink = $("#bioEditLink"); if (bioLink) bioLink.onclick = openProfileEditor;
+  /* live counts (best-effort; rules already allow these exact queries) */
+  try {
+    onSnapshot(query(collection(db, "notes"), where("ownerEmail", "==", email)), snap => {
+      const el = $("#pfNoteCount"); if (el) el.textContent = snap.size;
+    }, () => {});
+    onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
+      const el = $("#pfDmCount"); if (el) el.textContent = snap.size;
+    }, () => {});
+  } catch (_) {}
 }
 
 /* ---------- MESSAGES: DMs + send projects ---------- */
@@ -1356,7 +1451,13 @@ function renderMessages(openWith = null) {
   if (active) paintChat();
 }
 
-/* ---------- NOTES + comments ---------- */
+/* ---- NOTES + comments ------------------------------------------------
+   v7: a note owner can now share the note AFTER creating it. The Share
+   button on your own cards opens an inline panel: pick a person (live
+   search by display name or email, avatars shown), unshare, make public,
+   or make private. The document model is unchanged (visibility +
+   sharedWith), so the v6 rules already allow these writes — owners
+   updating their own notes. */
 const NOTE_CATEGORIES = ["General", "Lyrics", "Session", "Business", "Promo"];
 function parseTags(s) {
   return String(s || "").split(/[\s,]+/).map(x => x.replace(/^#/, "").toLowerCase()).filter(Boolean).slice(0, 8);
@@ -1470,10 +1571,12 @@ function renderNotes() {
         <div class="links" style="margin-top:10px">
           <button class="small" data-open="${esc(n.id)}">Comments</button>
           ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "📌 Pin"}</button>
+          <button class="small ${n.visibility === "shared" ? "hot" : ""}" data-share="${esc(n.id)}">${n.visibility === "shared" ? "✉ Shared — manage" : "Share"}</button>
           <button class="small" data-edit="${esc(n.id)}">Edit</button>
           ${isDraft(n) ? `<button class="small ok" data-publish="${esc(n.id)}">Publish</button>` : ""}
           <button class="small danger" data-del="${esc(n.id)}">Delete</button>` : ""}
         </div>
+        <div data-sharepanel="${esc(n.id)}" style="display:none"></div>
         <div data-comments="${esc(n.id)}" style="display:none"></div>
       </article>`).join("")
       : `<div class="empty">${q || catF ? "No notes match that search." : tab === "drafts" ? "No drafts yet — pick Draft in the form to park one here." : tab === "pinned" ? "Nothing pinned yet — pin a note to keep it at the top." : "No notes here yet. Write your first one on the left."}</div>`;
@@ -1481,6 +1584,7 @@ function renderNotes() {
       if (!confirmClick(b, "Delete note?")) return;
       try { await deleteDoc(doc(db, "notes", b.dataset.del)); toast("Note deleted."); } catch (err) { toast(errText(err), true); }
     });
+    el.querySelectorAll("[data-share]").forEach(b => b.onclick = () => toggleSharePanel(b.dataset.share));
     el.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
       const n = noteById(b.dataset.pin); if (!n) return;
       try { await updateDoc(doc(db, "notes", n.id), { pinned: !n.pinned, updatedAt: serverTimestamp() }); } catch (err) { toast(errText(err), true); }
@@ -1535,6 +1639,111 @@ function renderNotes() {
       resetForm();
     } catch (err) { toast(errText(err), true); }
   }); };
+
+  /* --- v7 share panel (share/unshare an existing note) --- */
+  let noteProfiles = {}, noteProfilesPromise = null;
+  const ensureNoteProfiles = () => {
+    if (!noteProfilesPromise) noteProfilesPromise = loadProfiles().then(m => { noteProfiles = m; }).catch(() => {});
+    return noteProfilesPromise;
+  };
+  const noteById2 = id => byId.get(id);
+  async function setNoteSharing(noteId, patch, msg) {
+    const n = noteById2(noteId);
+    try {
+      await updateDoc(doc(db, "notes", noteId), { ...patch, updatedAt: serverTimestamp() });
+      if (n) Object.assign(n, patch);
+      toast(msg);
+      paint();
+      return true;
+    } catch (err) { toast(errText(err), true); return false; }
+  }
+  function sharePanelEl(noteId) { return document.querySelector(`[data-sharepanel="${CSS.escape(noteId)}"]`); }
+  function closeSharePanel(noteId) {
+    const p = sharePanelEl(noteId);
+    if (p) { p.style.display = "none"; p.innerHTML = ""; }
+  }
+  function toggleSharePanel(noteId) {
+    const n = noteById2(noteId); if (!n) return;
+    const panel = sharePanelEl(noteId); if (!panel) return;
+    if (panel.style.display !== "none" && panel.innerHTML) { closeSharePanel(noteId); return; }
+    panel.style.display = "";
+    renderSharePanel(n);
+  }
+  function renderSharePanel(n) {
+    const panel = sharePanelEl(n.id); if (!panel) return;
+    const shared = n.visibility === "shared";
+    const who = shared && n.sharedWith ? noteProfiles[n.sharedWith] : null;
+    panel.innerHTML = `
+      <div class="sharepanel">
+        <div class="sharepanel-h">SHARE THIS NOTE</div>
+        ${shared ? `<div class="share-now">${avatarFor(n.sharedWith, noteProfiles)}<div class="grow"><b>${esc((who && who.displayName) || n.sharedWith)}</b><small>${esc(n.sharedWith)}</small></div>
+          <button type="button" class="small danger" data-unshare>Unshare</button></div>
+          <p class="note" style="margin-top:8px">Shared only with them. To change who sees it, unshare first, then share with someone else.</p>`
+          : n.visibility === "public" ? `<p class="note" style="margin-top:0">This note is <b>public</b> \u2014 every approved member can see it. Sharing with one person makes it private to just them.</p>`
+          : isDraft(n) ? `<p class="note" style="margin-top:0">Drafts stay private until published. Share one and it leaves Drafts as a shared note.</p>`
+          : `<p class="note" style="margin-top:0">Currently private \u2014 only you can see it.</p>`}
+        <form class="shareform">
+          <input type="search" data-shareq placeholder="Search display name or email\u2026" aria-label="Search people to share with" autocomplete="off">
+          <button type="submit" class="hot">Share</button>
+        </form>
+        <div class="suggest" data-sharesug style="display:none"></div>
+        <div class="share-actions">
+          ${n.visibility !== "public" ? `<button type="button" class="small" data-make-public>\U0001F310 Make public</button>` : ""}
+          ${n.visibility !== "private" ? `<button type="button" class="small" data-make-private>\U0001F512 Make private</button>` : ""}
+          <button type="button" class="small" data-share-msg>Open in Messages</button>
+        </div>
+        <p class="msg" data-sharemsg></p>
+      </div>`;
+    const qEl = panel.querySelector("[data-shareq]");
+    const sugEl = panel.querySelector("[data-sharesug]");
+    const msgEl = panel.querySelector("[data-sharemsg]");
+    const setMsg = (t, bad = true) => { if (msgEl) { msgEl.textContent = t; msgEl.className = "msg" + (bad ? " bad" : " ok"); } };
+    let debounce = null;
+    const doShare = async em => {
+      const target = String(em || "").trim().toLowerCase();
+      if (!/^\S+@\S+\.\S+$/.test(target)) return setMsg("That doesn't look like an email yet \u2014 pick a person or type a full email.");
+      if (target === email) return setMsg("That's you \u2014 this note is already yours.");
+      setMsg("");
+      const ok = await setNoteSharing(n.id, { visibility: "shared", sharedWith: target }, `Shared with ${target}. They'll see it under "Shared with me".`);
+      if (!ok) setMsg("Couldn't save the share. Check your connection and try again.");
+      closeSharePanel(n.id);
+    };
+    const renderSug = async () => {
+      const q = qEl.value.trim().toLowerCase();
+      if (!q) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
+      await ensureNoteProfiles();
+      const hits = Object.values(noteProfiles).filter(u => u.email !== email && (((u.displayName || "").toLowerCase().includes(q)) || ((u.email || "").toLowerCase().includes(q)))).slice(0, 6);
+      if (!hits.length) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
+      sugEl.innerHTML = hits.map(u => { const em = (u.email || "").toLowerCase(); return `<button type="button" class="s-row" data-pick="${esc(em)}">${avatarHTML(u, u.displayName || em, "sm")}<span style="min-width:0"><b>${esc(u.displayName || em)}</b><small>${esc(em)}</small></span></button>`; }).join("");
+      sugEl.style.display = "";
+      sugEl.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => doShare(b.dataset.pick));
+    };
+    qEl.addEventListener("input", () => { clearTimeout(debounce); debounce = setTimeout(renderSug, 180); });
+    qEl.addEventListener("blur", () => { setTimeout(() => { sugEl.style.display = "none"; }, 200); });
+    panel.querySelector(".shareform").onsubmit = ev => { ev.preventDefault(); doShare(qEl.value); };
+    const un = panel.querySelector("[data-unshare]");
+    if (un) un.onclick = async () => { await setNoteSharing(n.id, { visibility: "private", sharedWith: null }, "Unshared \u2014 back to private."); closeSharePanel(n.id); };
+    const pub = panel.querySelector("[data-make-public]");
+    if (pub) pub.onclick = async () => { await setNoteSharing(n.id, { visibility: "public", sharedWith: null }, "Note is now public to approved members."); closeSharePanel(n.id); };
+    const priv = panel.querySelector("[data-make-private]");
+    if (priv) priv.onclick = async () => { await setNoteSharing(n.id, { visibility: "private", sharedWith: null }, "Note is now private."); closeSharePanel(n.id); };
+    const msgBtn = panel.querySelector("[data-share-msg]");
+    if (msgBtn) msgBtn.onclick = () => {
+      const target = (n.visibility === "shared" && n.sharedWith) ? n.sharedWith : qEl.value.trim().toLowerCase();
+      if (/^\S+@\S+\.\S+$/.test(target)) { location.hash = "#/messages/" + encodeURIComponent(target); }
+      else setMsg("Search or type an email first, then open Messages.");
+    };
+    ensureNoteProfiles().then(() => {
+      if (!panel.isConnected) return;
+      const nn = noteById2(n.id); if (!nn) return;
+      const qVal = qEl.value;
+      renderSharePanel(nn);
+      const np = sharePanelEl(nn.id);
+      const q2 = np && np.querySelector("[data-shareq]");
+      if (q2 && qVal) { q2.value = qVal; q2.focus(); }
+    });
+  }
+
   function toggleComments(noteId) {
     const wrap = document.querySelector(`[data-comments="${CSS.escape(noteId)}"]`); if (!wrap) return;
     if (wrap.style.display !== "none") { wrap.style.display = "none"; wrap.innerHTML = ""; return; }

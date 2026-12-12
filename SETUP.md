@@ -1,9 +1,33 @@
-# SONG POOL v6 — setup & update guide
+# SONG POOL v7 — setup & update guide
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
 
-**What's new in v6 (this update):**
+**What's new in v7 (this update):**
+- **Share a note AFTER creating it** — your own note cards now have a **Share**
+  button. Just tap
+  **Share** on any of your notes, search a person by display name or email
+  (avatars shown), and tap them — the note becomes shared with just that
+  person, live in their **Shared with me** tab. The same panel shows who it's
+  currently shared with (with **Unshare**), plus **Make public** / **Make
+  private**, and an **Open in Messages** shortcut. Works on drafts too
+  (sharing one publishes it as a shared note).
+- **Deleting a note now works** — the old rules read `request.resource`
+  (which is null on a delete), so *every* note delete was denied with
+  "Not allowed". Split into separate update/delete rules; owners can delete
+  their notes (and remove comments on them). **Publish the new
+  `firestore.rules`** for this one too — code alone can't change it.
+- **Profile revamp** — top-right pill dropdown gets a completeness meter and
+  quick-jump rows (Edit profile / View profile / Friends / Messages / Notes).
+  The editor now has a **live preview** (banner + pill as you type), an
+  **avatar accent colour** picker (your initials get a coloured background
+  when you have no picture; acid lime is the house default), a **Remove
+  banner** button, and a **completeness bar**. The Profile page itself adds a
+  stats strip — completeness %, projects, notes and messages counts — plus
+  your role badge and sign-in provider, and an inline "add a bio" prompt when
+  your bio is empty. Existing profiles (picture/banner/bio) carry over.
+
+**What's new in v6 (previous update):**
 - **Messages "Not allowed" FIXED** — the conversation list rule demanded proof of
   the doc ID, which a list query physically cannot provide, so Firestore denied the
   whole pane. The rule now only requires "you are a participant" (provable from the
@@ -61,10 +85,10 @@ Features (unchanged):
 ## If you already have v1–v5 set up — the short update path (5 minutes)
 
 1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
-   drag in all 6 files from `song-pool-v6` → **Commit changes**.
+   drag in all 6 files from `song-pool-v7` → **Commit changes**.
    (Same filenames — they replace the old ones. Make sure it's
    `firebase-config.js`, not `firebase-config (1).js`.)
-2. **Firebase rules — REQUIRED this time.** The Messages fix lives in the rules,
+2. **Firebase rules — REQUIRED again this time.** The note-delete fix lives in the rules,
    not the code. Open `firestore.rules` from this download, make sure
    `you@example.com` near the top is still YOUR email, then Firebase console →
    Firestore Database → Rules → select all → paste → **Publish**.
@@ -150,6 +174,11 @@ which numbered test step fails.
    toast. Pin it, edit it, add tags, set a category, link it to a project, search for
    a word in it. Save one as a **Draft** (check the Drafts tab), then Publish it.
    Write a public one and one shared with the other account. Comment on their note.
+   Then, on a private note of yours, tap **Share** (no editing needed): search
+   the other account by name, tap them — it should disappear from your private
+   view as "shared with …" and show up in their **Shared with me** tab. Unshare
+   it from the same panel and confirm it's private again. Finally **Delete** a
+   throwaway note of yours — it should delete cleanly (no "Not allowed").
 9. Resize the browser / try your phone: everything should reflow cleanly,
    the tracklist scrolls sideways on small screens instead of breaking.
 

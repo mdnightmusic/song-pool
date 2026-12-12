@@ -1,5 +1,5 @@
 /* ============================================================
-   SONG POOL v5 — FULL UNDERGROUND
+   SONG POOL v7 — FULL UNDERGROUND (v6 + notes share panel + profile revamp)
    Near-black charcoal, acid-lime accent, harsh borders, grain +
    scanline texture, mono/space-grotesk display type, glass-dark
    cards. Layout order preserved (the PEREGRINE page the Commander
@@ -107,6 +107,27 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .imgprev img{width:56px;height:56px;object-fit:cover;border:1px solid var(--line-strong)}
 .imgprev .bannerprev img{width:120px;height:56px}
 .filebtn{display:inline-flex;align-items:center;cursor:pointer}
+/* v7 profile revamp */
+.pf-strip{display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(200,255,22,.05),transparent)}
+.pf-strip-label{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:1.6px;color:var(--mute);text-transform:uppercase}
+.pf-strip-val{font-family:var(--display);font-weight:700;font-size:20px;line-height:1.1}
+.pf-strip-val span{font-size:13px;color:var(--mute)}
+.pf-preview{display:inline-flex;gap:10px;align-items:center}
+.pf-preview-label{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:1.6px;color:var(--mute);text-transform:uppercase}
+.pf-swatches{display:inline-flex;gap:8px;flex-wrap:wrap;margin-top:6px}
+.pf-swatch{width:32px;height:32px;min-height:32px;border-radius:50%;border:2px solid var(--line-strong);cursor:pointer;padding:0;transition:.15s}
+.pf-swatch:hover{transform:scale(1.12)}
+.pf-swatch.on{border-color:var(--ink);box-shadow:0 0 0 3px rgba(242,242,233,.25)}
+.pm-head{display:flex;gap:12px;align-items:flex-start;padding:16px 18px;border-bottom:2px solid var(--ink)}
+.pm-comp{font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:1.4px;color:var(--acid);margin-top:6px;text-transform:uppercase}
+.popup .p-row span{min-width:0}
+.popup .p-row small{display:block;color:var(--mute);font-family:var(--mono);font-size:11px;text-transform:none;letter-spacing:0}
+.pf-roleline{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
+.pf-helper{font-family:var(--mono);font-size:11px;color:var(--mute);text-transform:uppercase;letter-spacing:1px}
+.pf-bio-empty{color:var(--mute);font-style:italic}
+.pf-meters{margin:18px 18px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:800px){.pf-meters{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-strip{justify-content:flex-start}}
+
 
 /* ---------- type ---------- */
 h2{font-family:var(--display);font-weight:700;font-size:34px;margin:28px 0 4px;letter-spacing:.2px;text-transform:uppercase}
@@ -330,6 +351,20 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .note-card h3{font-size:21px;margin-bottom:4px}
 .note-card .meta{font-size:11px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:1px;margin-bottom:6px;font-family:var(--mono)}
 .note-body{line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* v7 notes share panel */
+.sharepanel{border:1px solid var(--line-strong);border-left:4px solid var(--acid);background:#0c0c0e;border-radius:var(--radius-sm);padding:14px 16px;margin-top:12px}
+.sharepanel-h{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:1.6px;color:var(--acid);text-transform:uppercase;margin-bottom:10px}
+.share-now{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.share-now .grow{flex:1;min-width:0}
+.share-now small{display:block;color:var(--mute);font-family:var(--mono);font-size:11px;overflow-wrap:anywhere}
+.share-who{color:var(--dim);text-transform:none;letter-spacing:0}
+.shareform{display:flex;gap:8px;margin-top:10px}
+.shareform input{flex:1;min-width:140px}
+.shareform button{flex:none}
+.share-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.sharepanel .suggest{margin-top:6px}
+.sharepanel .msg{margin-top:8px}
 .note-tags{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
 .tag{border:1px solid var(--line-strong);background:var(--card2);color:var(--mute);font-family:var(--mono);font-size:11px;padding:3px 9px;min-height:28px;border-radius:2px;text-transform:none;letter-spacing:0}
 .tag:hover{background:rgba(200,255,22,.12);color:var(--acid);border-color:var(--acid)}
