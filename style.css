@@ -624,6 +624,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .songtile .t{padding:10px 12px 2px;font-weight:700;font-size:14px;overflow-wrap:anywhere}
 .songtile .m{padding:0 12px 8px;color:var(--mute);font-size:11.5px;font-family:var(--mono)}
 .songtile audio{width:100%;display:block}
+.songtile-actions{padding:0 12px 12px}
 .emptycover{display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#23231f,#111113 55%,rgba(200,255,22,.25));color:var(--mute);font-family:var(--mono);font-weight:700}
 .songtile .emptycover{width:100%;height:155px}
 .songcard .emptycover{border-radius:12px;flex:none}

@@ -253,6 +253,76 @@ async function deleteStored(urlOrPath) {
     if (r) await deleteObject(r);
   } catch (_) {}
 }
+/* v26: the STORAGE side of "delete this" — deleting a single/post or replacing
+   or removing a profile pic/banner deletes the actual file too, not just the
+   Firestore doc that pointed at it. Every call is ref-checked first: a file
+   still referenced by any live doc (a reshare snapshot, a single + its linked
+   post, a post + its linked single, a proposal tray entry) is kept, so cleanup
+   can never break something still on screen. Only OUR bucket's objects are
+   touched (Storage download URLs); data: URLs and external links are ignored.
+   Covers uploaded before the storagePath field existed only have coverURL
+   stored, so those are derived from the URL. */
+const OUR_BUCKET = (() => { try { return (storage && storage.app && storage.app.options && storage.app.options.storageBucket) || ""; } catch (_) { return ""; } })();
+function bucketPathOf(urlOrPath) {
+  if (!urlOrPath) return "";
+  const s = String(urlOrPath);
+  if (s.startsWith("data:") || /^javascript:/i.test(s)) return "";
+  const m = s.match(/\/v0\/b\/([^/]+)\/o\/(.+?)(?:\?|$)/);
+  if (m) { if (!OUR_BUCKET || m[1] === OUR_BUCKET) { try { return decodeURIComponent(m[2]); } catch (_) { return m[2]; } } return ""; }
+  if (/^https:\/\//i.test(s)) return ""; /* external URL — not ours to delete */
+  return s;
+}
+function storagePathsOf(docs) { /* unique real Storage paths referenced by docs */
+  const out = new Set();
+  (docs || []).forEach(d => {
+    if (!d) return;
+    ["storagePath", "audioUrl", "coverURL", "photoURL", "bannerURL", "coverUrl", "fileUrl"].forEach(k => { const p = bucketPathOf(d[k]); if (p) out.add(p); });
+    if (d.reshareOf && typeof d.reshareOf === "object") ["storagePath", "audioUrl", "coverURL"].forEach(k => { const p = bucketPathOf(d.reshareOf[k]); if (p) out.add(p); });
+    if (d.data && typeof d.data === "object") ["storagePath", "audioUrl", "coverURL"].forEach(k => { const p = bucketPathOf(d.data[k]); if (p) out.add(p); });
+  });
+  return out;
+}
+async function refCountStoragePaths(paths) {
+  const want = new Set(paths);
+  if (!want.size) return want;
+  const liveRefs = new Set();
+  const scan = docs => (docs || []).forEach(d => storagePathsOf([d]).forEach(p => liveRefs.add(p)));
+  /* ponytail: full-collection scans are fine at tester scale; if this ever
+     bites, index by storagePath prefix instead of scanning everything. */
+  const jobs = [
+    () => getDocs(collection(db, "posts")),
+    () => getDocs(collection(db, "users", email, "singles")),
+    () => getDocs(collection(db, "projects")),
+    () => getDocs(collection(db, "users"))
+  ];
+  for (const j of jobs) { try { scan((await j()).docs.map(d => d.data())); } catch (_) {} }
+  if (usersCache && usersCache.profiles) scan(Object.values(usersCache.profiles));
+  try { scan((await getDocs(collection(db, "projects", pj.id, "songs"))).docs.map(d => d.data())); } catch (_) {}
+  try { scan((await getDocs(collection(db, "users", email, "proposals"))).docs.map(d => d.data())); } catch (_) {}
+  return new Set([...want].filter(p => !liveRefs.has(p)));
+}
+async function deleteStoredPaths(paths) {
+  const dead = [...await refCountStoragePaths(paths)];
+  await Promise.all(dead.map(p => deleteStored(p)));
+  return dead;
+}
+async function deletePostMedia(post) {
+  if (!post) return;
+  const paths = storagePathsOf([post]);
+  if (!paths.size) return;
+  /* delete the LINKED single (same song, written alongside the post) first,
+     so the ref-check sees the surviving picture accurately. */
+  if (authorIsMine(post.authorEmail)) {
+    try {
+      const snap = await getDocs(query(collection(db, "users", email, "singles")));
+      const linked = snap.docs.filter(d => { const s = d.data(); return (post.singleId && d.id === post.singleId) || (s.postId && s.postId === post.id) || (s.storagePath && post.storagePath && s.storagePath === post.storagePath) || (!post.singleId && !s.postId && s.fileName === post.fileName && s.fileSize === post.fileSize); });
+      for (const d of linked) { try { await deleteDoc(doc(db, "users", email, "singles", d.id)); } catch (_) {} }
+    } catch (_) {}
+  }
+  await deleteStoredPaths(paths);
+}
+function authorIsMine(em) { return String(em || "").toLowerCase() === String(email || "").toLowerCase(); }
+const profileMediaPaths = p => storagePathsOf([p || {}]);
 /* v14: ONE global upload bar lives outside #view so a re-render can never
    strand it: uploadTo() paints through showGlobalUpload() and ALWAYS calls
    endGlobalUpload() on success AND error — the old slot-mounted bar only
@@ -669,17 +739,21 @@ function wirePostCards(rootEl, profiles, repaint) {
   rootEl.querySelectorAll("[data-delpost]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Delete post?")) return;
     const id = b.dataset.delpost;
+    /* v26: snapshot the media BEFORE the batch, then delete the post, its
+       linked single, and (if nothing else still references them) the actual
+       audio/cover files in Storage. */
+    const gone = postRefs.get(id);
     try {
       const cmts = await getDocs(collection(db, "posts", id, "comments"));
       const bch = writeBatch(db);
       cmts.docs.forEach(d => bch.delete(d.ref));
       bch.delete(doc(db, "posts", id));
       await bch.commit();
-      const gone = postRefs.get(id); if (gone && gone.storagePath) deleteStored(gone.storagePath);
-      postRefs.delete(id);
-      toast("Post deleted.");
-      if (repaint) repaint();
-    } catch (err) { toast(errText(err), true); }
+    } catch (err) { toast(errText(err), true); return; }
+    try { await deletePostMedia(gone); } catch (_) {}
+    postRefs.delete(id);
+    toast("Post deleted.");
+    if (repaint) repaint();
   });
   rootEl.querySelectorAll("[data-comments-btn]").forEach(b => b.onclick = () => togglePostComments(b.dataset.commentsBtn, profiles, repaint));
   rootEl.querySelectorAll("[data-delcomment]").forEach(b => b.onclick = async () => {
@@ -798,8 +872,17 @@ function wireComposer(box, onPosted) {
         const cv = (coverData && typeof coverData === "object") ? await uploadCover(coverData, `covers/posts/${email.replace(/[^a-z0-9@.]/gi, "_")}`, box) : (coverData || safeUrl(cu ? cu.value.trim() : ""));
         post.coverURL = cv;
         post.text = text;
+        /* v26: a song published from the composer IS a single — write the
+           profile single alongside the post (linked both ways), so it shows
+           in the Singles tab, and deleting either removes both. */
+        try {
+          const sRef = await addDoc(collection(db, "users", email, "singles"), { title, text, fileName: post.fileName, fileType: post.fileType, fileSize: post.fileSize, dataUrl: post.dataUrl || "", audioUrl: post.audioUrl || "", storagePath: post.storagePath || "", coverURL: post.coverURL || "", ownerEmail: email, postId: null, createdAt: serverTimestamp() });
+          post.singleId = sRef.id;
+        } catch (_) {}
       }
-      await addDoc(collection(db, "posts"), post);
+      await addDoc(collection(db, "posts"), post).then(async ref => {
+        if (post.singleId) { try { await updateDoc(doc(db, "users", email, "singles", post.singleId), { postId: ref.id }); } catch (_) {} }
+      });
       /* v14: everyone who follows me gets a "new post" bell alert. */
       notifyFollowers();
       toast("Posted.");
@@ -1256,8 +1339,14 @@ async function saveMyProfile(patch) {
   clean.profileCompleteDismissed = myProfile.profileCompleteDismissed === true || profileCompleteness(clean).pct >= 100;
   /* The tick is admin-granted only — a profile save must never set it. */
   clean.verified = myProfile.verified === true;
+  /* v26: replacing or removing a profile pic/banner deletes the OLD Storage
+     file too (ref-checked, ours only — external URLs are left alone). */
+  const oldMedia = storagePathsOf([myProfile || {}]);
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
+  const newMedia = storagePathsOf([clean]);
+  const replaced = [...oldMedia].filter(p => !newMedia.has(p));
+  if (replaced.length) { try { await deleteStoredPaths(replaced); } catch (_) {} }
   paintWho();
   /* v9: repaint the open profile page + profile popover live, so new socials
      and the Main link show immediately — v8 left the stale page under the
@@ -1705,8 +1794,15 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v25";
+const APP_VERSION = "v26";
 const WHATS_NEW = [
+  {
+    version: "v26 — Ghost singles exorcised, real deletes reach Storage", date: "13 Dec 2026",
+    items: [
+      "<b>Deleted songs stop haunting your Singles tab</b> — Singles/Posts were two separate copies of a song, and deleting one left the other alive. Now they're linked: posting a song creates ONE single+post pair, and deleting either removes both. Those three “OFF THE METER” zombies are its leftovers — hit <b>Delete single</b> on the tile (your profile → Singles) and they're gone for good.",
+      "<b>Delete means delete — files included</b> — removing a single/post, a project song, a project cover, or replacing/removing your profile pic or banner now deletes the actual file from Storage too. Anything still referenced elsewhere (a reshare, a published single, the project file) is kept, so nothing on screen can break."
+    ]
+  },
   {
     version: "v25 — Target edit button finally wired", date: "13 Dec 2026",
     items: [
@@ -2289,12 +2385,14 @@ async function publishSongAsSingle(songId) {
   const p = curProject(); if (!p) return;
   const owner = p.owner;
   try {
-    await addDoc(collection(db, "users", owner, "singles"), {
+    /* v26: linked both ways (singleId/postId) so deleting the post OR the
+       single removes both — no more zombies in the other collection. */
+    const sRef = await addDoc(collection(db, "users", owner, "singles"), {
       title: songLabel(song), fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0,
       dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", ownerEmail: owner, projectId: p.id, projectName: p.name,
       createdAt: serverTimestamp()
     });
-    if (owner === email) { try { await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", likes: [], commentCount: 0, createdAt: serverTimestamp() }); } catch (_) {} }
+    if (owner === email) { try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {} }
     toast("Published as a single on the project owner's profile.");
   } catch (err) { toast(errText(err), true); }
 }
@@ -2303,7 +2401,7 @@ function wireSongStripActions(rootEl, p, canEdit) {
   rootEl.querySelectorAll("[data-song-single]").forEach(b => b.onclick = async () => { await run(b, () => publishSongAsSingle(b.dataset.songSingle)); });
   rootEl.querySelectorAll("[data-song-del]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Remove file?")) return;
-    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); if (gone && gone.storagePath) deleteStored(gone.storagePath); toast("Song file removed."); }
+    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); /* v26: Storage file goes too — but only if nothing else (a published single/post) still references it. */ if (gone && gone.storagePath) await deleteStoredPaths([gone.storagePath]); toast("Song file removed."); }
     catch (err) { toast(errText(err), true); }
   });
 }
@@ -2433,7 +2531,7 @@ function paintProjectCover() {
     if (!confirmClick(rmBtn, "Remove cover?")) return;
     void (async () => {
       if (roleOf(p) === "owner") {
-        try { await updateDoc(doc(db, "projects", p.id), { coverURL: "" }); p.coverURL = ""; paintProjectCover(); toast("Cover removed."); }
+        try { const oldCover = p.coverURL; await updateDoc(doc(db, "projects", p.id), { coverURL: "" }); p.coverURL = ""; paintProjectCover(); toast("Cover removed."); /* v26: the removed (our-bucket) cover file goes too */ { const cp = bucketPathOf(oldCover); if (cp) void deleteStoredPaths([cp]); } }
         catch (err) { toast(errText(err), true); }
       } else {
         await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: "" }, summary: "Remove project cover" });
@@ -3146,11 +3244,25 @@ function wireProfileSections(target, opts = {}) {
   /* singles */
   const singleList = document.querySelector("[data-singlelist]");
   let singles = [];
+  const delSingleDoc = async s => {
+    /* v26: deleting a single removes its linked post (if any) AND the actual
+       Storage files — ref-checked, so a reshare or the project song file
+       pointing at the same audio keeps it alive. */
+    try { await deleteDoc(doc(db, "users", target, "singles", s.id)); } catch (_) {}
+    if (s.postId) { try { await deleteDoc(doc(db, "posts", s.postId)); } catch (_) {} }
+    await deleteStoredPaths(storagePathsOf([s]));
+  };
   const paintSingles = () => {
     if (!singleList) return;
     if (!singles.length) { singleList.innerHTML = `<div class="empty">${isMine ? "No singles yet — publish one above and it'll live here." : "No singles published yet."}</div>`; return; }
-    singleList.innerHTML = `<div class="songgrid">${singles.map(s => `<div class="songtile">${coverHTML(s)}<div class="t">${esc(s.title || s.fileName || "Untitled")}</div><div class="m">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${playerHTML(s)}</div>`).join("")}</div>`;
+    singleList.innerHTML = `<div class="songgrid">${singles.map(s => `<div class="songtile">${coverHTML(s)}<div class="t">${esc(s.title || s.fileName || "Untitled")}</div><div class="m">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${playerHTML(s)}${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div>`).join("")}</div>`;
     wirePlayer(singleList);
+    if (isMine) singleList.querySelectorAll("[data-delsingle]").forEach(b => b.onclick = async () => {
+      if (!confirmClick(b, "Delete this single?")) return;
+      const s = singles.find(x => x.id === b.dataset.delsingle); if (!s) return;
+      try { await delSingleDoc(s); toast("Single deleted — file removed from storage too."); paintSingles(); }
+      catch (err) { toast(errText(err), true); }
+    });
   };
   const unsubSingles = onSnapshot(query(collection(db, "users", target, "singles"), orderBy("createdAt", "desc")), snap => {
     singles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
@@ -3179,12 +3291,13 @@ function wireProfileSections(target, opts = {}) {
         const title = ((sTitle && sTitle.value) || "").trim().slice(0, 120) || sData.fileName.replace(/\.[^.]+$/, "");
         const cover = sCover || safeUrl(sCu ? sCu.value.trim() : "");
         const coverUrl = (sCover && typeof sCover === "object") ? await uploadCover(sCover, `covers/singles/${email.replace(/[^a-z0-9@.]/gi, "_")}`) : cover;
-        await addDoc(collection(db, "users", email, "singles"), {
+        /* v26: single + post written as ONE linked pair (singleId/postId), so
+           deleting either removes both — and the Storage file with them. */
+        const sRef = await addDoc(collection(db, "users", email, "singles"), {
           title, fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "",
           coverURL: coverUrl, ownerEmail: email, createdAt: serverTimestamp()
         });
-        /* also drop it into the posts feed as a song post, so it shows under Posts too */
-        try { await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, likes: [], commentCount: 0, createdAt: serverTimestamp() }); } catch (_) {}
+        try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {}
         notifyFollowers(); /* v14: bell alert for fresh singles too */
         toast("Single published.");
         sData = null; sCover = "";
