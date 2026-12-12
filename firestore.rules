@@ -1,11 +1,19 @@
 rules_version = '2';
 
-// SONG POOL — Firestore security rules
+// SONG POOL v3 — Firestore security rules
 // ---------------------------------------------------------------------------
-// BEFORE PUBLISHING: change  you@example.com  below to YOUR OWN email
-// (all lowercase) — the email you sign in with. That makes you the site
-// owner/admin. Everyone else must be approved in Admin -> allowlist.
-// Publish at: Firebase console -> Firestore Database -> Rules -> Publish.
+// BEFORE PUBLISHING: replace  you@example.com  below with YOUR email
+// (all lowercase) — the email you sign in with. That makes you site owner.
+// Publish: Firebase console -> Firestore Database -> Rules -> paste all -> Publish.
+//
+// What changed from v2 (this was the "not allowed" bug):
+//   * Admins can now CREATE allowlist entries for OTHER people
+//     (approving requests / "Approve" in Admin). v2 only allowed creating
+//     your OWN entry, so adding a person always failed.
+//   * Editors can update a project's members/editors (needed for
+//     "Send project" in Messages and team invites).
+//   * friendRequests ids are symmetric (sorted), and either participant
+//     may read their own request docs.
 // ---------------------------------------------------------------------------
 
 service cloud.firestore {
@@ -54,10 +62,12 @@ service cloud.firestore {
       // You can read your own entry (the app checks it on sign-in).
       allow get: if signedIn() && em == me();
       allow list: if isAdmin();
-      // First-run bootstrap: the site owner creates their own admin entry.
-      allow create: if isSiteOwner() && em == me()
-        && request.resource.data.email == me()
-        && request.resource.data.role == "admin";
+      // FIX: admins/owner may approve (create) entries for OTHER people,
+      // and the owner may still bootstrap their own admin entry.
+      allow create: if (isAdmin() && request.resource.data.email == em)
+        || (isSiteOwner() && em == me()
+            && request.resource.data.email == me()
+            && request.resource.data.role == "admin");
       allow update, delete: if isAdmin();
     }
 
@@ -73,7 +83,7 @@ service cloud.firestore {
     // ---- users/{email} — profiles people search for -------------------------
     match /users/{em} {
       allow get, list: if approved();
-      allow create, update: if signedIn() && em == me()
+      allow create, update: if approved() && em == me()
         && request.resource.data.email == me();
       allow delete: if isSiteOwner();
 
@@ -84,19 +94,22 @@ service cloud.firestore {
       }
     }
 
-    // ---- friendRequests/{from__to} -------------------------------------------
+    // ---- friendRequests/{sortedA__sortedB} ----------------------------------
     match /friendRequests/{rid} {
-      allow get, list: if approved()
-        && me() in resource.data.participants;
+      allow get: if approved()
+        && (me() in resource.data.participants || rid.matches(".*" + me() + ".*"));
+      allow list: if approved() && me() in resource.data.participants;
       allow create: if approved()
         && request.resource.data.from == me()
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
         && request.resource.data.status == "pending";
-      // Only the person who received the request can accept/decline it.
+      // Only the person who received the request can accept/decline it,
+      // and they can't rewrite who the request is between.
       allow update: if approved() && resource.data.to == me()
         && request.resource.data.from == resource.data.from
-        && request.resource.data.to == resource.data.to;
+        && request.resource.data.to == resource.data.to
+        && request.resource.data.participants == resource.data.participants;
       allow delete: if approved()
         && (resource.data.from == me() || resource.data.to == me());
     }
@@ -112,7 +125,8 @@ service cloud.firestore {
         && request.resource.data.owner == me()
         && me() in request.resource.data.members;
       // Owner: anything except changing who owns it.
-      // Editor: only adding/removing members (used by "Send project" in Messages).
+      // Editor: may update members/editors (team invites, "Send project"),
+      // but NOT the owner field or anything else.
       allow update: if (isProjectOwner(pid)
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
           || (isProjectEditor(pid)

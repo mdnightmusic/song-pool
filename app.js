@@ -55,7 +55,7 @@ const AUTH_MSG = {
 };
 const authErr = e => AUTH_MSG[e.code] || e.message || "Something went wrong.";
 const errText = e => e && e.code === "permission-denied"
-  ? "Not allowed. Publish the new firestore.rules (see SETUP.md), then try again."
+  ? "Not allowed. Publish the firestore.rules file from this download in Firebase (Firestore → Rules → Publish), then try again."
   : (e && e.message) || String(e);
 const secs = v => { v = String(v || "").trim(); if (!v) return null; const m = v.match(/^(\d+):(\d{1,2})$/); if (m) return +m[1]*60 + +m[2]; const n = parseFloat(v); return isNaN(n) ? null : Math.round(n*60); };
 const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
@@ -147,8 +147,13 @@ function displayLabel(em, profiles = {}) {
 function startProjects() {
   const q = query(collection(db, "projects"), where("members", "array-contains", email));
   unsubProjects = onSnapshot(q, snap => {
+    const prev = pj.id ? projects.find(x => x.id === pj.id) : null;
     projects = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => tsOf(b) - tsOf(a));
-    projectsLoaded = true; onProjects();
+    projectsLoaded = true;
+    // If YOUR role on the open project was just promoted/demoted by the owner,
+    // repaint the whole page so editable fields appear/disappear immediately.
+    const now = pj.id ? projects.find(x => x.id === pj.id) : null;
+    onProjects(prev && now && roleOf(prev) !== roleOf(now) ? "full" : "light");
   }, err => { console.error(err); projectsLoaded = true; toast("Couldn't load projects: " + errText(err), true); onProjects(); });
 }
 
@@ -274,10 +279,15 @@ function route() {
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
   renderHome();
 }
-function onProjects() {
+function onProjects(mode = "full") {
   if (!user || !access || !$("#view")) return;
   const p = parts();
-  if (p[0] === "p" && p[1]) { if ($("#view").dataset.pid === p[1]) paintTeam(p[1]); else renderProject(p[1]); }
+  if (p[0] === "p" && p[1]) {
+    if ($("#view").dataset.pid === p[1]) {
+      if (mode === "full") { const keep = pj.filter; renderProject(p[1]); pj.filter = keep; paintTracks(); }
+      else paintTeam(p[1]);
+    } else renderProject(p[1]);
+  }
   else if (p[0] !== "admin") paintProjectList();
 }
 const roleOf = (p, em = email) => p.owner === em ? "owner" : (p.editors || []).includes(em) ? "editor" : "viewer";
@@ -321,7 +331,7 @@ function renderProject(id) {
   if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const p = projects.find(x => x.id === id);
   if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/">← All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
-  if (view.dataset.pid !== id) {
+  if (view.dataset.pid !== id || !$("#rows")) {
     pj = { id, tracks: [], proposals: [], filter: "all", seeded: false };
     view.dataset.pid = id;
     const r = roleOf(p);
@@ -647,7 +657,7 @@ function paintTeam(id) {
 }
 
 /* ---------- PEOPLE: search, friends ---------- */
-function friendReqId(a, b) { return a + "__" + b; }
+function friendReqId(a, b) { return [a, b].sort().join("__"); }
 async function loadProfiles() {
   const map = {};
   try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => map[d.id] = d.data()); } catch (_) {}
@@ -698,7 +708,7 @@ function renderPeople() {
       || '<div class="empty">No requests waiting.</div>';
     el.querySelectorAll("[data-accept]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept)));
     el.querySelectorAll("[data-decline]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
-      try { await updateDoc(doc(db, "friendRequests", friendReqId(b.dataset.decline, email)), { status: "declined" }); } catch (err) { toast(errText(err), true); }
+      try { await updateDoc(doc(db, "friendRequests", friendReqId(email, b.dataset.decline)), { status: "declined" }); } catch (err) { toast(errText(err), true); }
     }));
   };
   routeSubs.push(onSnapshot(collection(db, "users", email, "friends"), snap => { myFriends = new Set(snap.docs.map(d => d.id)); profilesReady.then(() => { paintFriends(); paintIncoming(); }); }, () => {}));
@@ -743,6 +753,7 @@ function renderPeople() {
 
 /* ---------- MESSAGES: DMs + send projects ---------- */
 function dmId(a, b) { return [a, b].sort().join("__"); }
+let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
     <h2>Messages</h2><p class="sub">Direct messages · send a project to a friend in one tap</p>
@@ -789,7 +800,8 @@ function renderMessages(openWith = null) {
         <button type="submit" class="hot">Send project</button>
       </form>
       <form id="chatF" class="chatform"><input id="chatTxt" maxlength="1000" placeholder="Message ${esc(active.split("@")[0])}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button></form>`;
-    routeSubs.push(onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
+    if (chatUnsub) { chatUnsub(); chatUnsub = null; }
+    chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
       const el = $("#msgs"); if (!el) return;
       const msgs = snap.docs.map(d => d.data());
       el.innerHTML = msgs.length ? msgs.map(m => m.type === "project"
@@ -797,7 +809,7 @@ function renderMessages(openWith = null) {
         : `<div class="bubble ${m.from === email ? "me" : "them"}">${esc(m.text)}<small>${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`).join("")
         : '<div class="empty">No messages yet — say hi below.</div>';
       el.scrollTop = el.scrollHeight;
-    }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
+    }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
     $("#shareProj").closest("form").onsubmit = ev => ev.preventDefault();
     const shareForm = $("#shareF");
     shareForm.onsubmit = ev => { ev.preventDefault(); run(shareForm.querySelector("button"), async () => {

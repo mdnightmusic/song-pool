@@ -1,86 +1,117 @@
-# SONG POOL: setup (about 15–20 minutes, all free)
+# SONG POOL v3 — setup & update guide
 
 You need: a Google account, a GitHub account, and these 6 files:
 `index.html`, `style.css`, `app.js`, `firebase-config.js`, `firestore.rules`, `SETUP.md`.
 
-What's new in this version:
-- A project page that looks like your original **PEREGRINE** tracker (same layout,
-  meters, splits and checklist) but live and shared: everyone on the team sees edits.
-- **Team**: the owner invites people by email and sets them as editor or viewer.
-  Editors can add/edit songs, but every change lands in the owner's **approval tray**
-  first — nothing hits the pool until the owner approves it.
-- **People**: search approved users, send/accept friend requests.
-- **Messages**: DM a friend, and **Send project** hands them a project (viewer or editor)
-  right inside the chat.
-- **Notes**: private, public, or shared with one person — with comments on any note you can see.
+**What's new in v3 (this update):**
+- **Brand-new look** — dark studio theme, falcon-orange accent, clean rounded cards.
+  The PEREGRINE project page keeps the exact layout you liked
+  (big title → meters → tools → tracklist table → checklist/splits → team),
+  just prettier and easier to scan. No more cramped newspaper-y styling.
+- **"Not allowed" when adding a person — FIXED.** The old rules only let you
+  create *your own* allowlist entry, so approving/adding anyone else was denied.
+  The new `firestore.rules` lets admins approve other people, lets editors update
+  project teams (so "Send project" works), and fixes friend-request accept/decline.
+
+Features (unchanged from v2, all working against the new rules):
+- **Project page**: live PEREGRINE-style tracklist, meters, splits, checklist.
+- **Team**: owner invites by email, editor/viewer roles. Editors propose changes;
+  the owner approves them in the **approval tray** before anything hits the pool.
+- **People**: search approved users by name/email, send/accept friend requests.
+- **Messages**: DM a friend, and **Send project** shares a project as viewer/editor.
+- **Notes**: private, public, or shared with one person — with comments.
 
 ---
 
-## 1. Make the Firebase project
+## If you already have v1/v2 set up — the short update path (5 minutes)
 
+1. **GitHub**: open your `song-pool` repo → **Add file → Upload files** →
+   drag in all 6 files from `song-pool-v3` → **Commit changes**.
+   (Same filenames — they replace the old ones. Make sure it's
+   `firebase-config.js`, not `firebase-config (1).js`.)
+2. **Firebase rules (the important bit)**: open the NEW `firestore.rules` in
+   Notepad, make sure your own email is in it where `you@example.com` was
+   (all lowercase) — if you already changed it in v2, re-check this copy.
+   Then Firebase Console → **Firestore Database → Rules** → delete everything
+   in the box → paste the whole file → **Publish**.
+3. Hard-refresh the site (Ctrl+Shift+R). Done — no new Firebase project needed,
+   your existing projects, team and notes carry over.
+
+Then run the test in §8 below. If you still see "Not allowed" on any step,
+the rules almost certainly weren't published — re-do step 2 and tell me
+which numbered test step fails.
+
+## First-time setup (only if you're starting from scratch)
+
+### 1. Make the Firebase project
 1. Go to **console.firebase.google.com** and sign in with Google.
 2. **Create a project** (or "Add project"). Name it anything, e.g. `song-pool`.
-3. Turn **Google Analytics off** (you don't need it). Click Create.
+3. Turn **Google Analytics off**. Click Create.
 
-## 2. Turn on logins
-
+### 2. Turn on logins
 1. Left menu: **Build → Authentication → Get started**.
 2. **Sign-in method** tab:
    - Click **Google**, switch Enable on, pick your email as the support email, Save.
    - Click **Email/Password**, switch the first toggle on (leave "Email link" off), Save.
 
-## 3. Create the database
-
+### 3. Create the database
 1. Left menu: **Build → Firestore Database → Create database**.
 2. Pick a location close to you. **This can't be changed later.** `australia-southeast1` (Sydney) is a good pick.
 3. Choose **Start in production mode**, then Create.
 
-## 4. Add the security rules (this is what keeps your data private)
-
+### 4. Add the security rules
 1. Open `firestore.rules` in Notepad.
-2. Near the top, change `you@example.com` to **your own email, lowercase**. This is the email you'll sign in with, and it makes you the site owner/admin.
+2. Near the top, change `you@example.com` to **your own email, lowercase**.
 3. In Firebase: **Firestore Database → Rules** tab. Delete everything in the box, paste the whole file in, click **Publish**.
 
-## 5. Connect the site to Firebase
-
+### 5. Connect the site to Firebase
 1. Firebase: click the **gear icon → Project settings**.
-2. Scroll to **Your apps**, click the **web icon `</>`**, give it a nickname, and register it. (Skip the hosting checkbox.)
-3. It shows a block of code with `firebaseConfig = { ... }`. Copy the values inside the braces.
-4. Open `firebase-config.js` in Notepad and put those values in (each `PASTE_...` gets replaced). Save.
+2. Scroll to **Your apps**, click the **web icon `</>`**, give it a nickname, register it. (Skip the hosting checkbox.)
+3. Copy the values from the `firebaseConfig = { ... }` block it shows.
+4. Open `firebase-config.js` in Notepad and put those values in. Save.
    - You can also change `APP_NAME` there.
 
-## 6. Put it on GitHub Pages
-
-1. On github.com: **New repository**. Name it e.g. `song-pool`. Set it to **Public** (GitHub Pages on free accounts needs this; your data is still protected by the rules, and the Firebase config isn't secret).
-2. **Add file → Upload files**, drag in all 6 files, and **Commit changes**.
-3. Repo **Settings → Pages**. Under "Build and deployment", set Source to **Deploy from a branch**, Branch **main**, folder **/ (root)**, Save.
+### 6. Put it on GitHub Pages
+1. On github.com: **New repository**. Name it e.g. `song-pool`. Set it to **Public**.
+2. **Add file → Upload files**, drag in all 6 files, **Commit changes**.
+3. Repo **Settings → Pages**: Source **Deploy from a branch**, Branch **main**, folder **/ (root)**, Save.
 4. Wait about a minute. Your site will be at `https://YOUR-GITHUB-USERNAME.github.io/song-pool/`.
 
-## 7. Let Firebase trust your site address
-
+### 7. Let Firebase trust your site address
 1. Firebase: **Authentication → Settings → Authorized domains → Add domain**.
-2. Add `YOUR-GITHUB-USERNAME.github.io` (just that, no `https://` and no repo name).
+2. Add `YOUR-GITHUB-USERNAME.github.io` (just that — no `https://`, no repo name).
 
 ---
 
-## 8. Test it — including the new stuff
+## 8. Test it (do this after updating — covers the bug you hit)
 
-1. Open your site and **Continue with Google** using the owner email from step 4. You should land on "Your projects" with an **Admin** link at the top.
-2. Create a project named **PEREGRINE**. It opens in the original tracker layout, pre-loaded with your 12 tracks and the checklist.
-3. Edit a track title, flip Keep/Maybe/Cut, add a song — it saves live (watch the `SAVED n/n` stamp).
-4. Open the site in a private/incognito window and sign in with a different email. You should see "You're not on the list yet". Press **Request access**.
-5. Back in your window: **Admin** → Approve them. In the other window press **Refresh**. They should get in and see no projects (yours is private to you).
-6. In the PEREGRINE project: **Team → Invite** the second account as **Editor**. In their window, open PEREGRINE, edit a song and add one — both notes say "waiting for approval".
-7. Back as owner: the **approval tray** at the top shows their changes. Approve one, reject one. The pool updates only on approval.
-8. People tab: set your display name, search for the other account, send a friend request; accept it from the other window.
-9. Messages: open a chat with them and use **Send project** to share a project as viewer (try a fresh project so you can see it appear in their list).
-10. Notes: write a private note, a public one, and one shared with the other account. Comment on their note from your window.
+1. Open your site, sign in with the owner email. You should land on "Your projects"
+   with the new dark look and **People / Messages / Notes / Admin** in the top bar.
+2. Create a project named **PEREGRINE** → it opens in the original layout,
+   pre-loaded with your 12 tracks and checklist. Edit a title, flip Keep/Maybe/Cut —
+   watch the orange `SAVED n/n` stamp.
+3. **The add-a-person test:** in a private/incognito window sign in with a second
+   email → "Request access". As owner, **Admin → Approve**. (v2 failed here with
+   "Not allowed" — v3 rules fix it.) Refresh the other window; they should get in.
+4. In PEREGRINE: **Team → Invite** the second account as **Editor**. In their window,
+   edit a song and add one — both say "waiting for approval". As owner, the
+   **approval tray** shows them; approve one, reject one.
+5. **People**: set your display name, search for the other account, **Add friend**;
+   accept it from the other window.
+6. **Messages**: open a chat, send a message, then **Send project** (pick a fresh
+   project, share as viewer) — it should appear in their project list.
+7. **Notes**: write a private note, a public one, and one shared with the other
+   account. Comment on their note from your window.
+8. Resize the browser / try your phone: everything should reflow cleanly,
+   the tracklist scrolls sideways on small screens instead of breaking.
 
-If any step fails, tell me what you saw on screen and which step number, and paste any red text. The most common gotcha is an unpublished rules file — if actions say "Not allowed", re-paste `firestore.rules` and Publish.
+If any step fails, tell me the step number + any red text. "Not allowed" =
+rules not published (re-do the update path step 2). A blank/forever-loading
+page usually means the GitHub Pages deploy is still running — wait a minute
+and hard-refresh.
 
 ## Notes
-
-- Email sign-ups have to click a verification link before they can do anything. Google sign-ins are already verified.
+- Email sign-ups must click a verification link before they can do anything. Google sign-ins are already verified.
 - Verification emails can land in spam the first time.
 - Firebase's free plan (Spark) is plenty for a team this size. No card needed.
 - Creating a project named **PEREGRINE** (any casing) seeds the original 12-track pool + checklist exactly once. Other projects start empty.
