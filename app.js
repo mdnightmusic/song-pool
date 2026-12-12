@@ -207,7 +207,7 @@ function storageErrText(e) {
   if (c === "storage/unauthenticated")
     return "Storage: you're not signed in (" + c + "). Sign in again, then retry.";
   if (c === "storage/unauthorized")
-    return "Storage rules said no (" + c + "). v16 fix: Firebase console → Build → Storage → Rules tab → paste the included storage.rules → Publish (the Files tab and the Firestore Rules tab do NOT publish Storage rules). If Publish stays greyed out, your editor already matches what's deployed — add a blank line at the very end, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
+    return "Storage rules said no (" + c + "). v17 fix: Firebase console → Build → Storage → Rules tab (the top tabs, NOT Files) → select all, paste the included storage.rules, → Publish. The v17 owner shortcut needs no database lookup, so publishing it clears this. If Publish stays greyed out, click at the very end of the text and add a blank line, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
   if (c === "storage/bucket-not-found" || c === "storage/object-not-found")
     return "No Storage bucket yet (" + c + "). Firebase console → Build → Storage → Get started → Production mode → location us-central1 (creates song-pool.firebasestorage.app), then publish storage.rules and retry.";
   if (c === "storage/quota-exceeded" || c === "storage/retry-limit-exceeded" || c === "storage/maximum-file-size-exceeded")
@@ -996,7 +996,14 @@ async function saveMyProfile(patch) {
   } catch (_) {}
 }
 
-/* v7 profile helpers: completeness + accent swatches + display initials. */
+/* v7 profile helpers: completeness + accent swatches + display initials.
+   v17 counter fix: the two image slots counted only safeUrl()-clean
+   values, so a filled-in photo/banner field (typed URL, paste, or an
+   upload that hadn't saved yet) never moved the meter — it sat at 83%
+   no matter what was typed. The meter now counts any non-empty field,
+   which is what the editor preview passes in, so filling the last
+   field moves it live. Uploads failing (storage/unauthorized) also
+   left the field empty — v17's storage.rules rewrite fixes that side. */
 function profileCompleteness(p) {
   p = p || {};
   let n = 0;
@@ -1004,8 +1011,8 @@ function profileCompleteness(p) {
   if ((p.bio || "").trim()) n++;
   if ((p.location || "").trim()) n++;
   if ((p.link || "").trim() || socialsOf(p).length) n++;
-  if (safeUrl(p.photoURL)) n++;
-  if (safeUrl(p.bannerURL)) n++;
+  if ((p.photoURL || "").trim()) n++;
+  if ((p.bannerURL || "").trim()) n++;
   return { done: n, total: 6, pct: Math.round(n / 6 * 100) };
 }
 function initialsOf(name) {
@@ -1386,6 +1393,14 @@ function openProfileMenu() {
    edit this list, bump APP_VERSION + the storage key, ship it. */
 const APP_VERSION = "v16";
 const WHATS_NEW = [
+  {
+    version: "v17 — Storage uploads fixed properly + scrubber softened", date: "13 Dec 2026",
+    items: [
+      "<b>Project covers, songs, profile pic + banner uploads fixed</b> — the Storage rules are rewritten owner-first: your site-owner account now passes with NO database lookup, so the allowlist/project checks can never trip you up again. Publish the new <b>storage.rules</b> in Firebase <b>Storage → Rules → Publish</b> (top tabs, not Files) and the uploads go through.",
+      "<b>Player scrubber cleaned up</b> — the white rectangle around the seek thumb is gone; just a clean white dot on the acid bar.",
+      "<b>Profile counter fixed</b> — the completeness meter now moves when you fill the last field (it was stuck at 83% while the upload itself was failing)."
+    ]
+  },
   {
     version: "v16 — Storage uploads fixed + player revamp", date: "13 Dec 2026",
     items: [

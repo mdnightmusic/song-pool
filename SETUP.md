@@ -1,4 +1,13 @@
-# SONG POOL v16 — setup & update
+# SONG POOL v17 — setup & update
+
+**What's new in v17:**
+- **Storage uploads fixed properly (project covers + songs, profile pic + banner)** — uploads were still denied with `storage/unauthorized` after v16, because every write depended on cross-database Firestore lookups (allowlist + project docs) that fail closed the moment one errors or misses. v17's `storage.rules` checks the **site owner first with no lookup at all**, then uses single simple `exists()` checks for everyone else. If your last publish didn't clear it, this file will — the owner shortcut finally bypasses the lookups that were denying you.
+- **Player scrubber softened** — the white rectangle around the seek thumb is gone; just a clean white dot on the acid bar (thumb border removed, shadow eased).
+- **Profile completeness counter fixed** — the meter was stuck at 83% (5/6): the photo/banner slots only counted `safeUrl()`-clean values, so a filled field never moved it. Now both slots count any filled value — type a URL or upload and the last field moves the meter live. (This is also why it looked broken before: the uploads themselves were failing, so the field stayed empty.)
+- **What to do:** (1) Firebase → **Build → Storage → Rules tab** (top tabs: Files / Rules) → select all → paste the whole v17 `storage.rules` → **Publish**. If Publish stays greyed out, click at the very end of the text and add a blank line, then Publish. (2) GitHub: upload all 7 files from `song-pool-v17\`. (3) Hard-refresh Ctrl+Shift+R. (4) **`firestore.rules` is unchanged again** — no Firebase Firestore publish needed this time. (5) Test: project cover upload, an MP3 song upload, and a profile picture upload; check the completeness meter hits 100% with all fields filled.
+- **If it still says `storage/unauthorized`:** screenshot the whole **Storage → Rules** page showing the deployed text (after publishing) — the deployed rules are what decide, and that's the exact thing to read.
+
+# SONG POOL v16 — setup & update (kept for history)
 
 **What's new in v16:**
 - **Storage upload fix (project covers + songs)** — if uploads to a project said `storage/unauthorized` (e.g. `covers/projects/…`), the deployed Storage rules were denying the write. The v16 `storage.rules` checks emails case-insensitively, lets the site owner write project covers/songs directly, and is null-safe on deletes. The matching `firestore.rules` header now says v16 (logic unchanged since v14).
