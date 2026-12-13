@@ -1,6 +1,9 @@
 rules_version = '2';
 
-// SONG POOL v30.1 — Firestore security rules
+// SONG POOL v30.2 — Firestore security rules
+// v30.2: compile fix only (no logic change) — handleChangeOk() rewritten
+//   under Firebase's 10-variable function limit; two unused note helpers
+//   removed. Behaviour is identical to v30.1.
 // ---------------------------------------------------------------------------
 // v30.1 changes (handle clock + hold, enforced server-side):
 //   * handleChangeOk() on users/{email}: a handle CHANGE needs
@@ -78,7 +81,7 @@ rules_version = '2';
 //     every profile, so this stays app-level — the tick is the security part.)
 // ---------------------------------------------------------------------------
 // v8 changes (small, targeted):
-//   * Notes: ownership is now checked case-insensitively via isNoteOwner().
+//   * Notes: ownership is checked case-insensitively (inline, below).
 //     Notes created through Google sign-in in older builds can carry a
 //     capitalised ownerEmail (e.g. "YourName@Gmail.com") while me() is
 //     always lower-case — an exact == then denies the owner their own
@@ -217,21 +220,22 @@ service cloud.firestore {
       let newPrev = request.resource.data.get("prevHandle", "");
       let newPrevAt = request.resource.data.get("prevHandleAt", 0);
       let now = request.time.toMillis();
-      let stampedNow = newAt is int && newPrevAt is int
-        && newAt >= now - 300000 && newAt <= now + 300000
-        && newPrevAt >= now - 300000 && newPrevAt <= now + 300000;
-      let unchangedOk = newPrev == oldPrev
-        && newAt == oldAt
-        && newPrevAt == oldPrevAt;
-      let changedOk = (oldAt is int && (oldAt <= 0 || oldAt <= now - 2592000000))
-        || (oldPrev != "" && oldPrev == newH
-            && oldPrevAt is int && oldPrevAt > 0 && oldPrevAt > now - 2592000000);
-      let stampOk = newPrev == oldH && stampedNow;
-      let firstSeedOk = oldH == "" && newH != ""
-        && newAt == oldAt && newPrev == oldPrev && newPrevAt == oldPrevAt;
-      return (newH == oldH && unchangedOk)
-          || firstSeedOk
-          || (newH != oldH && changedOk && stampOk);
+      // v30.2: identical logic to v30.1, inlined to stay under Firebase's
+      // 10-variables-per-function limit (this helper has 9 lets).
+      // Lanes: (1) handle unchanged + clock fields byte-identical;
+      // (2) first seed of a legacy doc (oldH == "") with clock identical;
+      // (3) a real change inside the 30-day rules, re-stamped to now.
+      return (newAt == oldAt && newPrev == oldPrev && newPrevAt == oldPrevAt
+            && (newH == oldH || oldH == ""))
+          || (newH != oldH
+            && ((oldAt is int && (oldAt <= 0 || oldAt <= now - 2592000000))
+                || (oldPrev != "" && oldPrev == newH
+                    && oldPrevAt is int && oldPrevAt > 0
+                    && oldPrevAt > now - 2592000000))
+            && newPrev == oldH
+            && newAt is int && newPrevAt is int
+            && newAt >= now - 300000 && newAt <= now + 300000
+            && newPrevAt >= now - 300000 && newPrevAt <= now + 300000);
     }
 
     match /users/{em} {
@@ -404,15 +408,8 @@ service cloud.firestore {
     // Google sign-in can carry a capitalised ownerEmail — exact == then
     // locked the owner out of their own delete/pin/share. To keep LIST
     // proofs intact, the list clause still compares against me() directly
-    // (provable from the query); the helper is used for get/update/delete
-    // and for comments, where resource access is allowed.
-    function isNoteOwner(noteId) {
-      let note = get(/databases/$(database)/documents/notes/$(noteId)).data;
-      return signedIn() && note.ownerEmail.lower() == me().lower();
-    }
-    function isOwnerOf(nid) {
-      return signedIn() && resource.data.ownerEmail.lower() == me().lower();
-    }
+    // (provable from the query); get/update/delete check ownership inline
+    // against resource.data, and comments go through canReadNote() below.
     function canReadNote(noteId) {
       let note = get(/databases/$(database)/documents/notes/$(noteId)).data;
       return approved()
