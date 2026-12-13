@@ -76,6 +76,24 @@ const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%6
 const initials = s => String(s || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0,2).toUpperCase();
 const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : (d && d._t) || (d && d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0);
 const safeUrl = u => { const s = String(u || "").trim(); return /^https?:\/\//i.test(s) || s.startsWith("data:image/") ? s : ""; };
+
+/* v30.9: banner framing — focal point + zoom, stored as bannerCrop
+   {x, y (0..100 focal %), z (>=1 zoom)} on the profile doc and applied
+   everywhere the banner shows, so adjusting it needs no re-upload.
+   Old/foreign shapes normalise to centre-cover. */
+function bannerCropOf(p) {
+  const c = (p && p.bannerCrop && typeof p.bannerCrop === "object") ? p.bannerCrop : {};
+  const num = v => { const n = Number(v); return isFinite(n) ? n : NaN; };
+  let x = num(c.x), y = num(c.y), z = num(c.z);
+  if (!isFinite(x)) x = 50; if (!isFinite(y)) y = 50; if (!isFinite(z)) z = 1;
+  return { x: Math.max(0, Math.min(100, x)), y: Math.max(0, Math.min(100, y)), z: Math.max(1, Math.min(3, z)) };
+}
+function bannerHTML(p, id) {
+  const url = p && safeUrl(p.bannerURL);
+  const c = bannerCropOf(p);
+  const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ')">' : "";
+  return '<div class="pf-banner"' + (id ? ' id="' + id + '"' : "") + ">" + inner + "</div>";
+}
 function avatarHTML(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL);
   /* v30: other people's bubbles use their stored accent only when they
@@ -169,7 +187,7 @@ function cleanSocials(raw) {
   SOCIAL_DEFS.forEach(d => { const v = String(src[d.key] || "").trim().slice(0, 120); if (v) out[d.key] = v; });
   return out;
 }
-function fileToDataUrl(file, maxSide = 512) {
+function fileToDataUrl(file, maxSide = 512, quality) {
   return new Promise((resolve, reject) => {
     const img = new Image();
     const url = URL.createObjectURL(file);
@@ -179,7 +197,7 @@ function fileToDataUrl(file, maxSide = 512) {
       c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
-      resolve(c.toDataURL("image/jpeg", 0.82));
+      resolve(c.toDataURL("image/jpeg", quality || 0.82));
     };
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("Couldn't read that image.")); };
     img.src = url;
@@ -2049,6 +2067,9 @@ async function ensureProfile() {
       verified: existing.verified === true,
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
+      /* v30.9: banner framing carried through sign-in (merge keeps the
+         stored map regardless — this keeps the in-memory copy honest). */
+      bannerCrop: bannerCropOf(existing),
       socials: cleanSocials(existing.socials),
       accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
       /* v30: app accent (whole site) + avatar-follow link flag. The avatar
@@ -2133,6 +2154,9 @@ async function saveMyProfile(patch) {
        (javascript:, data:text/html …) are dropped. */
     photoURL: (() => { const v = String(patch.photoURL ?? myProfile.photoURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
     bannerURL: (() => { const v = String(patch.bannerURL ?? myProfile.bannerURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
+    /* v30.9: banner framing — only an explicit patch object moves it,
+       sanitised to focal % + zoom; absent patch carries the stored crop. */
+    bannerCrop: patch.bannerCrop !== undefined ? bannerCropOf({ bannerCrop: patch.bannerCrop }) : bannerCropOf(myProfile),
     socials: cleanSocials(patch.socials ?? myProfile.socials),
     accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16"),
     /* v30: app accent + avatar-follow link. Hand-picking an avatar colour
@@ -2526,7 +2550,7 @@ function closeProfilePop() {
 function profileEditorHTML() {
   const p = myProfile || {};
   const comp = profileCompleteness(p);
-  return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
+  return `${bannerHTML(p, "pfBannerPrev") /* v30.9: preview shows the saved crop */}
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
       <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(headSubline(email, p))}</div>${socialsHTML(p)}</div></div>
     ${((p && p.profileCompleteDismissed === true) || comp.pct >= 100) ? "" : `<div class="pf-strip">
@@ -2537,7 +2561,7 @@ function profileEditorHTML() {
     <div class="exp-pad" style="padding-top:6px"><div data-upbar-slot></div>
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
-        <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile. Unique across Song Pool.</p>
+        <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile.</p>
       <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc((p.handle || handleOf(email)) || "")}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
         <div id="pfHandleWarn" class="msg bad" style="display:none"></div>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
@@ -2555,6 +2579,11 @@ function profileEditorHTML() {
       <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://… (or upload below)"></label>
       <div class="imgprev"><label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
         <button type="button" class="small" id="pfBannerClear">Remove banner</button></div>
+      <div id="pfBannerCrop" class="pf-crop">
+        <div class="pf-crop-prev" id="pfCropPrev" title="Drag to move your banner"></div>
+        <div class="pf-crop-row"><span>Frame</span><input type="range" id="pfCropZoom" min="100" max="300" step="1" value="100" aria-label="Banner zoom"><button type="button" class="small" id="pfCropReset">Reset frame</button></div>
+        <p class="note" style="margin-top:4px">Drag the banner to move it in the frame, slide Frame to zoom/resize. Saves with your profile below — apply it to your current banner straight away, no re-upload needed.</p>
+      </div>
       <label style="margin-top:14px">Avatar accent</label>
         <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Full picker in <b>Settings</b> (top-right pill → Settings) — this quick row saves with the profile below.</span>
         <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}</span>
@@ -2598,7 +2627,19 @@ function openProfileEditor() {
   };
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
-  const bannerPrev = () => { const el = $("#pfBannerPrev"); if (el) el.style.backgroundImage = safeUrl($("#pfBanner").value.trim()) ? `url('${safeUrl($("#pfBanner").value.trim())}')` : ""; };
+  /* v30.9: banner framing state — focal % + zoom, seeded from the
+     stored crop. Paints the editor preview + crop frame live while
+     dragging/tuning; the public profile reads the saved crop back. */
+  let bannerCrop = bannerCropOf(myProfile);
+  const paintBannerCrop = () => {
+    const url = safeUrl(($("#pfBanner") && $("#pfBanner").value.trim()) || "");
+    const c = bannerCropOf({ bannerCrop });
+    const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ')">' : "";
+    ["pfBannerPrev", "pfCropPrev"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = inner; });
+    const zx = $("#pfCropZoom"); if (zx) zx.value = String(Math.round(c.z * 100));
+    const prev = $("#pfCropPrev"); if (prev) prev.classList.toggle("hasimg", !!url);
+  };
+  const bannerPrev = () => paintBannerCrop();
   const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim(), handle: $("#pfHandle") ? $("#pfHandle").value : "" }, $("#pfName").value || myName, "md"); };
   let pickedAccent = (myProfile && myProfile.accent) || "#c8ff16";
   let pickedFollow = !(myProfile && myProfile.pfaccentfollow === false);
@@ -2683,7 +2724,32 @@ function openProfileEditor() {
     paintEditorPreview();
   });
   const bannerClearBtn = $("#pfBannerClear");
-  if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerPrev(); paintEditorPreview(); };
+  if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerCrop = { x: 50, y: 50, z: 1 }; bannerPrev(); paintEditorPreview(); };
+  /* v30.9: drag the crop frame to reposition the banner (focal %). */
+  (() => {
+    const frame = $("#pfCropPrev"); if (!frame) return;
+    let drag = null;
+    frame.addEventListener("pointerdown", e => {
+      if (!safeUrl(($("#pfBanner") && $("#pfBanner").value.trim()) || "")) return;
+      drag = { x: e.clientX, y: e.clientY, cx: bannerCrop.x, cy: bannerCrop.y };
+      try { frame.setPointerCapture(e.pointerId); } catch (_) {}
+      frame.classList.add("dragging"); e.preventDefault();
+    });
+    frame.addEventListener("pointermove", e => {
+      if (!drag) return;
+      const rect = frame.getBoundingClientRect(); if (!rect.width || !rect.height) return;
+      bannerCrop.x = Math.max(0, Math.min(100, drag.cx - (e.clientX - drag.x) / rect.width * 100));
+      bannerCrop.y = Math.max(0, Math.min(100, drag.cy - (e.clientY - drag.y) / rect.height * 100));
+      bannerCrop = bannerCropOf({ bannerCrop }); paintBannerCrop();
+    });
+    const end = () => { if (!drag) return; drag = null; frame.classList.remove("dragging"); };
+    frame.addEventListener("pointerup", end); frame.addEventListener("pointercancel", end);
+    const zx = $("#pfCropZoom");
+    if (zx) zx.addEventListener("input", () => { bannerCrop.z = Math.max(1, Math.min(3, Number(zx.value) / 100 || 1)); paintBannerCrop(); });
+    const reset = $("#pfCropReset");
+    if (reset) reset.onclick = () => { bannerCrop = { x: 50, y: 50, z: 1 }; paintBannerCrop(); };
+  })();
+  paintBannerCrop();
   paintEditorPreview();
   /* v18: muted-people list — unmute in place (saves immediately). Names
      resolve from the profiles map when loaded; email shown otherwise. */
@@ -2710,7 +2776,7 @@ function openProfileEditor() {
   });
   $("#pfBannerFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 1200); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
+    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 2560, 0.88); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
   $("#pfCancel").onclick = close;
@@ -2742,7 +2808,7 @@ function openProfileEditor() {
       NOTIF_TYPES.forEach(t => { const el = document.getElementById("pfNotif_" + t.key); np[t.key] = el ? el.checked : true; });
       await saveMyProfile({
         displayName: $("#pfName").value, handle: $("#pfHandle") ? $("#pfHandle").value : undefined, bio: $("#pfBio").value, location: $("#pfLoc").value,
-        link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value,
+        link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value, bannerCrop,
         accent: wrap._pickedAccent || pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
       });
       toast("Profile saved."); close();
@@ -2995,6 +3061,7 @@ const WHATS_NEW = [
     version: "v30.8 — Profile picture saves fixed (main account)", date: "13 Dec 2026",
     items: [
       "<b>Display names can repeat now.</b> Only the <b>@handle</b> is unique — like Instagram and X, two members can share a display name and their @handles tell them apart. The old \u201cname already taken\u201d block on Save profile is gone (the empty-name, too-long and no-@ guards stay).",
+      "<b>Banner crop + resizer.</b> Edit profile → Banner now has a <b>Frame</b> slider and a draggable preview: drag to move the picture in the frame, slide to zoom/resize it. Your framing saves with your profile and shows the same on your own and your public profile — tune your CURRENT banner without re-uploading. (And the stray uniqueness helper line under Display name is gone too — names can repeat, @handles can't.)",
       "<b>Banners come out crisp now.</b> Banner uploads were being shrunk to 1200px on the long side and re-saved at lower quality, so on wide screens the browser had to stretch that small file back up — the pixelated look. Banners now upload at up to 2560px at higher quality, so the browser downscales a sharp image instead of upscaling a soft one. Re-upload your banner once to get the sharper version; your current banner stays as it is until you replace it.",
       "<b>New profile-subtitle toggle.</b> Settings → <b>Show email under my name</b>: off by default, so your <b>@handle</b> sits under your display name on profile heads; turn it on and your email shows there instead. Your choice, per account — other people see whichever you picked.",
       "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged."
@@ -4450,7 +4517,7 @@ function renderMyProfilePage() {
   $("#view").innerHTML = `
     <h2>Profile</h2><p class="sub">What other members see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
-      <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
+      ${bannerHTML(p)}
       <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(headSubline(email, p))}</div>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
@@ -4749,7 +4816,7 @@ function renderPublicProfile(rawEmail) {
     view.innerHTML = `
       ${back}
       <div class="card flush rise" style="padding:0;overflow:hidden">
-        <div class="pf-banner" ${pr.bannerURL ? `style="background-image:url('${esc(pr.bannerURL)}')"` : ""}></div>
+        ${bannerHTML(pr)}
         <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><b>${esc(nm)}${verifiedTick(pr)}</b><div class="pf-email">${esc(headSubline(target, pr))}</div>${socialsHTML(pr, true)}
           <div class="pf-roleline">${isAdminRole ? `<span class="badge admin">admin</span>` : ""}<span class="pf-helper">member</span></div></div></div>
         ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}

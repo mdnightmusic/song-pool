@@ -104,6 +104,14 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .popup .p-row.danger-item:hover{background:rgba(255,77,94,.1)}
 .pf-banner{height:150px;background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));border-bottom:1px solid var(--line);
   background-size:cover;background-position:center;position:relative;overflow:hidden}
+/* v30.9: banner crop/resizer — framed <img> + editor controls */
+.pf-banner-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}
+.pf-crop{margin-top:10px}
+.pf-crop-prev{height:118px;border:1px solid var(--line-strong);border-radius:var(--radius);background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.pf-crop-prev.hasimg{cursor:grab}
+.pf-crop-prev.hasimg.dragging{cursor:grabbing}
+.pf-crop-row{display:flex;align-items:center;gap:10px;margin-top:8px;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:1px;color:var(--mute);text-transform:uppercase}
+.pf-crop-row input[type=range]{flex:1;accent-color:var(--acid);min-width:0}
 .pf-head{display:flex;gap:16px;align-items:flex-end;margin:-52px 18px 0;position:relative;z-index:2}
 .pf-head .pf-avatar{box-shadow:0 0 0 4px var(--card)}
 .pf-head .pf-meta{padding-bottom:6px;min-width:0}
