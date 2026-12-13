@@ -207,7 +207,7 @@ function storageErrText(e) {
   if (c === "storage/unauthenticated")
     return "Storage: you're not signed in (" + c + "). Sign in again, then retry.";
   if (c === "storage/unauthorized")
-    return "Storage rules said no (" + c + "). v17 fix: Firebase console → Build → Storage → Rules tab (the top tabs, NOT Files) → select all, paste the included storage.rules, → Publish. The v17 owner shortcut needs no database lookup, so publishing it clears this. If Publish stays greyed out, click at the very end of the text and add a blank line, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
+    return "Storage rules said no (" + c + "). v29 fix: Firebase console → Build → Storage → Rules tab (the TOP tabs, NOT Files) → select all → paste the included storage.rules → Publish, and ACCEPT the prompt that offers Storage access to Firestore (dismissing it leaves every non-owner upload denied). If Publish stays greyed out, click at the very end of the text and add a blank line, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
   if (c === "storage/bucket-not-found" || c === "storage/object-not-found")
     return "No Storage bucket yet (" + c + "). Firebase console → Build → Storage → Get started → Production mode → location us-central1 (creates song-pool.firebasestorage.app), then publish storage.rules and retry.";
   if (c === "storage/quota-exceeded" || c === "storage/retry-limit-exceeded" || c === "storage/maximum-file-size-exceeded")
@@ -1800,8 +1800,14 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v28";
+const APP_VERSION = "v29";
 const WHATS_NEW = [
+  {
+    version: "v29 — Uploads work on every account, not just the owner's", date: "13 Dec 2026",
+    items: [
+      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> — non-admin accounts (like khaylym condon) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed — and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require. <b>One publish needed:</b> Firebase console → Build → Storage → Rules → paste the included storage.rules → Publish, and accept the prompt offering Storage access to Firestore. Until that is published, non-owner uploads stay denied — no GitHub upload alone can fix this one."
+    ]
+  },
   {
     version: "v28 — Verified tick shows on your own profile", date: "13 Dec 2026",
     items: [

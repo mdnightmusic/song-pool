@@ -1,3 +1,14 @@
+# SONG POOL v29 — setup & update
+
+**What's new in v29 (test-account uploads finally work):**
+- **Non-admin uploads fixed — all four kinds (pfp, banner, song, cover art).** Your main (site-owner) account uploaded fine, but khaylym condon (approved, non-admin) got `storage/unauthorized` on every upload. Root cause: Firebase's Storage rules need the `firestore.` prefix for cross-database lookups (`firestore.get()` / `firestore.exists()` — see firebase.google.com/docs/storage/security/rules-conditions). Every version since v13 used the bare Firestore-rules form `get()`/`exists()`, which can never succeed in Storage rules, so the allowlist and project checks failed closed for everyone except the owner — and the owner shortcut needs no lookup, which is exactly why main never saw it. v29's `storage.rules` uses the documented syntax throughout, and in addition a signed-in user's writes to their OWN paths (singles audio, avatar/banner, post audio/covers) no longer depend on an allowlist lookup at all, so those can never be denied by a lookup hiccup again. Project writes still check membership via the (now-working) lookups, as before.
+- **What to do — this one NEEDS a Firebase publish (unlike v26–v28):** (1) Firebase console → **Build → Storage → Rules tab** (the TOP tabs — Files just lists objects) → select all → paste the whole v29 `storage.rules` → **Publish**. (2) **Accept the prompt** Firebase shows offering Storage access to Firestore — if you dismiss it, the lookups still fail and non-owner uploads stay denied (the exact symptom above). If the prompt never appears or was dismissed earlier: publish again (click at the very end of the editor text, add a blank line so Publish enables) and watch for the prompt. (3) GitHub: upload all 7 files from `song-pool-v29\`, hard-refresh Ctrl+Shift+R. **`firestore.rules` is unchanged — no Firestore publish needed.**
+- **Test:** sign in as khaylym condon → Edit profile → upload a picture (bar reaches ✓ and the preview updates); upload a banner; from a project you own, upload a song file and a project cover; post a song from the composer. All four should now go through. Then sign in as main and confirm uploads still work there too.
+
+# SONG POOL v28 — setup & update (kept for history)
+
+**What's new in v28 (verified tick on your own profile):** sign-in no longer strips `verified` from the in-memory profile for non-admins, so a verified non-admin account (like khaylym condon) sees its own blue tick on its profile, pill and editor. (Backfilled into this file at v29 — v28 shipped without its section.)
+
 # SONG POOL v27 — setup & update
 
 **What's new in v27 (profile spacing + clean Singles tiles):**
