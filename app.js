@@ -1794,8 +1794,15 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v26";
+const APP_VERSION = "v27";
 const WHATS_NEW = [
+  {
+    version: "v27 — Profile spacing + clean Singles tiles", date: "13 Dec 2026",
+    items: [
+      "<b>Edit profile no longer touches the border</b> — the button rows under your stats (and on other people's profiles) used a popup-only padding class, so they sat flush against the card edge. They have their own in-page padding now, aligned with the stat tiles above them.",
+      "<b>Singles tiles rebuilt</b> — the meta line (5.3 MB · 7h) was accidentally styled like a stat tile (border box), and the play button dangled loose under the text. Tiles now show cover, a round play button on the cover, clean title + mono meta, and a full-width Delete single. Tapping play still opens the slim bottom player, cover included."
+    ]
+  },
   {
     version: "v26 — Ghost singles exorcised, real deletes reach Storage", date: "13 Dec 2026",
     items: [
@@ -3129,7 +3136,9 @@ function renderMyProfilePage() {
         <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
         <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
       </section>
-      <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap">
+      <!-- v27: own class, not .exp-pad (which only pads inside popups, so this
+           row sat flush against the card border). -->
+      <div class="pf-actions">
         <button class="hot" id="viewEditBtn">Edit profile</button>
         <a class="button" href="#/friends"><button>Find friends</button></a>
         <a class="button" href="#/messages"><button>Messages</button></a>
@@ -3205,6 +3214,15 @@ function profileSectionsHTML(target, isMine) {
       <div data-notelist><div class="empty">Loading public notes…</div></div>
     </div>`;
 }
+/* v27 (suggested by Claude, finished here): one clean tile row for singles —
+   cover, a proper round play button, title + mono meta, delete. The play
+   button carries the cover so the shared bottom bar shows it too. */
+function singleTileHTML(s, isMine) {
+  const title = s.title || s.fileName || "Untitled";
+  const src = audioSrcOf(s);
+  const play = src ? `<button type="button" class="songtile-play" data-playbtn data-src="${esc(src)}" data-title="${esc(title)}" data-cover="${esc(coverOf(s) || "")}" aria-label="Play ${esc(title)}">${spIco(SP_PLAY)}</button>` : "";
+  return `<div class="songtile">${coverHTML(s)}${play}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
+}
 function noteCardHTML(n, profiles = {}) {
   return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
     <div class="meta">🌐 public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || n.ownerName || n.ownerEmail)} · ${esc(fmtWhen(n.createdAt))}</div>
@@ -3255,7 +3273,10 @@ function wireProfileSections(target, opts = {}) {
   const paintSingles = () => {
     if (!singleList) return;
     if (!singles.length) { singleList.innerHTML = `<div class="empty">${isMine ? "No singles yet — publish one above and it'll live here." : "No singles published yet."}</div>`; return; }
-    singleList.innerHTML = `<div class="songgrid">${singles.map(s => `<div class="songtile">${coverHTML(s)}<div class="t">${esc(s.title || s.fileName || "Untitled")}</div><div class="m">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${playerHTML(s)}${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div>`).join("")}</div>`;
+    /* v27: clean tiles via singleTileHTML (the old inline row put the bare
+       .m stat-tile class on the meta line and dropped the play button loose
+       with no placement — the "messed up" tile in the Commander's shot). */
+    singleList.innerHTML = `<div class="songgrid">${singles.map(s => singleTileHTML(s, isMine)).join("")}</div>`;
     wirePlayer(singleList);
     if (isMine) singleList.querySelectorAll("[data-delsingle]").forEach(b => b.onclick = async () => {
       if (!confirmClick(b, "Delete this single?")) return;
@@ -3396,7 +3417,8 @@ function renderPublicProfile(rawEmail) {
           <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button></span>
           <span id="followSlot"><span class="note" style="margin:0">…</span></span>
         </div>
-        <div class="exp-pad" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <!-- v27: same fix as my profile — .pf-actions pads correctly in-page. -->
+        <div class="pf-actions" style="align-items:center">
           <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>
           ${followBtnHTML(false, target)}
           ${mutedBtnHTML(target, isMutedFor(myProfile, target))}

@@ -806,3 +806,35 @@ body.sp-on{padding-bottom:104px}
 .pf-notif-row input{width:17px;height:17px;margin-top:2px;accent-color:var(--acc,#d4ff00);flex:0 0 auto}
 .pf-notif-row small{display:block;color:var(--mute);font-size:11.5px;margin-top:1px}
 .who{display:flex;align-items:center;gap:10px}
+
+/* ---------- v27: profile spacing + singles tiles (Claude's diagnosis, finished) ----------
+   Causes fixed: (1) the in-page button rows used .exp-pad, which only pads
+   inside popups — Edit profile sat flush on the card border; (2) the generic
+   .m stat-tile style leaked onto the singles meta line, and the tile's play
+   button had no placement at all. All v27 rules sit LAST so they win over
+   the duplicated blocks above without touching them. */
+.pf-actions{display:flex;gap:10px;flex-wrap:wrap;padding:16px 18px 0}
+.pf-actions .button{display:inline-flex}
+.pf-actions .button button{height:100%}
+/* (v27 note: .pf-head keeps its original bottom alignment — centering it
+   pushed the email line onto the banner's bottom border in the preview.) */
+/* singles tiles: cover, overlaid round play, clean body */
+.songtile{position:relative;display:flex;flex-direction:column}
+.songtile .songtile-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:3px;flex:1}
+.songtile .songtile-body .t{padding:0;line-height:1.3}
+.songtile-meta{font-family:var(--mono);font-size:11.5px;color:var(--mute)}
+.songtile-actions{padding:8px 0 0;margin-top:auto}
+.songtile-actions .small{width:100%}
+.songtile .songtile-play{position:absolute;right:10px;top:99px;width:44px;height:44px;border-radius:50%;background:var(--acid);color:#0b0d10;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.45);transition:transform .12s ease,box-shadow .12s ease;z-index:2}
+.songtile-play svg{width:18px;height:18px;display:block}
+.songtile-play:hover{transform:scale(1.08);box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 0 4px rgba(212,255,0,.22)}
+.songtile-play.playing{background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.25)}
+.songtile-play:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (max-width:520px){.songtile-play{width:40px;height:40px}}
+/* messages list: thread rows breathe, profile chip matches button height */
+.threadbtn{min-height:48px}
+.threadprof{min-height:48px}
+.threadbtn:hover{transform:none}
+/* project cards: cover gets breathing room on the big card layout */
+.pcard{padding:20px}
+.pcard .pm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
