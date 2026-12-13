@@ -91,7 +91,7 @@ function bannerCropOf(p) {
 function bannerHTML(p, id) {
   const url = p && safeUrl(p.bannerURL);
   const c = bannerCropOf(p);
-  const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ')">' : "";
+  const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ');transform-origin:' + c.x + '% ' + c.y + '%">' : "";
   return '<div class="pf-banner"' + (id ? ' id="' + id + '"' : "") + ">" + inner + "</div>";
 }
 function avatarHTML(pr, label, cls = "") {
@@ -2552,7 +2552,7 @@ function profileEditorHTML() {
   const comp = profileCompleteness(p);
   return `${bannerHTML(p, "pfBannerPrev") /* v30.9: preview shows the saved crop */}
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
-      <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(headSubline(email, p))}</div>${socialsHTML(p)}</div></div>
+      <div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p)}</div></div>
     ${((p && p.profileCompleteDismissed === true) || comp.pct >= 100) ? "" : `<div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
@@ -2634,7 +2634,7 @@ function openProfileEditor() {
   const paintBannerCrop = () => {
     const url = safeUrl(($("#pfBanner") && $("#pfBanner").value.trim()) || "");
     const c = bannerCropOf({ bannerCrop });
-    const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ')">' : "";
+    const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ');transform-origin:' + c.x + '% ' + c.y + '%">' : "";
     ["pfBannerPrev", "pfCropPrev"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = inner; });
     const zx = $("#pfCropZoom"); if (zx) zx.value = String(Math.round(c.z * 100));
     const prev = $("#pfCropPrev"); if (prev) prev.classList.toggle("hasimg", !!url);
@@ -2663,7 +2663,7 @@ function openProfileEditor() {
     /* v10: Main link shows ONLY in the profile facts line ("the one spot at
        the bottom") — removed from under the email here and on the profile
        page, where it duplicated. Live-preview pill keeps it out too. */
-    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}${verifiedTick(myProfile)}</b><div class="pf-email">${esc(headSubline(email, myProfile))}</div>${socialsHTML({ socials: prevSocials })}`;
+    if (headMeta) headMeta.innerHTML = `<span class="pf-nameblock"><b>${esc(nm)}${verifiedTick(myProfile)}</b><span class="pf-email">${esc(headSubline(email, myProfile))}</span></span>${socialsHTML({ socials: prevSocials })}`;
     const comp = profileCompleteness({
       displayName: nm,
       bio: $("#pfBio") ? $("#pfBio").value : "",
@@ -4518,7 +4518,7 @@ function renderMyProfilePage() {
     <h2>Profile</h2><p class="sub">What other members see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       ${bannerHTML(p)}
-      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(headSubline(email, p))}</div>${socialsHTML(p, true)}
+      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
@@ -4817,7 +4817,7 @@ function renderPublicProfile(rawEmail) {
       ${back}
       <div class="card flush rise" style="padding:0;overflow:hidden">
         ${bannerHTML(pr)}
-        <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><b>${esc(nm)}${verifiedTick(pr)}</b><div class="pf-email">${esc(headSubline(target, pr))}</div>${socialsHTML(pr, true)}
+        <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(nm)}${verifiedTick(pr)}</b><span class="pf-email">${esc(headSubline(target, pr))}</span></span>${socialsHTML(pr, true)}
           <div class="pf-roleline">${isAdminRole ? `<span class="badge admin">admin</span>` : ""}<span class="pf-helper">member</span></div></div></div>
         ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
         <div class="pf-facts">

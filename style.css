@@ -102,21 +102,46 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .popup .p-row:hover{background:rgba(var(--acc-rgb),.08);color:var(--ink)}
 .popup .p-row.danger-item{color:var(--cut)}
 .popup .p-row.danger-item:hover{background:rgba(255,77,94,.1)}
-.pf-banner{height:150px;background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));border-bottom:1px solid var(--line);
+/* v30.8.7: banner height derives from width at the SAME 1216/150 aspect the
+   editor crop frame uses (capped 150 tall, floored 72 so the avatar overlap
+   can never poke above the card) — one aspect everywhere means the saved
+   focal+zoom crop renders identically in the editor and on the profile. */
+.pf-banner{aspect-ratio:1216/150;max-height:150px;min-height:72px;background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));border-bottom:1px solid var(--line);
   background-size:cover;background-position:center;position:relative;overflow:hidden}
-/* v30.9: banner crop/resizer — framed <img> + editor controls */
+/* v30.9: banner crop/resizer — framed <img> + editor controls.
+   v30.8.7: the frame is aspect-locked to the live banner (1216/150) so the
+   drag preview is pixel-true to the profile — no more "looks different
+   saved" reframing between the two widths. */
 .pf-banner-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}
 .pf-crop{margin-top:10px}
-.pf-crop-prev{height:118px;border:1px solid var(--line-strong);border-radius:var(--radius);background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+.pf-crop-prev{aspect-ratio:1216/150;max-height:150px;min-height:64px;border:1px solid var(--line-strong);border-radius:var(--radius);background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 .pf-crop-prev.hasimg{cursor:grab}
 .pf-crop-prev.hasimg.dragging{cursor:grabbing}
 .pf-crop-row{display:flex;align-items:center;gap:10px;margin-top:8px;font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:1px;color:var(--mute);text-transform:uppercase}
 .pf-crop-row input[type=range]{flex:1;accent-color:var(--acid);min-width:0}
 .pf-head{display:flex;gap:16px;align-items:flex-end;margin:-52px 18px 0;position:relative;z-index:2}
 .pf-head .pf-avatar{box-shadow:0 0 0 4px var(--card)}
-.pf-head .pf-meta{padding-bottom:6px;min-width:0}
+.pf-head .pf-meta{padding-bottom:4px;min-width:0}
+/* Blur backing behind display name + handle (+ verified badge riding the
+   name): the head straddles the banner's bottom edge, so bright banners can
+   wash the text out. A small frosted chip hugs ONLY the name/handle block —
+   the blurred banner showing through, barely darkened — keeping that text
+   readable over any banner while the banner, socials and role line stay
+   completely untouched around it. The -6px top / -8px bottom insets overlap
+   the banner above (blur source) and run a few pixels past the handle
+   below, so the frost never ends flush under the text; -webkit- prefix
+   included for Safari. */
+.pf-head .pf-nameblock{display:inline-block;max-width:100%;position:relative}
+.pf-head .pf-nameblock::before{content:"";position:absolute;inset:-6px -14px -8px -12px;border-radius:14px;
+  background:rgba(10,10,12,.28);backdrop-filter:blur(8px) saturate(1.1);-webkit-backdrop-filter:blur(8px) saturate(1.1);
+  box-shadow:0 4px 18px rgba(0,0,0,.18);pointer-events:none}
+.pf-head .pf-nameblock>*{position:relative;z-index:1}
 .pf-head .pf-meta b{font-family:var(--display);font-size:22px;overflow-wrap:anywhere}
 .pf-head .pf-meta div{font-family:var(--mono);font-size:12px;color:var(--mute);overflow-wrap:anywhere}
+/* The handle/email subline now lives in the nameblock as a <span> (the blur
+   chip wraps name+handle only) — give it its own line + the mono/muted look
+   the old <div class="pf-email"> carried. */
+.pf-head .pf-nameblock .pf-email{display:block;font-family:var(--mono);font-size:12px;color:var(--mute);overflow-wrap:anywhere}
 .pf-bio{margin:14px 18px 0;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
 .pf-facts{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 18px 0;font-family:var(--mono);font-size:12.5px;color:var(--mute)}
 .pf-facts a{color:var(--acid);text-decoration:none}.pf-facts a:hover{text-decoration:underline}
