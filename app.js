@@ -2395,6 +2395,30 @@ function avatarHTMLSwatch(pr, label, cls = "") {
   return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
 }
 
+/* v30.8.10: live-repaint my OWN initials bubbles after an accent change.
+   <img> bubbles keep their photo and are skipped (the colour only shows
+   behind initials anyway). My locked pick paints inline; following the
+   app accent inherits --acid, so the inline colour clears instead. */
+function repaintMyAvatarBubbles(epoch) {
+  const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
+  const label = myName || email || "?";
+  document.querySelectorAll(".pf-avatar").forEach(el => {
+    if (el.querySelector("img")) return;
+    if (!el.textContent || el.textContent.trim() !== initialsOf(label)) return;
+    const cur = (el.getAttribute("style") || "").trim();
+    if (lockedNow) {
+      const h = String(myProfile.accent).toLowerCase();
+      if (epoch !== undefined && cur === "background:" + h + ";border-color:" + h + (h === "#f2f2e9" ? ";color:#0a0a0b;" : ";")) return;
+      el.style.background = h; el.style.borderColor = h;
+      el.style.color = h === "#f2f2e9" ? "#0a0a0b" : "";
+    } else {
+      if (epoch !== undefined && !cur) return;
+      el.style.background = ""; el.style.borderColor = ""; el.style.color = "";
+    }
+    el.textContent = initialsOf(label);
+  });
+}
+
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
@@ -2585,8 +2609,9 @@ function profileEditorHTML() {
         <p class="note" style="margin-top:4px">Drag the banner to move it in the frame, slide Frame to zoom/resize. Saves with your profile below — apply it to your current banner straight away, no re-upload needed.</p>
       </div>
       <label style="margin-top:14px">Avatar accent</label>
-        <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Full picker in <b>Settings</b> (top-right pill → Settings) — this quick row saves with the profile below.</span>
-        <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}</span>
+        <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings — it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
+        <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}<span class="setlink-wrap"><button type="button" class="setlink${p.pfaccentfollow === false ? "" : " on"}" id="pfFollowBtn" aria-pressed="${p.pfaccentfollow === false ? "false" : "true"}">${p.pfaccentfollow === false ? "Locked — tap to follow app" : "Following app ✓"}</button></span></span>
+        ${colourPickerHTML("avatar", myAvatarAccent())}
       <div class="pf-notif-edit">
         <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
         ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
@@ -2721,8 +2746,27 @@ function openProfileEditor() {
     pickedAccent = b.dataset.swatch; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x === b));
+    const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
   });
+  /* v30.8.10: the FULL colour picker inside Edit profile too (hue ring,
+     144 presets, hex box, More colours…) — tapping one locks the accent
+     like the quick swatches and previews live; saves with the profile. */
+  wireColourPicker(wrap, "avatar", h => {
+    pickedAccent = h; wrap._pickedAccent = pickedAccent;
+    pickedFollow = false; wrap._pickedFollow = false;
+    wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x.dataset.swatch === h));
+    const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
+    paintEditorPreview();
+  });
+  const pfFollowBtn = $("#pfFollowBtn");
+  if (pfFollowBtn) pfFollowBtn.onclick = () => {
+    pickedFollow = true; wrap._pickedFollow = true;
+    pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
+    pfFollowBtn.textContent = "Following app ✓"; pfFollowBtn.classList.add("on"); pfFollowBtn.setAttribute("aria-pressed", "true");
+    wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x.dataset.swatch === pickedAccent));
+    paintEditorPreview();
+  };
   const bannerClearBtn = $("#pfBannerClear");
   if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerCrop = { x: 50, y: 50, z: 1 }; bannerPrev(); paintEditorPreview(); };
   /* v30.9: drag the crop frame to reposition the banner (focal %). */
@@ -2980,6 +3024,7 @@ function openSettingsPop() {
     const fb = pop.querySelector("[data-setfollow]");
     if (fb) { fb.textContent = lockedNow ? "Locked — tap to follow app" : "Following app ✓"; fb.classList.toggle("on", !lockedNow); fb.setAttribute("aria-pressed", lockedNow ? "false" : "true"); }
     paintWho();
+    repaintMyAvatarBubbles(1);
   };
   /* ---- app accent (live preview, debounced save) ---- */
   const pickApp = h => {
@@ -2989,6 +3034,9 @@ function openSettingsPop() {
     if (myProfile) myProfile.appAccent = h;
     persistSoon({ appAccent: h });
     refreshAvNote();
+    /* v30.8.10: if the avatar is locked, the app pick must NOT move it,
+       but bubbles painted with a stale inline colour still need the lock
+       re-asserted — refreshAvNote above already ran the repaint. */
   };
   wireColourPicker(pop, "app", pickApp);
   /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
