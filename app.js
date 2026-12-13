@@ -1300,9 +1300,15 @@ async function ensureProfile() {
        sign-in, so clearing a field later can never resurrect the tracker. */
     data.profileCompleteDismissed = data.profileCompleteDismissed === true || profileCompleteness(data).pct >= 100;
     /* v9.1: never re-grant or strip the tick from a normal sign-in write.
-       Only an admin (Admin → Verify accounts) can change `verified`. */
-    if (access !== "admin") delete data.verified;
-    await setDoc(ref, data, { merge: true });
+       Only an admin (Admin → Verify accounts) can change `verified`.
+       v28: strip `verified` from the WRITE only — never from the in-memory
+       profile the UI renders from. Deleting it from `data` before
+       `myProfile = data` meant non-admins (and the khaylym accounts) lost
+       their tick on their OWN views (pill, profile page, editor, popover)
+       while other accounts reading Firestore straight still saw it. */
+    const writeData = { ...data };
+    if (access !== "admin") delete writeData.verified;
+    await setDoc(ref, writeData, { merge: true });
     myName = data.displayName; myProfile = data;
     /* v18: seed the mute map from the stored profile whenever I sign in */
     refreshMyMuted();
@@ -1794,8 +1800,14 @@ function openProfileMenu() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v27";
+const APP_VERSION = "v28";
 const WHATS_NEW = [
+  {
+    version: "v28 — Verified tick shows on your own profile", date: "13 Dec 2026",
+    items: [
+      "<b>Your blue tick is back on your own views</b> — a verified non-admin account (like khaylym condon) wasn't seeing its tick on its own profile page, top-right pill, or Edit profile, even though everyone else could see it. Sign-in was stripping the tick out of what the page renders from. Fixed: the tick now survives sign-in everywhere it should — no re-verifying needed."
+    ]
+  },
   {
     version: "v27 — Profile spacing + clean Singles tiles", date: "13 Dec 2026",
     items: [
