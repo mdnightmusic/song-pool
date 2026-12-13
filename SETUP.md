@@ -180,11 +180,9 @@
   project Team). **Remove tick** takes it away. Only admins can grant it —
   the `firestore.rules` enforce that a normal profile save can never set
   or strip `verified`, so **publish the new rules for this one**.
-- **Unique display names** — like a @ handle, only one person can own an
-  exact name (case-insensitive). Saving a taken name shows a clear error
-  and writes nothing; names containing `@` are rejected too (that's the
-  email field). Existing duplicate names keep working until someone
-  re-saves — whoever saves first keeps the name.
+- **Display names** — the stage name shown beside the blue tick. Names
+  may repeat (only the @handle is unique, from v30); a name can't be empty
+  or contain `@`.
 
 **What's new in v9 (carried over):**
 - **Profile polish pack** — the divider under your email in the profile

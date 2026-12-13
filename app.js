@@ -2,8 +2,8 @@
 // team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio/socials), Messages, Notes + comments.
 // v9 = profile polish: thin divider under email, real brand-logo social icons,
 // live repaint after saving (no refresh), Main link accepts bare domains,
-// What's New modal, blue verified tick (admin-granted), and unique display
-// names. v10: Main link shows in ONE spot only (profile facts line); admins
+// What's New modal, blue verified tick (admin-granted). v10: Main link
+// shows in ONE spot only (profile facts line); admins
 // can verify their OWN account; every other user is clickable through to a
 // public profile page with a Message button; DM share is a dropdown that can
 // send projects OR notes; What's New modal restyled (no thick white border).
@@ -402,7 +402,7 @@ function clearUpBar() { /* v20: legacy alias — success lifecycle is owned by e
 /* Image -> Blob (keeps the v11 in-browser resize; the blob goes to
    Storage instead of a data URL going into the doc). Falls back to the
    raw file when the image can't be decoded. */
-function imageToBlob(file, maxSide) {
+function imageToBlob(file, maxSide, quality) {
   return new Promise(resolve => {
     if (!file || !file.type || !file.type.startsWith("image/")) return resolve(file);
     const img = new Image();
@@ -414,7 +414,7 @@ function imageToBlob(file, maxSide) {
         c.width = Math.max(1, Math.round(img.width * scale)); c.height = Math.max(1, Math.round(img.height * scale));
         c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
         URL.revokeObjectURL(url);
-        c.toBlob(b => resolve(b || file), "image/jpeg", 0.82);
+        c.toBlob(b => resolve(b || file), "image/jpeg", quality || 0.82);
       } catch (_) { URL.revokeObjectURL(url); resolve(file); }
     };
     img.onerror = () => { URL.revokeObjectURL(url); resolve(file); };
@@ -696,7 +696,7 @@ function authorOf(em, profiles = {}) {
 /* ---------- v30: @handles ----------
    handle = lowercase a–z, 0–9, _ and . only; 3–30 chars; can't start or
    end with . or _; no consecutive dots; unique case-insensitively (checked
-   across users/*, same as unique display names). The display name stays
+   across users/*). The display name stays
    the pretty Stage Name; the handle is the @identity shown everywhere.
    Legacy accounts without one fall back to a tidied email local-part.
    v30.1: you may change your @ once every 30 days (the clock starts at
@@ -2115,8 +2115,8 @@ async function saveMyProfile(patch) {
   const handleClock = handleChanged
     ? { handleChangeAt: stampMs(cleanNow), prevHandle: curStoredHandle, prevHandleAt: stampMs(cleanNow), manualChanges: manualChangesOf(myProfile) + 1 }
     : null;
-  /* v9.1: display names are unique (case-insensitive). Throws a friendly
-     error the editor shows; nothing is written when the name is taken. */
+  /* v30.8: display names may repeat — only the @handle is unique. This
+     keeps the empty/length/@ guards; nothing is written on a bad name. */
   await assertNameAvailable(wantedName);
   const clean = {
     displayName: wantedName,
@@ -2376,7 +2376,7 @@ function paintWho() {
   const name = myName || email;
   el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">▾</span>`;
 }
-/* ---------- v9.1: verified tick + unique display names ---------- */
+/* ---------- v9.1: verified tick (v30.8: display names no longer unique) ---------- */
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
 function verifiedTick(pr) {
   return (pr && pr.verified === true)
@@ -2384,25 +2384,14 @@ function verifiedTick(pr) {
     : "";
 }
 const normName = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-/* Unique display names (case-insensitive). Checks every users/* doc —
-   small team scale, so a client-side scan is fine and needs no new index. */
-async function findNameOwner(name) {
-  const target = normName(name); if (!target) return null;
-  try {
-    const snap = await getDocs(collection(db, "users"));
-    for (const d of snap.docs) {
-      if (normName((d.data() || {}).displayName) === target) return d.id;
-    }
-  } catch (_) {}
-  return null;
-}
-async function assertNameAvailable(name, keepMineOk = true) {
+/* v30.8: display names may repeat — only the @handle is unique (like
+   Instagram/X). Two members can both be "Alex"; their @handles tell them
+   apart. Kept from the old uniqueness check: the name guards only. */
+async function assertNameAvailable(name) {
   const clean = String(name || "").trim();
   if (!clean) throw new Error("Display name can't be empty.");
   if (clean.length > 60) throw new Error("Display name is too long.");
-  if (/@/.test(clean)) throw new Error("Display names can't contain @ — that's the email field. Try yours without it.");
-  const owner = await findNameOwner(clean);
-  if (owner && owner !== email) throw new Error(`“${clean}” is already taken by someone else. Pick a different display name.` + (keepMineOk ? "" : ""));
+  if (/@/.test(clean)) throw new Error("Display names can't contain @ — that's the @handle field. Pick a name without it.");
   return clean;
 }
 function displayLabel(em, profiles = {}) {
@@ -2721,7 +2710,7 @@ function openProfileEditor() {
   });
   $("#pfBannerFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 1200); $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 1200); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
+    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 1200); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
   $("#pfCancel").onclick = close;
@@ -3005,6 +2994,8 @@ const WHATS_NEW = [
   {
     version: "v30.8 — Profile picture saves fixed (main account)", date: "13 Dec 2026",
     items: [
+      "<b>Display names can repeat now.</b> Only the <b>@handle</b> is unique — like Instagram and X, two members can share a display name and their @handles tell them apart. The old \u201cname already taken\u201d block on Save profile is gone (the empty-name, too-long and no-@ guards stay).",
+      "<b>Banners come out crisp now.</b> Banner uploads were being shrunk to 1200px on the long side and re-saved at lower quality, so on wide screens the browser had to stretch that small file back up — the pixelated look. Banners now upload at up to 2560px at higher quality, so the browser downscales a sharp image instead of upscaling a soft one. Re-upload your banner once to get the sharper version; your current banner stays as it is until you replace it.",
       "<b>New profile-subtitle toggle.</b> Settings → <b>Show email under my name</b>: off by default, so your <b>@handle</b> sits under your display name on profile heads; turn it on and your email shows there instead. Your choice, per account — other people see whichever you picked.",
       "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged."
     ]
@@ -3216,10 +3207,10 @@ const WHATS_NEW = [
     ]
   },
   {
-    version: "v9.1 — Verified tick + unique names", date: "13 Dec 2026",
+    version: "v9.1 — Verified tick", date: "13 Dec 2026",
     items: [
       "<b>Blue verified tick</b> — authentic accounts get a blue ✓ beside their name everywhere (profile pill, profile page, Friends, chats, team). It's granted by an admin only, from the <b>Admin → Verify accounts</b> panel — nobody can tick themselves.",
-      "<b>Display names are unique</b> — like a @ handle, only one person can own a name (case doesn't matter). If yours is taken when you save, you'll be told straight away and nothing changes until you pick another. Names can't contain @ either — that's the email field.",
+      "<b>Display names</b> — your stage name, shown beside your blue tick. Names can repeat — only the @handle is unique (that came later, in v30) — and a name just can't be empty or contain @.",
       "<b>Everything from v9</b> — real social logos, instant profile updates, Main link that actually shows, thin divider, and this panel."
     ]
   },
