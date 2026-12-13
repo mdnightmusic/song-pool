@@ -1,6 +1,23 @@
 rules_version = '2';
 
-// SONG POOL v22 — Firestore security rules
+// SONG POOL v30.1 — Firestore security rules
+// ---------------------------------------------------------------------------
+// v30.1 changes (handle clock + hold, enforced server-side):
+//   * handleChangeOk() on users/{email}: a handle CHANGE needs
+//     (a) no change within the last 30 days by the stored timestamp, OR
+//         a reclaim of your immediately previous handle inside its
+//         30-day hold window; and
+//     (b) the clock fields moving exactly with the change —
+//         handleChangeAt + prevHandleAt must land at request.time
+//         (server time, so client clocks can't forge them) when the
+//         handle changes, and must stay byte-identical when it doesn't.
+//         Unchanged writes while a hold EXPIRES (e.g. stale client
+//         re-saving the stored prevHandle) are still allowed.
+//   * The clock fields are only writable by the account owner on their
+//     own doc, under the same check. Sign-in/create writes strip them.
+//   * Verified tick unchanged: admin-only to change, as before.
+//   * Everything else is unchanged from v22 (= v16 logic + v14 features,
+//     verified tick from v9.1). Publish so the deployed rules match.
 // ---------------------------------------------------------------------------
 // v22 change (comment/header only — logic unchanged from v21):
 //   * The profile-completion tracker now dissolves at 100% in the app and
@@ -172,13 +189,64 @@ service cloud.firestore {
     // v9.1 verified tick: only admins may change `verified`. The owner-write
     // clause below additionally requires the tick field to be identical to
     // the stored one, so a normal save can neither grant nor strip it.
+    //
+    // v30.1 @handle clock (handleChangeOk):
+    //   * Changing `handle` requires either no change in the last 30 days
+    //     (stored handleChangeAt at 0/absent, or >= 30 days old) OR a
+    //     reclaim of the stored prevHandle inside its 30-day hold window.
+    //   * When the handle DOES change, handleChangeAt + prevHandleAt must
+    //     be stamped with request.time (server time — client clocks can't
+    //     forge them) and the new prevHandle must be the old handle.
+    //   * When the handle does NOT change, all three clock fields must be
+    //     byte-identical to what's stored — an expired-hold re-save by a
+    //     stale client (fields re-sent as stored) is identical anyway,
+    //     so any re-stamp without a handle change is denied.
+    //   * Only the account owner writing their OWN doc may move the clock
+    //     (admin-verify writes stay limited to the tick fields).
+    //   * First-seed exception: a legacy doc with NO stored handle yet may
+    //     be seeded once on sign-in with the clock fields all at their
+    //     zero defaults — the seed carries prevHandle "" and no stamp, so
+    //     it neither consumes the cooldown nor starts a hold.
+    function handleChangeOk() {
+      let oldH = resource.data.get("handle", "");
+      let newH = request.resource.data.get("handle", "");
+      let oldAt = resource.data.get("handleChangeAt", 0);
+      let oldPrev = resource.data.get("prevHandle", "");
+      let oldPrevAt = resource.data.get("prevHandleAt", 0);
+      let newAt = request.resource.data.get("handleChangeAt", 0);
+      let newPrev = request.resource.data.get("prevHandle", "");
+      let newPrevAt = request.resource.data.get("prevHandleAt", 0);
+      let now = request.time.toMillis();
+      let stampedNow = newAt is int && newPrevAt is int
+        && newAt >= now - 300000 && newAt <= now + 300000
+        && newPrevAt >= now - 300000 && newPrevAt <= now + 300000;
+      let unchangedOk = newPrev == oldPrev
+        && newAt == oldAt
+        && newPrevAt == oldPrevAt;
+      let changedOk = (oldAt is int && (oldAt <= 0 || oldAt <= now - 2592000000))
+        || (oldPrev != "" && oldPrev == newH
+            && oldPrevAt is int && oldPrevAt > 0 && oldPrevAt > now - 2592000000);
+      let stampOk = newPrev == oldH && stampedNow;
+      let firstSeedOk = oldH == "" && newH != ""
+        && newAt == oldAt && newPrev == oldPrev && newPrevAt == oldPrevAt;
+      return (newH == oldH && unchangedOk)
+          || firstSeedOk
+          || (newH != oldH && changedOk && stampOk);
+    }
+
     match /users/{em} {
       allow get, list: if approved();
       allow create: if approved() && em == me()
         && request.resource.data.email == me()
-        && !(request.resource.data.verified == true);
+        && !(request.resource.data.verified == true)
+        // v30.1: no pre-stamped handle clock on a fresh doc — sign-in
+        // writes strip it, and a seeded starter handle starts no clock.
+        && request.resource.data.get("handleChangeAt", 0) == 0
+        && request.resource.data.get("prevHandle", "") == ""
+        && request.resource.data.get("prevHandleAt", 0) == 0;
       allow update: if approved() && em == me()
         && request.resource.data.email == me()
+        && handleChangeOk()
         && (
           // Admin editing own profile: tick may move either way.
           isAdmin()

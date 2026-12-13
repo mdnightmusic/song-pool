@@ -46,6 +46,9 @@ async function run(btn, fn) {
   try { await fn(); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
 }
 function confirmClick(btn, label = "Sure?") {
+  /* v30: the two-tap "Sure?" arm is itself a settings toggle — users who
+     switched confirmDeletes OFF get instant deletes. */
+  if (typeof confirmArmed === "function" && !confirmArmed()) return true;
   if (btn.dataset.arm) return true;
   btn.dataset.arm = "1"; const old = btn.textContent; btn.textContent = label;
   setTimeout(() => { if (btn.isConnected) { delete btn.dataset.arm; btn.textContent = old; } }, 3000);
@@ -75,7 +78,13 @@ const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMilli
 const safeUrl = u => { const s = String(u || "").trim(); return /^https?:\/\//i.test(s) || s.startsWith("data:image/") ? s : ""; };
 function avatarHTML(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL);
-  return `<span class="pf-avatar ${esc(cls)}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
+  /* v30: other people's bubbles use their stored accent only when they
+     hand-locked it (pfaccentfollow === false); otherwise they follow the
+     house acid through the CSS var, exactly like my own bubble. */
+  const locked = !!(pr && isHex6(pr.accent) && pr.pfaccentfollow === false);
+  const bg = locked ? `background:${pr.accent};border-color:${pr.accent}` : "";
+  const fg = locked && pr.accent.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
+  return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
 }
 function avatarFor(em, profiles = {}, cls = "") {
   const pr = profiles[em] || (em === email ? myProfile : null);
@@ -658,18 +667,245 @@ function authorOf(em, profiles = {}) {
   const pr = profiles[em] || (em === email ? myProfile : null);
   return { name: (pr && pr.displayName) || (em === email ? myName : "") || em.split("@")[0], pr };
 }
-/* Reshare renders its target: a mini quote card linking to the original author. */
+/* ---------- v30: reshares you can open, with the original's socials ----------
+   A reshare carries a snapshot of the original so it renders anywhere,
+   but the box now ALSO links through to the live post: tapping it opens
+   the original author's profile scrolled to that post (highlighted).
+   The byline shows Display Name + @handle — never the raw email — and
+   likes/comments shown on the box are the ORIGINAL post's, live-subscribed
+   and fully interactive (like it, read its comments, reply to it). When
+   the original is deleted the box says so instead of pointing at nothing. */
+/* ---------- v30: @handles (Instagram rules) ----------
+   handle = lowercase a–z, 0–9, _ and . only; 3–30 chars; can't start or
+   end with . or _; no consecutive dots; unique case-insensitively (checked
+   across users/*, same as unique display names). The display name stays
+   the pretty Stage Name; the handle is the @identity shown everywhere.
+   Legacy accounts without one fall back to a tidied email local-part.
+   v30.1: you may change your @ once every 30 days (the clock starts at
+   your last change; the seeded starter handle starts no clock, so the
+   first manual change is immediate). The handle you change AWAY from is
+   held for you — only you can claim it — for 30 days, and changing back
+   inside that window is allowed even on cooldown (it counts as a change).
+   After 30 days a held handle frees up for anyone. firestore.rules
+   re-checks the same conditions server-side (handleChangeOk). */
+const HANDLE_RE = /^[a-z0-9_][a-z0-9_.]{1,28}[a-z0-9_]$/;
+function normHandle(s) {
+  let h = String(s || "").trim().toLowerCase().replace(/^@+/, "");
+  h = h.replace(/[^a-z0-9_.]/g, "").replace(/\.{2,}/g, ".").replace(/^[._]+|[._]+$/g, "");
+  return h.slice(0, 30);
+}
+function isValidHandle(h) { return typeof h === "string" && HANDLE_RE.test(h) && !h.includes(".."); }
+async function findHandleOwner(handle) {
+  const target = String(handle || "").toLowerCase(); if (!target) return null;
+  try {
+    const snap = await getDocs(collection(db, "users"));
+    for (const d of snap.docs) {
+      const u = d.data();
+      const existing = String(u.handle || "").toLowerCase();
+      const legacy = String(u.email || d.id).split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+      if (existing === target || legacy === target) return u.email || d.id;
+    }
+  } catch (_) {}
+  return null;
+}
+/* v30.1: the 30-day handle clock. handleChangeAt (ms) = when your handle
+   last actually changed — absent/0 means the seeded starter handle, which
+   starts no clock, so a first manual change is always allowed. prevHandle
+   + prevHandleAt record the handle you last changed away from: for 30
+   days nobody else may take it, and you may reclaim it even on cooldown. */
+const HANDLE_DAY_MS = 86400000, HANDLE_COOLDOWN_MS = 30 * HANDLE_DAY_MS;
+const tsMs = v => { try { return v && typeof v.toMillis === "function" ? v.toMillis() : (v instanceof Date ? v.getTime() : 0); } catch (_) { return 0; } };
+const handleChangedAtOf = p => { try { const n = Number((p || {}).handleChangeAt) || 0; return n > 0 ? n : tsMs((p || {}).handleChangedAt); } catch (_) { return 0; } };
+const prevHandleOf = p => { const h = normHandle((p || {}).prevHandle || ""); return isValidHandle(h) ? h : ""; };
+const prevHandleAtOf = p => { try { const n = Number((p || {}).prevHandleAt) || 0; return n > 0 ? n : tsMs((p || {}).prevHandleChangedAt); } catch (_) { return 0; } };
+const handleDaysLeft = (at, now = Date.now()) => { const until = (Number(at) || 0) + HANDLE_COOLDOWN_MS; return until > now ? Math.ceil((until - now) / HANDLE_DAY_MS) : 0; };
+const handleHoldDaysLeft = (p, now = Date.now()) => prevHandleOf(p) ? handleDaysLeft(prevHandleAtOf(p), now) : 0;
+/* Current effective handle of a profile doc, incl. the legacy email
+   local-part fallback findHandleOwner treats as taken. */
+function effectiveHandle(u, id) {
+  const stored = normHandle(u && u.handle || "");
+  if (isValidHandle(stored)) return stored;
+  return normHandle(String((u && u.email) || id || "").split("@")[0]);
+}
+async function assertHandleAvailable(raw) {
+  const h = normHandle(raw);
+  if (!h) throw new Error("Pick a handle — lowercase letters, numbers, _ and . (e.g. khaylymcondon).");
+  if (!isValidHandle(h)) throw new Error(`“@${h}” isn't a valid handle. Use 3–30 lowercase letters, numbers, _ or . — no spaces, can't start or end with . or _, and no consecutive dots. Try “${h.replace(/\s+/g, "_")}”.`);
+  const me = (myProfile && myProfile.email) || email; /* eslint-disable-line no-redeclare */
+  const cur = normHandle((myProfile && myProfile.handle) || handleOf(email));
+  if (h === cur) return h; /* unchanged — no cooldown, no hold-check */
+  const changedAt = handleChangedAtOf(myProfile);
+  const cdLeft = handleDaysLeft(changedAt);
+  const isReclaim = prevHandleOf(myProfile) === h && handleHoldDaysLeft(myProfile) > 0;
+  if (cdLeft > 0 && !isReclaim) throw new Error(`You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"} — handles change once every 30 days (changing back to your last @ inside its hold window is always allowed).`);
+  /* every other profile: who (if anyone) currently holds @h, and does
+     anyone hold it as their reclaim reservation inside its 30 days? */
+  let takenMsg = "";
+  try {
+    const snap = await getDocs(collection(db, "users"));
+    for (const d of snap.docs) {
+      if (d.id === me) continue;
+      const u = d.data();
+      const otherEmail = String(u.email || d.id);
+      if (effectiveHandle(u, d.id) === h) { takenMsg = "@" + h + " is already taken by someone else. Try another."; break; }
+      if (prevHandleOf(u) === h && handleHoldDaysLeft(u) > 0) {
+        takenMsg = "@" + h + " was " + otherEmail.split("@")[0] + "'s handle until recently — it's held for them for " + handleHoldDaysLeft(u) + " more day" + (handleHoldDaysLeft(u) === 1 ? "" : "s") + ". Try another.";
+        break;
+      }
+    }
+  } catch (_) {}
+  if (takenMsg) throw new Error(takenMsg);
+  return h;
+}
+function handleOf(em, profiles = {}) {
+  const pr = profiles[em] || (em === email ? myProfile : null);
+  if (pr && isValidHandle(String(pr.handle || "").toLowerCase())) return "@" + String(pr.handle).toLowerCase();
+  /* legacy fallback: tidied email local-part */
+  const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+  if (local) return "@" + local;
+  const nm = displayLabel(em, profiles).split(/\s+/)[0].replace(/[^a-z0-9_]/gi, "");
+  return nm ? "@" + nm.toLowerCase() : "";
+}
+function profilePostHref(authorEmail, postId) {
+  return "#/profile/" + encodeURIComponent(String(authorEmail || "").toLowerCase()) + "/post/" + encodeURIComponent(postId || "");
+}
 function reshareTargetHTML(post, profiles = {}) {
   const t = post.reshareOf;
   if (!t || !t.authorEmail) return "";
   const a = authorOf(t.authorEmail, profiles);
+  const pr = profiles[t.authorEmail] || (t.authorEmail === email ? myProfile : null);
+  const handle = handleOf(t.authorEmail, profiles);
   const kindWord = t.kind === "song" ? "song" : t.kind === "project" ? "project" : "post";
   const title = t.title || (t.kind === "song" ? t.fileName || "song" : "");
-  return `<div class="post-reshareof">${avatarLink(t.authorEmail, profiles)}<div class="grow" style="min-width:0">
-    <div>${nameLink(t.authorEmail, profiles)} <small style="color:var(--mute)">· ${esc(fmtWhen(t.createdAt))}</small></div>
-    ${title ? `<div style="font-weight:700;margin-top:2px">${esc(title)}</div>` : ""}
-    ${t.text ? `<div style="margin-top:2px">${esc(String(t.text).slice(0, 220))}</div>` : ""}
-    <div><small style="color:var(--mute)">reshared ${esc(kindWord)} · ${esc(a.name)}</small></div></div></div>`;
+  const origId = t.postId || "";
+  const src = audioSrcOf(t);
+  const playBtn = src ? `<button type="button" class="rsplay" data-rsplay data-src="${esc(src)}" data-title="${esc(title || "song")}" data-cover="${esc(coverOf(t) || "")}" aria-label="Play reshared song">${spIco(SP_PLAY)} Play</button>` : "";
+  const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " — " + esc(t.projectName) : ""}</button></a>` : "";
+  const likeCount = Array.isArray(t.likes) ? t.likes.length : 0;
+  const likedOrig = Array.isArray(t.likes) && t.likes.includes(email);
+  const openHref = origId ? profilePostHref(t.authorEmail, origId) : profileHref(t.authorEmail);
+  return `<div class="post-reshareof is-link" data-rsbox="${esc(post.id)}" data-rstarget="${esc(origId)}" data-rsauthor="${esc(t.authorEmail)}" role="link" tabindex="0" title="Open the original ${esc(kindWord)}">
+    <div class="post-reshareof-main">${avatarLink(t.authorEmail, profiles)}
+      <div class="grow">
+        <div class="rsby">${nameLink(t.authorEmail, profiles)}${verifiedTick(pr)}${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
+        ${title ? `<div style="font-weight:700;margin-top:2px">${esc(title)}</div>` : ""}
+        ${t.text ? `<div class="rsbody">${esc(String(t.text).slice(0, 220))}</div>` : ""}
+        <div class="rsfoot">↻ reshared ${esc(kindWord)} by <b>${esc(a.name)}</b></div>
+        <div class="rsrow" data-rsrow="${esc(post.id)}">
+          ${playBtn}${projBtn}
+          ${origId ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}">💬 <span data-rscomcount="${esc(origId)}">${t.commentCount || 0}</span></button>` : `<span class="rsorig">likes &amp; comments live on the original</span>`}
+          <button type="button" class="rsgoto" data-rsgoto="${esc(openHref)}">Open original →</button>
+        </div>
+        <div class="rscomments" data-rscommentslist="${esc(post.id)}" style="display:none"></div>
+      </div>
+    </div></div>`;
+}
+/* Wire one reshare box: tap-through navigation + live like/comments on the
+   ORIGINAL post. Called from wirePostCards for every rendered card. */
+function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
+  if (!rootEl) return;
+  /* --- tap-through: click anywhere on the box (except controls) opens it --- */
+  rootEl.querySelectorAll("[data-rsbox]").forEach(box => {
+    const go = () => {
+      const href = box.querySelector("[data-rsgoto]")?.dataset.rsgoto || profileHref(box.dataset.rsauthor);
+      if (location.hash === href) { try { route(); } catch (_) {} requestAnimationFrame(() => focusPostById(box.dataset.rstarget)); }
+      else location.hash = href;
+    };
+    box.addEventListener("click", e => {
+      if (e.target.closest("button,a,[data-playbtn],[data-rslike],[data-rscomments],[data-rsplay]")) return;
+      go();
+    });
+    box.addEventListener("keydown", e => {
+      if (e.key === "Enter" && !e.target.closest("button,a,input,textarea,select")) { e.preventDefault(); go(); }
+    });
+  });
+  rootEl.querySelectorAll("[data-rsgoto]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    const href = b.dataset.rsgoto;
+    if (location.hash === href) { try { route(); } catch (_) {} }
+    else location.hash = href;
+  });
+  /* --- live like on the original post --- */
+  rootEl.querySelectorAll("[data-rslike]").forEach(b => b.onclick = async e => {
+    e.stopPropagation();
+    const id = b.dataset.rslike;
+    try {
+      const snap = await getDoc(doc(db, "posts", id));
+      if (!snap.exists()) { toast("That original post was deleted.", true); return; }
+      const cur = Array.isArray(snap.data().likes) ? snap.data().likes : [];
+      const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
+      await updateDoc(doc(db, "posts", id), { likes: next });
+      const ref = postRefs.get(id); if (ref) ref.likes = next;
+      rootEl.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
+        x.classList.toggle("on", next.includes(email));
+        x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
+      });
+      document.querySelectorAll(`[data-like="${CSS.escape(id)}"]`).forEach(x => {
+        x.classList.toggle("on", next.includes(email));
+        x.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
+      });
+      const author = snap.data().authorEmail;
+      if (!cur.includes(email) && author && author !== email) {
+        pushNotification(author, "likes", { postId: id, postKind: snap.data().kind || "", postTitle: snap.data().title || snap.data().fileName || "", link: profileHref(author) });
+      }
+    } catch (err) { toast(errText(err), true); }
+  });
+  /* --- live comments on the original post --- */
+  rootEl.querySelectorAll("[data-rscomments]").forEach(b => b.onclick = e => {
+    e.stopPropagation();
+    toggleReshareComments(b.dataset.rscomments, b.dataset.rsfor, profiles);
+  });
+}
+function toggleReshareComments(origId, reshareId, profiles = {}) {
+  const wrap = document.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`); if (!wrap) return;
+  if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
+  wrap.style.display = ""; wrap.dataset.open = "1";
+  wrap.innerHTML = `<div class="empty">Loading the original's comments…</div>
+    <form class="post-commentform" data-rscform="${esc(origId)}"><input maxlength="500" required placeholder="Reply to the original… (still in the feed soon)" aria-label="Reply to original"><button class="hot">Post</button></form>`;
+  const listEl = document.createElement("div"); wrap.prepend(listEl);
+  const unsub = onSnapshot(query(collection(db, "posts", origId, "comments"), orderBy("createdAt", "asc")), snap => {
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    listEl.innerHTML = items.length ? items.map(c => {
+      const mine = c.authorEmail === email;
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
+    }).join("") : '<div class="empty">No comments on the original yet — be the first.</div>';
+    document.querySelectorAll(`[data-rscomcount="${CSS.escape(origId)}"]`).forEach(x => x.textContent = items.length);
+    listEl.querySelectorAll("[data-rsdelcomment]").forEach(b2 => b2.onclick = async () => {
+      try { await deleteDoc(doc(db, "posts", origId, "comments", b2.dataset.rsdelcomment)); }
+      catch (err) { toast(errText(err), true); }
+    });
+    const f = wrap.querySelector("form[data-rscform]");
+    if (f && !f.dataset.wired) {
+      f.dataset.wired = "1";
+      f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
+        const txt = inp.value.trim(); if (!txt) return;
+        try {
+          await addDoc(collection(db, "posts", origId, "comments"), { text: txt, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() });
+          inp.value = "";
+          const ref = postRefs.get(origId);
+          if (ref && ref.authorEmail && ref.authorEmail !== email) pushNotification(ref.authorEmail, "comments", { postId: origId, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: profileHref(ref.authorEmail) });
+        } catch (err) { toast(errText(err), true); }
+      }); };
+    }
+  }, e => { listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  routeSubs.push(unsub);
+}
+/* Scroll a post card into view and flash it (reshare tap-through landing). */
+function focusPostById(postId) {
+  if (!postId) return;
+  const tryFocus = () => {
+    const card = document.querySelector(`[data-post="${CSS.escape(postId)}"]`);
+    if (!card) return false;
+    card.scrollIntoView({ behavior: document.documentElement.classList.contains("sp-nomotion") ? "auto" : "smooth", block: "center" });
+    card.classList.add("post-flash");
+    setTimeout(() => card.classList.remove("post-flash"), 2600);
+    return true;
+  };
+  if (tryFocus()) return;
+  let tries = 0;
+  const iv = setInterval(() => { if (tryFocus() || ++tries > 20) clearInterval(iv); }, 250);
+  setTimeout(() => clearInterval(iv), 6000);
 }
 function postCardHTML(post, profiles = {}, opts = {}) {
   const a = authorOf(post.authorEmail, profiles);
@@ -686,7 +922,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   return `<article class="postcard" data-post="${esc(post.id)}">
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(post.authorEmail)} · ${esc(fmtWhen(post.createdAt))}</small></div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${mySprefs().hideEmails ? esc(handleOf(post.authorEmail, profiles)) + " · " : esc(post.authorEmail) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
       <span class="post-kind">${kindLabel}</span></div>
     ${body}
     <div class="post-actions">
@@ -702,6 +938,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
 function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
   wirePlayer(rootEl); /* v14: dark custom players inside song posts */
+  wireReshareBoxes(rootEl, profiles, repaint); /* v30: tap-through + live original likes/comments */
   rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = async () => {
     const id = b.dataset.like;
     const ref = postRefs.get(id); if (!ref) return;
@@ -719,7 +956,9 @@ function wirePostCards(rootEl, profiles, repaint) {
     const id = b.dataset.reshare;
     const src = postRefs.get(id); if (!src) return;
     const snapshot = {
+      postId: id,
       authorEmail: src.authorEmail, kind: src.kind, title: src.title || "", text: src.text || "",
+      likeCount: Array.isArray(src.likes) ? src.likes.length : 0, likes: Array.isArray(src.likes) ? src.likes : [], commentCount: src.commentCount || 0,
       fileName: src.fileName || "", fileType: src.fileType || "", fileSize: src.fileSize || 0, dataUrl: src.dataUrl || "", audioUrl: src.audioUrl || "", storagePath: src.storagePath || "",
       coverURL: src.coverURL || "", projectId: src.projectId || "", projectName: src.projectName || "",
       createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
@@ -999,6 +1238,70 @@ function notifyPrefsOf(p) {
   NOTIF_TYPES.forEach(t => { out[t.key] = src[t.key] !== false; });
   return out;
 }
+/* ---------- v30: settings (per-account, stored on users/{email}) ----------
+   sprefs = { reduceMotion, compactPosts, hideEmails, confirmDeletes, defaultTab }
+   · reduceMotion    — kill animations/transitions site-wide (html.sp-nomotion).
+   · compactPosts    — tighter post cards (html.sp-compact).
+   · hideEmails      — post bylines show @handle instead of the raw email.
+   · confirmDeletes  — two-tap "Sure?" arm on delete buttons (default ON).
+   · defaultTab      — which tab your profile opens on (posts/singles/notes).
+   Applied instantly via <html> classes + a localStorage mirror per email;
+   Firestore stays the source of truth, same fields on the user doc. */
+const FONTS = [
+  { key: "grotesk", label: "Space Grotesk", stack: '"Space Grotesk",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
+  { key: "system", label: "System", stack: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', mono: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
+  { key: "inter", label: "Inter", stack: '"Inter",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
+  { key: "mono", label: "JetBrains Mono", stack: 'ui-monospace,"Cascadia Mono",Consolas,monospace', mono: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
+  { key: "archivo", label: "Archivo", stack: '"Archivo",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
+  { key: "sora", label: "Sora", stack: '"Sora",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
+  { key: "dm", label: "DM Sans", stack: '"DM Sans",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
+  { key: "syne", label: "Syne", stack: '"Syne",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' }
+];
+const fontOf = k => FONTS.find(f => f.key === k) || FONTS[0];
+const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, hideEmails: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
+function sprefsOf(p) {
+  const src = (p && (p.sprefs || p)) || {};
+  return {
+    reduceMotion: src.reduceMotion === true,
+    compactPosts: src.compactPosts === true,
+    hideEmails: src.hideEmails === true,
+    confirmDeletes: src.confirmDeletes !== false,
+    defaultTab: ["posts", "singles", "notes"].includes(src.defaultTab) ? src.defaultTab : "posts",
+    font: FONTS.some(f => f.key === src.font) ? src.font : "grotesk"
+  };
+}
+function cachedSprefs() {
+  try {
+    const raw = localStorage.getItem("sp_prefs_" + (email || "anon"));
+    return raw ? sprefsOf(JSON.parse(raw)) : { ...DEFAULT_SPREFS };
+  } catch (_) { return { ...DEFAULT_SPREFS }; }
+}
+function mySprefs() {
+  const fromProfile = myProfile && myProfile.sprefs ? sprefsOf(myProfile) : null;
+  return fromProfile || cachedSprefs();
+}
+function applyAppFont(key) {
+  const f = fontOf(key);
+  try {
+    const st = document.documentElement.style;
+    st.setProperty("--display", f.stack);
+    st.setProperty("--sans", f.stack);
+    st.setProperty("--mono", f.mono);
+  } catch (_) {}
+  return f.key;
+}
+function applySprefs(prefs) {
+  const p = prefs || mySprefs();
+  try {
+    const st = document.documentElement.classList;
+    st.toggle("sp-nomotion", !!p.reduceMotion);
+    st.toggle("sp-compact", !!p.compactPosts);
+  } catch (_) {}
+  applyAppFont(p.font);
+  try { localStorage.setItem("sp_prefs_" + (email || "anon"), JSON.stringify(p)); } catch (_) {}
+  return p;
+}
+function confirmArmed() { return mySprefs().confirmDeletes !== false; }
 async function fetchNotifyPrefs(targetEmail) {
   try {
     const snap = await getDoc(doc(db, "users", targetEmail));
@@ -1244,6 +1547,7 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
 } else {
   const fb = initializeApp(firebaseConfig);
   auth = getAuth(fb); db = getFirestore(fb); storage = getStorage(fb);
+  try { applyAppAccent(cachedAppAccent() || "#c8ff16"); applySprefs(cachedSprefs()); } catch (_) {}
   onAuthStateChanged(auth, onAuth);
   window.addEventListener("hashchange", route);
 }
@@ -1287,11 +1591,31 @@ async function ensureProfile() {
     const data = {
       email,
       displayName: existing.displayName || user.displayName || email.split("@")[0],
+      /* v30: @handle — seeded from the stored value, else the email
+         local-part (tidied). Users can claim their own in Edit profile.
+         v30.1: carry the 30-day clock fields through sign-in untouched —
+         a seeded starter handle has no clock, so the first manual change
+         stays immediate, and a plain sign-in never restarts a cooldown. */
+      handle: existing.handle && isValidHandle(String(existing.handle).toLowerCase()) ? String(existing.handle).toLowerCase() : normHandle(email.split("@")[0]),
+      handleChangeAt: Number(existing.handleChangeAt) || 0,
+      prevHandle: existing.prevHandle || "",
+      prevHandleAt: Number(existing.prevHandleAt) || 0,
       verified: existing.verified === true,
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
       socials: cleanSocials(existing.socials),
       accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
+      /* v30: app accent (whole site) + avatar-follow link flag. The avatar
+         `accent` stays the hand-picked colour; pfaccentfollow defaults true
+         so a first-time user simply follows their app accent. */
+      appAccent: (existing.appAccent && /^#[0-9a-f]{6}$/i.test(existing.appAccent)) ? existing.appAccent.toLowerCase() : "",
+      pfaccentfollow: existing.pfaccentfollow !== false,
+      /* v30: carry notifyPrefs through the sign-in write (merge:true already
+         preserved the stored map, but keep the in-memory copy honest). */
+      notifyPrefs: (existing.notifyPrefs && typeof existing.notifyPrefs === "object") ? existing.notifyPrefs : {},
+      /* v30: settings pack (reduce motion, compact posts, hide emails,
+         confirm-on-delete, default profile tab). */
+      sprefs: sprefsOf(existing),
       /* v22: once the profile hits 100% the tracker dissolves for good. */
       profileCompleteDismissed: existing.profileCompleteDismissed === true,
       updatedAt: serverTimestamp()
@@ -1308,19 +1632,48 @@ async function ensureProfile() {
        while other accounts reading Firestore straight still saw it. */
     const writeData = { ...data };
     if (access !== "admin") delete writeData.verified;
+    /* v30.1: the sign-in write never stamps or resets the handle clock
+       either — only a genuine change in saveMyProfile writes these, and
+       the rules lock them to account owners on their own doc. */
+    delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt;
     await setDoc(ref, writeData, { merge: true });
     myName = data.displayName; myProfile = data;
+    /* v30: paint the app accent the moment the profile loads, so the site
+       recolors itself without waiting for a reload. */
+    if (isHex6(data.appAccent)) applyAppAccent(data.appAccent);
+    applySprefs(data.sprefs);
     /* v18: seed the mute map from the stored profile whenever I sign in */
     refreshMyMuted();
   } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); }
 }
 async function saveMyProfile(patch) {
   const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
+  /* v30: @handle — Instagram rules (see normHandle). Validated + unique.
+     A missing handle keeps the stored one, or derives one from the
+     display name so new accounts show a sensible @ from day one. */
+  const wantedHandle = patch.handle !== undefined ? await assertHandleAvailable(patch.handle)
+    : isValidHandle(String(myProfile.handle || "").toLowerCase()) ? String(myProfile.handle).toLowerCase()
+    : normHandle(myName || wantedName);
+  /* v30.1: stamp the 30-day clock on an actual change only. The replaced
+     handle becomes prevHandle (held for its ex-holder for 30 days — the
+     reclaim window); reclaiming counts as a change, so the clock restarts
+     and the handle just given up becomes the new held one. An unchanged
+     handle carries the stored clock through untouched. */
+  const curStoredHandle = normHandle(myProfile.handle || "") || normHandle(handleOf(email));
+  const handleChanged = !!wantedHandle && wantedHandle !== curStoredHandle;
+  const cleanNow = Date.now();
+  const handleClock = handleChanged
+    ? { handleChangeAt: cleanNow, prevHandle: curStoredHandle, prevHandleAt: cleanNow }
+    : { handleChangeAt: handleChangedAtOf(myProfile) || 0, prevHandle: prevHandleOf(myProfile) || "", prevHandleAt: prevHandleAtOf(myProfile) || 0 };
   /* v9.1: display names are unique (case-insensitive). Throws a friendly
      error the editor shows; nothing is written when the name is taken. */
   await assertNameAvailable(wantedName);
   const clean = {
     displayName: wantedName,
+    handle: wantedHandle,
+    handleChangeAt: handleClock.handleChangeAt,
+    prevHandle: handleClock.prevHandle,
+    prevHandleAt: handleClock.prevHandleAt,
     bio: String(patch.bio ?? "").slice(0, 280),
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
@@ -1335,8 +1688,16 @@ async function saveMyProfile(patch) {
     bannerURL: (() => { const v = String(patch.bannerURL ?? myProfile.bannerURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
     socials: cleanSocials(patch.socials ?? myProfile.socials),
     accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16"),
+    /* v30: app accent + avatar-follow link. Hand-picking an avatar colour
+       (patch carries accentLocked) flips follow off and locks the bubble;
+       leaving both out carries the stored values through untouched. */
+    appAccent: (patch.appAccent && /^#[0-9a-f]{6}$/i.test(patch.appAccent)) ? patch.appAccent.toLowerCase() : (myProfile.appAccent || ""),
+    pfaccentfollow: patch.accentLocked === true ? false : (patch.pfaccentfollow === true ? true : (patch.pfaccentfollow === false ? false : (myProfile.pfaccentfollow !== false))),
     /* v14: per-type notification opt-outs — absent = on (defaults all on). */
     notifyPrefs: notifyPrefsOf(patch.notifyPrefs ?? myProfile.notifyPrefs),
+    /* v30: settings pack — carried through every profile save so the
+       editor (which doesn't own these) can never wipe them. */
+    sprefs: patch.sprefs ? sprefsOf(patch.sprefs) : sprefsOf(myProfile),
     /* v18: carry the per-person mute map through every profile save, so the
        editor (which doesn't own this field) can never wipe it. */
     notifyMuted: (myProfile && myProfile.notifyMuted) || {}
@@ -1350,6 +1711,7 @@ async function saveMyProfile(patch) {
   const oldMedia = storagePathsOf([myProfile || {}]);
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
+  applySprefs(clean.sprefs);
   const newMedia = storagePathsOf([clean]);
   const replaced = [...oldMedia].filter(p => !newMedia.has(p));
   if (replaced.length) { try { await deleteStoredPaths(replaced); } catch (_) {} }
@@ -1396,18 +1758,144 @@ function initialsOf(name) {
   return String(name || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
 }
 const PROFILE_SWATCHES = ["#c8ff16", "#ff5a2a", "#ffb224", "#3dff7a", "#7dd3fc", "#f2f2e9"];
+/* ---------- v30: accents (app vs avatar), settings pop ----------
+   Two independent colours, per account, stored on users/{email}:
+   · appAccent — the whole site's accent (CSS vars --acid/--acid-d/--acc-rgb).
+   · accent (existing field, reused) — the avatar initials bubble colour.
+   · pfaccentfollow — true (default) = avatar FOLLOWS the app accent;
+     hand-picking an avatar colour sets it false and the avatar stays locked
+     even if the app accent changes later. Re-tapping "Follow app" re-links.
+   A localStorage mirror (per email) lets the colour paint instantly on
+   reload, before Firestore resolves; Firestore remains the source of truth. */
+const APP_SWATCHES = [
+  ["#c8ff16", "Acid"], ["#ff5a2a", "Ember"], ["#ffb224", "Gold"],
+  ["#3dff7a", "Mint"], ["#7dd3fc", "Ice"], ["#f2f2e9", "Paper"]
+];
+const isHex6 = v => typeof v === "string" && /^#[0-9a-f]{6}$/i.test(v);
+const shadeHex = (hex, f) => {
+  const n = parseInt(hex.slice(1), 16);
+  const c = v => Math.max(0, Math.min(255, Math.round(v * f)));
+  const r = c((n >> 16) & 255), g = c((n >> 8) & 255), b = c(n & 255);
+  return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join("");
+};
+const rgbOf = hex => { const n = parseInt(hex.slice(1), 16); return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`; };
+function applyAppAccent(hex) {
+  const h = isHex6(hex) ? hex.toLowerCase() : "#c8ff16";
+  try {
+    const st = document.documentElement.style;
+    st.setProperty("--acid", h);
+    st.setProperty("--acid-d", shadeHex(h, 0.8));
+    st.setProperty("--acc-rgb", rgbOf(h));
+  } catch (_) {}
+  try { localStorage.setItem("sp_appaccent_" + (email || "anon"), h); } catch (_) {}
+  return h;
+}
+function cachedAppAccent() {
+  try { const v = localStorage.getItem("sp_appaccent_" + (email || "anon")); return isHex6(v) ? v : ""; } catch (_) { return ""; }
+}
+function myAppAccent() {
+  const fromProfile = myProfile && isHex6(myProfile.appAccent) ? myProfile.appAccent : "";
+  return fromProfile || cachedAppAccent() || "#c8ff16";
+}
+function myAvatarAccent() {
+  /* The bubble's effective colour: locked pick wins; otherwise follows app. */
+  if (myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow !== true) return myProfile.accent;
+  return myAppAccent();
+}
+/* ---------- v30: full colour picker (hue wheel + hex + giant palette) ----------
+   The Commander asked for "a shit tonne of hex to choose from, not just a
+   standard 5–10 colour picker" — so instead of a handful of swatches, each
+   accent gets a proper picker panel: a 36-step hue wheel, lightness steps,
+   a 12×12=144-cell preset grid (12 hues × 12 values), a native <input type=
+   "color"> for literally any hex, and a typed-hex box you can paste into. */
+const normHex = v => {
+  let s = String(v || "").trim().replace(/\s+/g, "").toLowerCase();
+  if (/^#[0-9a-f]{3}$/.test(s)) s = "#" + s.slice(1).split("").map(c => c + c).join("");
+  return isHex6(s) ? s : "";
+};
+const hsvToHex = (h, s, v) => {
+  h = ((h % 360) + 360) % 360; const c = v * s, x = c * (1 - Math.abs((h / 60) % 2 - 1)), m = v - c;
+  let r = 0, g = 0, b = 0;
+  if (h < 60) { r = c; g = x; } else if (h < 120) { r = x; g = c; } else if (h < 180) { g = c; b = x; }
+  else if (h < 240) { g = x; b = c; } else if (h < 300) { r = x; b = c; } else { r = c; b = x; }
+  const p = n => Math.round((n + m) * 255).toString(16).padStart(2, "0");
+  return "#" + p(r) + p(g) + p(b);
+};
+const HUES12 = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+const VALS12 = [0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.8, 0.88, 0.94, 1, 0.16, 0.07];
+/* The whole 144-colour preset grid, generated once. */
+const PALETTE144 = (() => {
+  const out = [];
+  HUES12.forEach(h => VALS12.forEach(v => out.push(hsvToHex(h, 1, v))));
+  return out;
+})();
+/* The picker panel markup. kind = "app" | "avatar". current = hex6. */
+function colourPickerHTML(kind, current) {
+  const cur = (isHex6(current) ? current : "#c8ff16").toLowerCase();
+  const wheel = Array.from({ length: 36 }, (_, i) => hsvToHex(i * 10, 1, 1));
+  const cells = PALETTE144.map(c => `<button type="button" class="cp-cell${c === cur ? " cur" : ""}" data-cpcell="${kind}:${c}" style="background:${c}" title="${c}" aria-label="Colour ${c}"></button>`).join("");
+  return `<div class="cpick" data-cpicker="${kind}">
+    <div class="cpick-top">
+      <span class="cpick-now" style="background:${cur}"></span>
+      <span class="cpick-hexwrap"><span class="cpick-hash">#</span><input class="cpick-hex" data-cphex="${kind}" maxlength="7" value="${esc(cur.slice(1))}" spellcheck="false" aria-label="Hex colour"></span>
+      <label class="cpick-native" title="Open your browser colour picker — any hex at all">More colours…<input type="color" data-cpnative="${kind}" value="${esc(cur)}" aria-label="Custom colour picker"></label>
+    </div>
+    <div class="cpick-wheel">${wheel.map((c, i) => `<button type="button" class="cp-wheel" data-cpwheel="${kind}:${c}" style="background:${c}" title="Hue ${i * 10}°" aria-label="Hue ${i * 10}"></button>`).join("")}</div>
+    <div class="cpick-grid">${cells}</div>
+    <p class="cpick-hint">Tap a cell, spin the hue ring, paste a hex, or hit <b>More colours…</b> for the full spectrum picker.</p>
+  </div>`;
+}
+/* Wire one picker instance. onPick(hex) fires live as colours are chosen. */
+function wireColourPicker(rootEl, kind, onPick) {
+  const box = rootEl.querySelector(`[data-cpicker="${kind}"]`); if (!box) return;
+  const hexIn = box.querySelector(`[data-cphex="${kind}"]`);
+  const nowSw = box.querySelector(".cpick-now");
+  const native = box.querySelector(`[data-cpnative="${kind}"]`);
+  const fire = (raw, fromNative) => {
+    const h = normHex(raw); if (!h) return;
+    if (nowSw) nowSw.style.background = h;
+    if (hexIn && document.activeElement !== hexIn) hexIn.value = h.slice(1);
+    if (native) native.value = h;
+    box.querySelectorAll(".cp-cell.cur").forEach(x => x.classList.remove("cur"));
+    const cell = box.querySelector(`[data-cpcell="${kind}:${h}"]`); if (cell) cell.classList.add("cur");
+    onPick(h);
+  };
+  box.querySelectorAll("[data-cpcell],[data-cpwheel]").forEach(b => b.onclick = () => fire(b.dataset.cpcell || b.dataset.cpwheel, false));
+  if (native) { native.addEventListener("input", () => fire(native.value, true)); native.addEventListener("change", () => fire(native.value, true)); }
+  if (hexIn) {
+    hexIn.addEventListener("input", () => { const h = normHex(hexIn.value); if (h) fire(h, false); });
+    hexIn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); const h = normHex(hexIn.value); if (h) { fire(h, false); hexIn.blur(); } } });
+    hexIn.addEventListener("blur", () => { const h = normHex(hexIn.value); if (h) hexIn.value = h.slice(1); else if (box.dataset.cur) hexIn.value = box.dataset.cur.replace("#", ""); });
+  }
+  box.dataset.cur = (isHex6(native ? native.value : "") ? native.value : "#c8ff16").toLowerCase();
+}
+function swatchRowHTML(kind, current, locked) {
+  const cur = (isHex6(current) ? current : "#c8ff16").toLowerCase();
+  const list = kind === "app" ? APP_SWATCHES : PROFILE_SWATCHES.map(c => [c, c]);
+  const quick = list.map(([c, nm]) => `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch setsw${cur === c ? " on" : ""}" data-setswatch="${kind}:${c}" style="background:${c}" aria-label="${esc(kind === "app" ? "App accent " : "Avatar accent " + nm)}" title="${esc(nm)}"></button><small>${esc(nm)}</small></span>`).join("");
+  const followBtn = kind === "avatar" ? `<span class="setlink-wrap"><button type="button" class="setlink${locked ? "" : " on"}" data-setfollow aria-pressed="${locked ? "false" : "true"}">${locked ? "Locked — tap to follow app" : "Following app ✓"}</button></span>` : "";
+  /* v30: the big picker lives inline-expanded under the quick swatches —
+     full hue wheel, 144-colour grid, hex box and the native any-colour
+     picker. No tiny 5–10 colour strip. */
+  return `<span class="pf-swatches setsw" data-kind="${kind}">${quick}${followBtn}</span>${colourPickerHTML(kind, cur)}`;
+}
 function avatarHTMLSwatch(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL);
-  const sw = pr && pr.accent && /^#[0-9a-f]{6}$/i.test(pr.accent) ? pr.accent : "";
-  const bg = sw ? `background:${sw};border-color:${sw}` : "";
-  const fg = sw && sw.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
+  /* v30: avatar colour = locked hand-pick (pfaccentfollow === false), else
+     it follows the app accent via the --acid CSS var. Editor previews pass
+     { _preview: true, accent } to force-show the pick being edited. */
+  const explicit = pr && isHex6(pr.accent) ? pr.accent : "";
+  const locked = !!(explicit && (pr._preview === true || pr.pfaccentfollow === false));
+  const sw = explicit;
+  const bg = locked ? `background:${sw};border-color:${sw}` : "";
+  const fg = locked && sw.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
   return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
 }
 
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(email)}</span></span><span class="pf-chev">▾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">▾</span>`;
 }
 /* ---------- v9.1: verified tick + unique display names ---------- */
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
@@ -1581,7 +2069,10 @@ function profileEditorHTML() {
     <div class="exp-pad" style="padding-top:6px"><div data-upbar-slot></div>
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
-        <p class="note" style="margin-top:-4px">Unique to you (like a @ handle) — only one person can have this exact name. No @ needed, case doesn't matter.</p>
+        <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile. Unique across Song Pool.</p>
+      <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc((p.handle || handleOf(email)) || "")}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
+        <p class="note" style="margin-top:-4px">Your @identity, Instagram rules: lowercase letters, numbers, _ and . only — 3–30 chars, no spaces, can't start/end with . or _, no consecutive dots. Unique to you. You can change it <b>once every 30 days</b>; the @ you change away from is <b>held for you for 30 days</b> (nobody else can take it, and you can change back inside that window).</p>
+        <div id="pfHandleWarn" class="msg bad" style="display:none"></div>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
       <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
       <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="yoursite.com (shown on your profile — full URL or bare domain both work)"></label>
@@ -1641,9 +2132,10 @@ function openProfileEditor() {
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
   const bannerPrev = () => { const el = $("#pfBannerPrev"); if (el) el.style.backgroundImage = safeUrl($("#pfBanner").value.trim()) ? `url('${safeUrl($("#pfBanner").value.trim())}')` : ""; };
-  const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim() }, $("#pfName").value || myName, "md"); };
+  const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim(), handle: $("#pfHandle") ? $("#pfHandle").value : "" }, $("#pfName").value || myName, "md"); };
   let pickedAccent = (myProfile && myProfile.accent) || "#c8ff16";
-  wrap._pickedAccent = pickedAccent;
+  let pickedFollow = !(myProfile && myProfile.pfaccentfollow === false);
+  wrap._pickedAccent = pickedAccent; wrap._pickedFollow = pickedFollow;
   const paintEditorPreview = () => {
     const readSocials = () => {
       const o = {};
@@ -1656,9 +2148,9 @@ function openProfileEditor() {
     /* v11: preview shrinks to a compact mini row — small avatar, name +
      email on ONE line each (email truncated), social icons only (no
      handles). The v10 full-size pill spilled past the strip. */
-    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
-    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "lg");
+    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow }, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
     /* v10: Main link shows ONLY in the profile facts line ("the one spot at
        the bottom") — removed from under the email here and on the profile
@@ -1683,16 +2175,39 @@ function openProfileEditor() {
       const val = wrap.querySelector(".pf-strip-val");
       if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
       const prev = $("#pfPrevPill");
-      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     }
   };
   $("#pfPhoto").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
   $("#pfBanner").addEventListener("input", () => { bannerPrev(); paintEditorPreview(); });
   $("#pfName").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
+  const pfHandleEl = $("#pfHandle");
+  if (pfHandleEl) pfHandleEl.addEventListener("input", () => { pfHandleEl.value = normHandle(pfHandleEl.value); paintEditorPreview(); });
+  /* v30.1: live @handle status — cooldown countdown, reclaim availability,
+     and the second-tap confirm wording under the 30-day rules. */
+  if (pfHandleEl) pfHandleEl.addEventListener("input", () => {
+    const warn = $("#pfHandleWarn"); if (!warn) return;
+    const cur = normHandle(myProfile.handle || handleOf(email));
+    const nxt = normHandle(pfHandleEl.value);
+    const cdLeft = handleDaysLeft(handleChangedAtOf(myProfile));
+    const reclaimable = prevHandleOf(myProfile) && handleHoldDaysLeft(myProfile) > 0 ? prevHandleOf(myProfile) : "";
+    const reclaiming = !!reclaimable && nxt === reclaimable;
+    if (nxt && cur && nxt !== cur && reclaiming) {
+      warn.style.display = "";
+      warn.textContent = `Changing back to @${nxt} — allowed inside the 30-day hold. This counts as a handle change, so @${cur} becomes held for you in turn.`;
+    } else if (nxt && cur && nxt !== cur && cdLeft > 0) {
+      warn.style.display = "";
+      warn.textContent = `You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"}.${reclaimable ? ` You can still change back to @${reclaimable} (${handleHoldDaysLeft(myProfile)} day${handleHoldDaysLeft(myProfile) === 1 ? "" : "s"} left on its hold).` : ""}`;
+    } else if (nxt && cur && nxt !== cur) {
+      warn.style.display = "";
+      warn.textContent = `@${nxt} will replace @${cur}. You can change your @handle once every 30 days; @${cur} is held for you for 30 days (only you can claim it back in that window). Tap Save again to confirm.`;
+    } else warn.style.display = "none";
+  });
   ["pfBio", "pfLoc", "pfLink"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", paintEditorPreview); });
   SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) el.addEventListener("input", paintEditorPreview); });
   wrap.querySelectorAll("[data-swatch]").forEach(b => b.onclick = () => {
     pickedAccent = b.dataset.swatch; wrap._pickedAccent = pickedAccent;
+    pickedFollow = false; wrap._pickedFollow = false;
     wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x === b));
     paintEditorPreview();
   });
@@ -1730,15 +2245,34 @@ function openProfileEditor() {
   $("#pfCancel").onclick = close;
   $("#pfEditF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button[type=submit]"), async () => {
     const msg = $("#pfMsg");
+    /* v30.1: a handle change still takes a second tap to confirm, now
+       under the 30-day rules — the old @ is held for 30 days for reclaim
+       and the next change locks for 30 days (reclaim counts as a change). */
+    const curH = normHandle(myProfile.handle || handleOf(email));
+    const nextH = $("#pfHandle") ? normHandle($("#pfHandle").value) : "";
+    const reclaimableH = prevHandleOf(myProfile) && handleHoldDaysLeft(myProfile) > 0 ? prevHandleOf(myProfile) : "";
+    if (nextH && curH && nextH !== curH && !wrap._handleArmed) {
+      wrap._handleArmed = true;
+      const warn = $("#pfHandleWarn");
+      const reclaimingH = !!reclaimableH && nextH === reclaimableH;
+      if (warn) { warn.style.display = ""; warn.textContent = reclaimingH
+        ? `Changing back to @${nextH} — counts as a handle change: @${curH} becomes held for you for 30 days. Tap Save again to confirm.`
+        : `@${nextH} will replace @${curH}. @${curH} stays held for you for 30 days (only you can claim it back); your next change unlocks in 30 days. Tap Save again to confirm.`; }
+      msg.textContent = reclaimingH
+        ? `Changing back to @${nextH}? Tap Save again to confirm.`
+        : `@${curH} → @${nextH} — @${curH} is held for you for 30 days. Tap Save again to confirm.`;
+      msg.className = "msg bad";
+      return;
+    }
     try {
       const soc = {};
       SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) soc[d.key] = el.value; });
       const np = {};
       NOTIF_TYPES.forEach(t => { const el = document.getElementById("pfNotif_" + t.key); np[t.key] = el ? el.checked : true; });
       await saveMyProfile({
-        displayName: $("#pfName").value, bio: $("#pfBio").value, location: $("#pfLoc").value,
+        displayName: $("#pfName").value, handle: $("#pfHandle") ? $("#pfHandle").value : undefined, bio: $("#pfBio").value, location: $("#pfLoc").value,
         link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value,
-        accent: wrap._pickedAccent || pickedAccent, notifyPrefs: np
+        accent: wrap._pickedAccent || pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
       });
       toast("Profile saved."); close();
     } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
@@ -1761,6 +2295,7 @@ function openProfileMenu() {
       <small class="pm-email">${esc(email)}</small>
       ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
+    <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
@@ -1775,6 +2310,7 @@ function openProfileMenu() {
   const onKey = e => { if (e.key === "Escape") cleanup(); };
   setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
   profilePopCleanup = cleanup;
+  $("#pmSettings").onclick = () => { cleanup(); openSettingsPop(); };
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
   $("#pmWhatsNew").onclick = () => { cleanup(); openWhatsNew(false); };
   const pmVerify = $("#pmVerify");
@@ -1795,13 +2331,179 @@ function openProfileMenu() {
   pop.querySelectorAll('a[href="#/messages"], a[href="#/notes"]').forEach(a => a.onclick = cleanup);
   $("#pmOut").onclick = () => { cleanup(); hideSpBar(true); signOut(auth); };
 }
+/* ---------- v30: settings pop (top-right, from the pill menu) ----------
+   One panel, everything about how YOUR account looks and behaves:
+   · App accent — recolors the whole site instantly (live preview, debounced
+     save). Full picker: hue wheel + 144-colour grid + hex box + More colours…
+   · Avatar accent — the initials bubble. By default it FOLLOWS the app
+     accent; hand-pick anything and it locks ("Locked — tap to follow app").
+   · Notifications — the five bell types (same map Edit profile writes).
+   · Display & behaviour — reduce motion, compact posts, hide emails on
+     bylines, two-tap delete confirms, default tab on your profile.
+   Every control saves straight to users/{email} and applies live. */
+function openSettingsPop() {
+  closeProfilePop();
+  sweepStaleDialogs();
+  const pill = $("#whoPill"); if (!pill) return;
+  const rect = pill.getBoundingClientRect();
+  const pop = document.createElement("div");
+  pop.id = "profilePop"; pop.className = "expbox popup setpop";
+  pop.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(400px,calc(100vw - 24px));max-height:calc(100vh - ${Math.round(rect.bottom + 24)}px);overflow-y:auto`;
+  const p = myProfile || {};
+  const appCur = myAppAccent(), avCur = myAvatarAccent();
+  const avLocked = !!(isHex6(p.accent) && p.pfaccentfollow === false);
+  const np = notifyPrefsOf(p);
+  const sp = mySprefs();
+  const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink${on ? " on" : ""}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
+  pop.innerHTML = `
+    <div class="pm-head">
+      ${avatarHTMLSwatch(myProfile, myName || email, "md")}
+      <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
+      <small class="pm-email">${esc(email)}</small></div></div>
+    <div class="setpop-body">
+      <div class="setsec">Appearance</div>
+      <div class="setrow" style="display:block">
+        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours the whole site — nav, buttons, players, everything acid. Saves as you pick.</div></div>
+        <div data-setkind="app">${swatchRowHTML("app", appCur, false)}</div>
+        <div class="setnote" data-setnote="app">Now <b>${esc(appCur)}</b></div>
+      </div>
+      <div class="setrow" style="display:block">
+        <div><div class="setrow-t">Avatar accent</div><div class="setrow-d">Colour behind your initials (no picture uploaded). Follows the app by default — pick a colour and it locks to that forever until you re-link.</div></div>
+        <div data-setkind="avatar">${swatchRowHTML("avatar", avCur, avLocked)}</div>
+        <div class="setnote" data-setnote="avatar">${avLocked ? `Locked to <b>${esc(avCur)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(appCur)}</b>).`}</div>
+      </div>
+      <div class="setsec">Typeface</div>
+      <div class="setrow" style="display:block">
+        <div><div class="setrow-t">Font</div><div class="setrow-d">The whole site's type — headings, body and mono labels follow. Previewed live as you tap.</div></div>
+        <div class="fontgrid">
+          ${FONTS.map(f => `<button type="button" class="fontbtn${sp.font === f.key ? " on" : ""}" data-setfont="${f.key}" aria-pressed="${sp.font === f.key ? "true" : "false"}"><span class="fontbtn-prev" style="font-family:${f.stack}">Aa</span><span class="fontbtn-name" style="font-family:${f.stack}">${esc(f.label)}</span><span class="fontbtn-sample" style="font-family:${f.stack}">Song Pool · 123</span></button>`).join("")}
+        </div>
+        <div class="setnote" data-setnote="font">Now <b>${esc(fontOf(sp.font).label)}</b></div>
+      </div>
+      <div class="setsec">Display &amp; behaviour</div>
+      ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
+      ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
+      ${tgl("hideEmails", "Hide emails on posts", "Bylines show @handle names instead of raw email addresses.", sp.hideEmails)}
+      ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
+      <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
+        <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
+      <div class="setsec">Notifications</div>
+      ${NOTIF_TYPES.map(t => tgl("np:" + t.key, t.label, t.desc, np[t.key])).join("")}
+      <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly — <b>no Save button</b>, and it follows you to every device.</p>
+    </div>`;
+  document.body.appendChild(pop);
+  const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; const p2 = $("#whoPill"); if (p2) p2.setAttribute("aria-expanded", "false"); };
+  const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
+  const onKey = e => { if (e.key === "Escape") cleanup(); };
+  setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
+  profilePopCleanup = cleanup;
+  pill.setAttribute("aria-expanded", "true");
+  /* ---- persistence helpers ---- */
+  let saveTimer = null;
+  const persist = async (patch) => {
+    try {
+      await updateDoc(doc(db, "users", email), { ...patch, updatedAt: serverTimestamp() });
+      Object.assign(myProfile, patch);
+    } catch (err) { toast(errText(err), true); }
+  };
+  const persistSoon = (patch) => { clearTimeout(saveTimer); saveTimer = setTimeout(() => persist(patch), 450); };
+  const refreshAvNote = () => {
+    const note = pop.querySelector('[data-setnote="avatar"]'); if (!note) return;
+    const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
+    const eff = myAvatarAccent();
+    note.innerHTML = lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`;
+    const fb = pop.querySelector("[data-setfollow]");
+    if (fb) { fb.textContent = lockedNow ? "Locked — tap to follow app" : "Following app ✓"; fb.classList.toggle("on", !lockedNow); fb.setAttribute("aria-pressed", lockedNow ? "false" : "true"); }
+    paintWho();
+  };
+  /* ---- app accent (live preview, debounced save) ---- */
+  const pickApp = h => {
+    applyAppAccent(h);
+    const note = pop.querySelector('[data-setnote="app"]'); if (note) note.innerHTML = `Now <b>${esc(h)}</b>`;
+    if (myProfile) myProfile.appAccent = h;
+    persistSoon({ appAccent: h });
+    refreshAvNote();
+  };
+  wireColourPicker(pop, "app", pickApp);
+  /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
+  const pickAvatar = h => {
+    if (myProfile) { myProfile.accent = h; myProfile.pfaccentfollow = false; }
+    persistSoon({ accent: h, pfaccentfollow: false });
+    refreshAvNote();
+  };
+  wireColourPicker(pop, "avatar", pickAvatar);
+  pop.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
+    const [kind, hex] = b.dataset.setswatch.split(":");
+    pop.querySelectorAll(`[data-setkind="${kind}"] .pf-swatch`).forEach(x => x.classList.toggle("on", x === b));
+    if (kind === "app") pickApp(hex); else pickAvatar(hex);
+  });
+  const followBtn = pop.querySelector("[data-setfollow]");
+  if (followBtn) followBtn.onclick = async () => {
+    const goFollow = myProfile && myProfile.pfaccentfollow === false;
+    try {
+      await updateDoc(doc(db, "users", email), { pfaccentfollow: goFollow, updatedAt: serverTimestamp() });
+      if (myProfile) myProfile.pfaccentfollow = goFollow;
+      toast(goFollow ? "Avatar now follows your app accent." : "Avatar accent locked.");
+    } catch (err) { toast(errText(err), true); }
+    refreshAvNote();
+  };
+  /* ---- toggles (notifications + display) — instant save ---- */
+  pop.querySelectorAll("[data-settgl]").forEach(b => b.onclick = async () => {
+    const key = b.dataset.settgl;
+    const on = !(b.getAttribute("aria-pressed") === "true");
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "On" : "Off";
+    if (key.startsWith("np:")) {
+      const nk = key.slice(3);
+      const next = notifyPrefsOf(myProfile); next[nk] = on;
+      await persist({ notifyPrefs: next });
+    } else {
+      const next = { ...mySprefs(), [key]: on };
+      applySprefs(next);
+      await persist({ sprefs: next });
+      if (key === "hideEmails") { try { route(); } catch (_) {} }
+    }
+  });
+  pop.querySelectorAll("[data-setfont]").forEach(b => b.onclick = async () => {
+    const next = { ...mySprefs(), font: b.dataset.setfont };
+    pop.querySelectorAll("[data-setfont]").forEach(x => x.classList.toggle("on", x === b));
+    const note = pop.querySelector('[data-setnote="font"]'); if (note) note.innerHTML = `Now <b>${esc(fontOf(b.dataset.setfont).label)}</b>`;
+    applySprefs(next);
+    await persist({ sprefs: next });
+  });
+  pop.querySelectorAll("[data-settab]").forEach(b => b.onclick = async () => {
+    const next = { ...mySprefs(), defaultTab: b.dataset.settab };
+    pop.querySelectorAll("[data-settab]").forEach(x => x.classList.toggle("on", x === b));
+    applySprefs(next);
+    await persist({ sprefs: next });
+  });
+}
 /* ---------- v9: What's New (patch notes) ---------- */
 /* Add a release block at the top of WHATS_NEW each version. The modal
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v29";
+const APP_VERSION = "v30.1";
 const WHATS_NEW = [
+  {
+    version: "v30.1 — @handles change once every 30 days (old @ held for you)", date: "13 Dec 2026",
+    items: [
+      "<b>@handles: 30-day change clock</b> — you can change your @handle <b>once every 30 days</b>. Edit profile warns you live, a second Save tap confirms, and the countdown is enforced in Firestore too (not just the page). Your seeded starter handle starts no clock, so your first manual change is immediate.",
+      "<b>Your old @ is held for you</b> — the handle you change away from stays locked to you for <b>30 days</b>: nobody else can take an untaken @ while a hold is live, and you can change <b>back</b> inside that window even on cooldown. Reclaiming counts as a change (fresh 30-day lock, and the handle you just gave up becomes held in turn). After 30 days, held handles free up for anyone.",
+      "<b>Publish firestore.rules</b> — this release needs the updated <code>firestore.rules</code> published once (Build → Firestore Database → Rules → paste → Publish). GitHub upload alone leaves the old rules in charge, and the client alone leaves the hold client-side — publish so the 30-day lock and hold are real."
+    ]
+  },
+  {
+    version: "v30 — Settings dropdown, your accent, clickable reshares", date: "13 Dec 2026",
+    items: [
+      "<b>Settings top-right, finally</b> — click your name pill and there's a proper ⚙ <b>Settings</b> row. It holds <b>App accent</b>, <b>Avatar accent</b>, and <b>Notifications</b> (moved here from Edit profile — still saves with the profile down below).",
+      "<b>Recolour the whole site</b> — App accent paints every acid-lime highlight (nav, buttons, players, the brand). Pick a swatch or tap <b>Custom…</b> for any colour. Default is the house lime <code>#c8ff16</code>.",
+      "<b>Avatar accent, decoupled</b> — by default your initials bubble <b>follows the app accent</b>. Hand-pick an avatar colour (any swatch or Custom…) and it locks: changing the app accent from then on leaves your avatar alone. Hit <b>Follow app</b> to re-link it.",
+      "<b>Reshares you can tap</b> — the quoted post box inside a reshare now opens the <b>original post</b> (scrolls to it, highlights it). Names show as <b>Display name + @handle</b> instead of the bare email, and reshares made from now on remember the original post. Old reshares still open the author's profile; if the original was deleted, the box says so instead of lying.",
+      "<b>Settings, expanded</b> — besides the accents you get <b>Notifications</b> toggles, <b>Reduce motion</b>, <b>Compact posts</b>, <b>Hide emails on posts</b>, <b>Confirm deletes</b>, and <b>which tab your profile opens on</b>. Everything saves to your account instantly and follows you across devices.",
+      "<b>Font changer</b> — Settings → Typeface: Space Grotesk (house default), System, Inter, JetBrains Mono, Archivo, Sora, DM Sans or Syne — previewed live as you tap, applied site-wide.",
+      "<b>@handles, Instagram rules</b> — Edit profile now has an <b>@ Handle</b> field: lowercase letters, numbers, _ and . only, 3–30 chars, no spaces, unique to you. It's shown on bylines, reshares and the pill; your display name stays the pretty stage name. Everyone starts with their email local-part — claim yours before someone else does. (v30.1 adds the 30-day clock: one change per 30 days, old handle held for reclaim.)"
+    ]
+  },
   {
     version: "v29 — Uploads work on every account, not just the owner's", date: "13 Dec 2026",
     items: [
@@ -2125,6 +2827,8 @@ function route() {
   if (!user || !access) return;
   if (!$("#view")) renderLayout();
   closeProfilePop();
+  /* v30: reshare tap-through lands on #/profile/<email>/post/<id> — stash
+     the target, render the author's profile, then scroll + flash to it. */
   sweepStaleDialogs();
   clearRouteSubs();
   const p = parts();
@@ -2133,7 +2837,11 @@ function route() {
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
-  if (p[0] === "profile") return p[1] ? renderPublicProfile(p[1]) : renderMyProfilePage();
+  if (p[0] === "profile") {
+    if (p[1]) renderPublicProfile(p[1]); else renderMyProfilePage();
+    if (p[2] === "post" && p[3]) focusPostById(p[3]);
+    return;
+  }
   if (p[0] === "messages") return renderMessages(p[1] || null);
   if (p[0] === "notes") return renderNotes(p[1] || null);
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
@@ -3207,18 +3915,23 @@ function renderMyProfilePage() {
    posts (where authorEmail==target), singles (users/{target}/singles),
    public notes (where ownerEmail==target — filtered client-side to visible public). */
 function profileSectionsHTML(target, isMine) {
+  /* v30: my own profile opens on the tab picked in Settings → Profile
+     opens on (defaultTab). Other people's profiles always open on Posts. */
+  const startTab = isMine ? (mySprefs().defaultTab || "posts") : "posts";
+  const on = t => startTab === t ? " on" : "";
+  const disp = t => startTab === t ? "" : ' style="display:none"';
   return `<div class="pf-tabs" role="tablist">
-      <button type="button" data-ptab="posts" class="on">Posts</button>
-      <button type="button" data-ptab="singles">Singles</button>
-      <button type="button" data-ptab="notes">Public notes</button>
+      <button type="button" data-ptab="posts" class="${on("posts").trim()}">Posts</button>
+      <button type="button" data-ptab="singles" class="${on("singles").trim()}">Singles</button>
+      <button type="button" data-ptab="notes" class="${on("notes").trim()}">Public notes</button>
       ${isMine ? `<button type="button" data-ptab="followers">Followers</button>` : ""}
     </div>
     ${isMine ? `<div class="pf-sec" data-psec="followers" style="display:none"><div data-followlist><div class="empty">Loading…</div></div></div>` : ""}
-    <div class="pf-sec" data-psec="posts">
+    <div class="pf-sec" data-psec="posts"${disp("posts")}>
       ${isMine ? composerHTML() : ""}
       <div data-postlist><div class="empty">Loading posts…</div></div>
     </div>
-    <div class="pf-sec" data-psec="singles" style="display:none">
+    <div class="pf-sec" data-psec="singles"${disp("singles")}>
       ${isMine ? `<div class="composer"><h3 style="margin-top:0">Publish a single</h3>
         <input type="text" data-single-title maxlength="120" placeholder="Single title (defaults to file name)" style="width:100%;margin-bottom:10px">
         <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Song file (MP3)" style="width:100%"></div>
@@ -3228,7 +3941,7 @@ function profileSectionsHTML(target, isMine) {
       </div>` : ""}
       <div data-singlelist><div class="empty">Loading singles…</div></div>
     </div>
-    <div class="pf-sec" data-psec="notes" style="display:none">
+    <div class="pf-sec" data-psec="notes"${disp("notes")}>
       <div data-notelist><div class="empty">Loading public notes…</div></div>
     </div>`;
 }
