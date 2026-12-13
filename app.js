@@ -1490,7 +1490,7 @@ function composerHTML(opts = {}) {
       <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
       <div data-csongprev></div>
     </div>
-    <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">Posts show on your profile to approved teammates.</span></div>
+    <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">Posts show on your profile to other members.</span></div>
   </div>`;
 }
 function wireComposer(box, onPosted) {
@@ -2763,7 +2763,7 @@ function openProfileMenu() {
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
     <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
-    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
+    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what members see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
     <button type="button" class="p-row" id="pmWhatsNew">✦<span>What's New<small>latest updates &amp; fixes</small></span></button>
     <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
@@ -2983,8 +2983,16 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.6";
+const APP_VERSION = "v30.7";
 const WHATS_NEW = [
+  {
+    version: "v30.7 — Phantom underline gone, profile wording fixed", date: "13 Dec 2026",
+    items: [
+      "<b>No more mystery underline on other people's profiles.</b> Names and avatars carried a faint dashed underline at all times, so they looked permanently hovered when you viewed someone else's account. The dash was also the only hint those names were links — now the <b>display name and avatar open the profile on tap</b>, and the underline only shows while you hover or tab to them.",
+      "<b>Profile wording now says members, not teammates.</b> The header reads “What other members see when they find you”, with the same swap in the composer hint and the profile popover. Makes sense for an invite-only pool, not just a crew.",
+      "<b>No rules, no Firebase publish</b> — page-only release. Upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R; the version bump busts the cache)."
+    ]
+  },
   {
     version: "v30.6 — Reshares open the post, comments pop right there, Settings is a centred popup", date: "13 Dec 2026",
     items: [
@@ -4431,7 +4439,7 @@ function renderMyProfilePage() {
   const myNotes = null; /* live count painted post-load below */
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
-    <h2>Profile</h2><p class="sub">What approved teammates see when they find you</p>
+    <h2>Profile</h2><p class="sub">What other members see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
       <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p, true)}
