@@ -94,6 +94,16 @@ function subLabel(em, profiles = {}) {
   const name = displayLabel(em, profiles);
   return name && name !== em ? em : "";
 }
+/* v30.8: what shows under a display name on profile heads. Owner pref
+   sprefs.showEmailLine: false (default) -> @handle; true -> the email.
+   Defined here (before DEFAULT_SPREFS) as a plain read of the stored
+   sprefs map so it works even before mySprefs exists. */
+function headSubline(em, pr) {
+  const showEmail = !!(pr && pr.sprefs && pr.sprefs.showEmailLine === true);
+  if (showEmail) return em;
+  const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : handleOf(em, pr ? { [em]: pr } : {});
+  return h || em;
+}
 /* Main link: accept a full URL or a bare domain ("instagram.com/@you").
    v8 only rendered values starting with https://, so bare domains typed into
    the box silently never showed on the profile page. */
@@ -727,13 +737,13 @@ async function findHandleOwner(handle) {
    from: for 30 days nobody else may take it, and you may reclaim it
    even on cooldown. */
 const HANDLE_DAY_MS = 86400000, HANDLE_COOLDOWN_MS = 30 * HANDLE_DAY_MS;
-const tsMs = v => { try { return v && typeof v.toMillis === "function" ? v.toMillis() : (v instanceof Date ? v.getTime() : 0); } catch (_) { return 0; } };
-const handleChangedAtOf = p => { try { const n = Number((p || {}).handleChangeAt) || 0; return n > 0 ? n : tsMs((p || {}).handleChangedAt); } catch (_) { return 0; } };
+const tsMs = v => { try { if (v && typeof v.toMillis === "function") return v.toMillis(); if (v instanceof Date) return v.getTime(); const n = Number(v); return isFinite(n) ? n : 0; } catch (_) { return 0; } };
+const handleChangedAtOf = p => { try { const n = Number((p || {}).handleChangeAt) || 0; return n > 0 ? n : Math.max(tsMs((p || {}).handleChangeAt), tsMs((p || {}).handleChangedAt)); } catch (_) { return 0; } };
 const manualChangesOf = p => { try { const n = Number((p || {}).manualChanges) || 0; return n > 0 ? Math.floor(n) : 0; } catch (_) { return 0; } };
 /* True while your first-ever manual handle pick is still available. */
 const firstHandleChangeFree = p => manualChangesOf(p) === 0;
 const prevHandleOf = p => { const h = normHandle((p || {}).prevHandle || ""); return isValidHandle(h) ? h : ""; };
-const prevHandleAtOf = p => { try { const n = Number((p || {}).prevHandleAt) || 0; return n > 0 ? n : tsMs((p || {}).prevHandleChangedAt); } catch (_) { return 0; } };
+const prevHandleAtOf = p => { try { const n = Number((p || {}).prevHandleAt) || 0; return n > 0 ? n : Math.max(tsMs((p || {}).prevHandleAt), tsMs((p || {}).prevHandleChangedAt)); } catch (_) { return 0; } };
 const handleDaysLeft = (at, now = Date.now()) => { const until = (Number(at) || 0) + HANDLE_COOLDOWN_MS; return until > now ? Math.ceil((until - now) / HANDLE_DAY_MS) : 0; };
 const handleHoldDaysLeft = (p, now = Date.now()) => prevHandleOf(p) ? handleDaysLeft(prevHandleAtOf(p), now) : 0;
 /* Current effective handle of a profile doc, incl. the legacy email
@@ -1693,13 +1703,14 @@ const FONTS = [
   { key: "syne", label: "Syne", stack: '"Syne",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' }
 ];
 const fontOf = k => FONTS.find(f => f.key === k) || FONTS[0];
-const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, hideEmails: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
+const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, hideEmails: false, showEmailLine: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
 function sprefsOf(p) {
   const src = (p && (p.sprefs || p)) || {};
   return {
     reduceMotion: src.reduceMotion === true,
     compactPosts: src.compactPosts === true,
     hideEmails: src.hideEmails === true,
+    showEmailLine: src.showEmailLine === true,
     confirmDeletes: src.confirmDeletes !== false,
     defaultTab: ["posts", "singles", "notes"].includes(src.defaultTab) ? src.defaultTab : "posts",
     font: FONTS.some(f => f.key === src.font) ? src.font : "grotesk"
@@ -2032,9 +2043,9 @@ async function ensureProfile() {
          a seeded starter handle has no clock, so the first manual change
          stays immediate, and a plain sign-in never restarts a cooldown. */
       handle: existing.handle && isValidHandle(String(existing.handle).toLowerCase()) ? String(existing.handle).toLowerCase() : normHandle(email.split("@")[0]),
-      handleChangeAt: Number(existing.handleChangeAt) || 0,
+      handleChangeAt: handleChangedAtOf(existing),
       prevHandle: existing.prevHandle || "",
-      prevHandleAt: Number(existing.prevHandleAt) || 0,
+      prevHandleAt: prevHandleAtOf(existing),
       verified: existing.verified === true,
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
@@ -2097,19 +2108,19 @@ async function saveMyProfile(patch) {
   const curStoredHandle = normHandle(myProfile.handle || "") || normHandle(handleOf(email));
   const handleChanged = !!wantedHandle && wantedHandle !== curStoredHandle;
   const cleanNow = Date.now();
+  const stampMs = v => { try { const n = Number(v); return isFinite(n) ? n : tsMs(v); } catch (_) { return 0; } };
+  /* v30.8: on an UNCHANGED handle the clock fields are omitted from the
+     write entirely (handled below where clean is built) so a legacy
+     Timestamp-shaped stamp can never mismatch the rules type check. */
   const handleClock = handleChanged
-    ? { handleChangeAt: cleanNow, prevHandle: curStoredHandle, prevHandleAt: cleanNow, manualChanges: manualChangesOf(myProfile) + 1 }
-    : { handleChangeAt: handleChangedAtOf(myProfile) || 0, prevHandle: prevHandleOf(myProfile) || "", prevHandleAt: prevHandleAtOf(myProfile) || 0, manualChanges: manualChangesOf(myProfile) };
+    ? { handleChangeAt: stampMs(cleanNow), prevHandle: curStoredHandle, prevHandleAt: stampMs(cleanNow), manualChanges: manualChangesOf(myProfile) + 1 }
+    : null;
   /* v9.1: display names are unique (case-insensitive). Throws a friendly
      error the editor shows; nothing is written when the name is taken. */
   await assertNameAvailable(wantedName);
   const clean = {
     displayName: wantedName,
     handle: wantedHandle,
-    handleChangeAt: handleClock.handleChangeAt,
-    prevHandle: handleClock.prevHandle,
-    prevHandleAt: handleClock.prevHandleAt,
-    manualChanges: handleClock.manualChanges,
     bio: String(patch.bio ?? "").slice(0, 280),
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
@@ -2141,6 +2152,11 @@ async function saveMyProfile(patch) {
   /* v22: profile-completion tracker stays dismissed forever once earned. */
   clean.profileCompleteDismissed = myProfile.profileCompleteDismissed === true || profileCompleteness(clean).pct >= 100;
   /* The tick is admin-granted only — a profile save must never set it. */
+  /* v30.8: stamp the handle clock ONLY on a real change; an unchanged
+     handle omits the four fields so the stored values pass through the
+     merge untouched (any stored type survives), and the rules lane-1
+     check compares the merged post-write values. */
+  if (handleClock) Object.assign(clean, handleClock);
   clean.verified = myProfile.verified === true;
   /* v26: replacing or removing a profile pic/banner deletes the OLD Storage
      file too (ref-checked, ours only — external URLs are left alone). */
@@ -2523,7 +2539,7 @@ function profileEditorHTML() {
   const comp = profileCompleteness(p);
   return `<div class="pf-banner" id="pfBannerPrev" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
     <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
-      <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p)}</div></div>
+      <div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(headSubline(email, p))}</div>${socialsHTML(p)}</div></div>
     ${((p && p.profileCompleteDismissed === true) || comp.pct >= 100) ? "" : `<div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
         <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
@@ -2617,7 +2633,7 @@ function openProfileEditor() {
     /* v10: Main link shows ONLY in the profile facts line ("the one spot at
        the bottom") — removed from under the email here and on the profile
        page, where it duplicated. Live-preview pill keeps it out too. */
-    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}${verifiedTick(myProfile)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML({ socials: prevSocials })}`;
+    if (headMeta) headMeta.innerHTML = `<b>${esc(nm)}${verifiedTick(myProfile)}</b><div class="pf-email">${esc(headSubline(email, myProfile))}</div>${socialsHTML({ socials: prevSocials })}`;
     const comp = profileCompleteness({
       displayName: nm,
       bio: $("#pfBio") ? $("#pfBio").value : "",
@@ -2758,7 +2774,7 @@ function openProfileMenu() {
     <div class="pm-head">
       ${avatarHTMLSwatch(myProfile, myName || email, "md")}
       <div class="pm-who"><b class="pm-name">${esc(myName || email)}${verifiedTick(myProfile)}</b>
-      <small class="pm-email">${esc(email)}</small>
+      <small class="pm-email">${esc(headSubline(email, myProfile))}</small>
       ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
     <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
@@ -2834,7 +2850,7 @@ function openSettingsPop() {
       <div class="pm-head" style="margin-top:6px">
         ${avatarHTMLSwatch(myProfile, myName || email, "md")}
         <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
-        <small class="pm-email">${esc(email)}</small></div></div></div>
+        <small class="pm-email">${esc(headSubline(email, myProfile))}</small></div></div></div>
       <button type="button" class="small win-close" id="setPopClose" aria-label="Close settings">Close ✕</button></div>
     <div class="setpop-body">
       <div class="setsec">Appearance</div>
@@ -2860,6 +2876,7 @@ function openSettingsPop() {
       ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
       ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
       ${tgl("hideEmails", "Hide emails on posts", "Bylines show @handle names instead of raw email addresses.", sp.hideEmails)}
+      ${tgl("showEmailLine", "Show email under my name", "Off (default): your @handle sits under your display name on profiles. On: your email shows there instead — your choice, per account.", sp.showEmailLine)}
       ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
@@ -2961,7 +2978,7 @@ function openSettingsPop() {
          pref live; the page underneath picks the change up on its next
          natural paint. (The old guard checked #/settings, which this
          popup no longer sets.) */
-      if (key === "hideEmails" && !document.getElementById("settingsPop")) { try { route(); } catch (_) {} }
+      if ((key === "hideEmails" || key === "showEmailLine") && !document.getElementById("settingsPop")) { try { route(); } catch (_) {} }
     }
   });
   pop.querySelectorAll("[data-setfont]").forEach(b => b.onclick = async () => {
@@ -2983,8 +3000,16 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.7";
+const APP_VERSION = "v30.8";
 const WHATS_NEW = [
+  {
+    version: "v30.8 — Profile picture saves fixed (main account)", date: "13 Dec 2026",
+    items: [
+      "<b>New profile-subtitle toggle.</b> Settings → <b>Show email under my name</b>: off by default, so your <b>@handle</b> sits under your display name on profile heads; turn it on and your email shows there instead. Your choice, per account — other people see whichever you picked.",
+      "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged.",
+      "<b>Publish order this once:</b> publish the new <code>firestore.rules</code> in Firebase (Firestore → Rules → Publish), then upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R)."
+    ]
+  },
   {
     version: "v30.7 — Phantom underline gone, profile wording fixed", date: "13 Dec 2026",
     items: [
@@ -4442,7 +4467,7 @@ function renderMyProfilePage() {
     <h2>Profile</h2><p class="sub">What other members see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       <div class="pf-banner" ${p.bannerURL ? `style="background-image:url('${esc(p.bannerURL)}')"` : ""}></div>
-      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(email)}</div>${socialsHTML(p, true)}
+      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><b>${esc(myName || email)}${verifiedTick(p)}</b><div class="pf-email">${esc(headSubline(email, p))}</div>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
@@ -4741,7 +4766,7 @@ function renderPublicProfile(rawEmail) {
       ${back}
       <div class="card flush rise" style="padding:0;overflow:hidden">
         <div class="pf-banner" ${pr.bannerURL ? `style="background-image:url('${esc(pr.bannerURL)}')"` : ""}></div>
-        <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><b>${esc(nm)}${verifiedTick(pr)}</b><div class="pf-email">${esc(target)}</div>${socialsHTML(pr, true)}
+        <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><b>${esc(nm)}${verifiedTick(pr)}</b><div class="pf-email">${esc(headSubline(target, pr))}</div>${socialsHTML(pr, true)}
           <div class="pf-roleline">${isAdminRole ? `<span class="badge admin">admin</span>` : ""}<span class="pf-helper">member</span></div></div></div>
         ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
         <div class="pf-facts">

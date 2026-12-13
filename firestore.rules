@@ -1,6 +1,12 @@
 rules_version = '2';
 
-// SONG POOL v30.4 — Firestore security rules
+// SONG POOL v30.8 — Firestore security rules
+// v30.8: type-tolerant handle-clock stamps. handleChangeOk() now
+//   compares stamp milliseconds (int stamps, or Timestamp stamps via
+//   .toMillis()) instead of raw values, so a legacy Timestamp-shaped
+//   handleChangeAt/prevHandleAt can no longer deny an unchanged-handle
+//   profile save (the main-account “Not allowed” on Save profile bug).
+//   Lanes, windows and the free first change are unchanged from v30.4.
 // v30.4: compile fix only (no logic change) — the grouped (A || B || C)
 //   lanes term in handleChangeOk() was parenthesised one open short, so
 //   Firebase rejected the file (line 253 mismatched ')'). Same lanes,
@@ -199,7 +205,7 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // ---- users/{email} — profiles people search for -------------------------
+    // ---- users/{email} — profiles people search for (v30.8 stamps tolerant) -
     // v9.1 verified tick: only admins may change `verified`. The owner-write
     // clause below additionally requires the tick field to be identical to
     // the stored one, so a normal save can neither grant nor strip it.
@@ -245,19 +251,29 @@ service cloud.firestore {
       // v30.4 paren fix: the lanes term is now grouped as (A || B || C)
       // and the stamp checks bind to the whole grouped change, so the
       // checks can never be read as standing outside the handle test.
-      return (newAt == oldAt && newPrev == oldPrev && newPrevAt == oldPrevAt && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0)
-            && (newH == oldH || oldH == ""))
-          || (newH != oldH
-            && ((resource.data.get("manualChanges", 0) is int && resource.data.get("manualChanges", 0) <= 0)
-                || (oldAt is int && (oldAt <= 0 || oldAt <= now - 2592000000))
-                || (oldPrev != "" && oldPrev == newH
-                    && oldPrevAt is int && oldPrevAt > 0
-                    && oldPrevAt > now - 2592000000))
-            && resource.data.get("manualChanges", 0) is int && request.resource.data.get("manualChanges", 0) is int && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0) + 1
-            && newPrev == oldH
-            && newAt is int && newPrevAt is int
-            && newAt >= now - 300000 && newAt <= now + 300000
-            && newPrevAt >= now - 300000 && newPrevAt <= now + 300000);
+      // v30.8: stamps compared as milliseconds so a stored Timestamp
+      // stamp (legacy dual-name fields) cannot deny an unchanged save.
+      // int stamps read directly; Timestamp stamps via toMillis().
+      return (
+          (newAt is int ? newAt : (newAt is timestamp ? newAt.toMillis() : -1))
+            == (oldAt is int ? oldAt : (oldAt is timestamp ? oldAt.toMillis() : -1))
+          && newPrev == oldPrev
+          && (newPrevAt is int ? newPrevAt : (newPrevAt is timestamp ? newPrevAt.toMillis() : -1))
+            == (oldPrevAt is int ? oldPrevAt : (oldPrevAt is timestamp ? oldPrevAt.toMillis() : -1))
+          && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0)
+          && (newH == oldH || oldH == ""))
+        || (newH != oldH
+          && ((resource.data.get("manualChanges", 0) is int && resource.data.get("manualChanges", 0) <= 0)
+              || ((oldAt is int ? oldAt : (oldAt is timestamp ? oldAt.toMillis() : 0)) <= now - 2592000000)
+              || (oldPrev != "" && oldPrev == newH
+                  && (oldPrevAt is int ? oldPrevAt : (oldPrevAt is timestamp ? oldPrevAt.toMillis() : 0)) > 0
+                  && (oldPrevAt is int ? oldPrevAt : (oldPrevAt is timestamp ? oldPrevAt.toMillis() : 0)) > now - 2592000000))
+          && resource.data.get("manualChanges", 0) is int && request.resource.data.get("manualChanges", 0) is int && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0) + 1
+          && newPrev == oldH
+          && (newAt is int ? newAt : (newAt is timestamp ? newAt.toMillis() : -1)) >= now - 300000
+          && (newAt is int ? newAt : (newAt is timestamp ? newAt.toMillis() : -1)) <= now + 300000
+          && (newPrevAt is int ? newPrevAt : (newPrevAt is timestamp ? newPrevAt.toMillis() : -1)) >= now - 300000
+          && (newPrevAt is int ? newPrevAt : (newPrevAt is timestamp ? newPrevAt.toMillis() : -1)) <= now + 300000);
     }
 
     match /users/{em} {
