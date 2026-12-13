@@ -498,9 +498,12 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .wn-close{flex:none}
 .wn-foot{display:flex;justify-content:flex-end;padding:12px 20px 18px}
 /* v9.1 verified tick + admin verify rows. */
-.pf-verified{display:inline-flex;vertical-align:-2px;margin-left:5px;color:#1d9bf0}
+.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.35em;color:#1d9bf0;line-height:1}
 .pf-verified-svg{display:block}
-.pf-name .pf-verified,.pf-meta .pf-verified,.pm-name .pf-verified{vertical-align:-1px}
+/* v30.6 fix: the tick rides the text baseline box (vertical-align:middle + a height of one cap-height-ish em) instead of fixed -1px/-2px nudges, so it stays optically centred on the display name and follows whichever typeface is picked - the SVG scales with the name's font-size via em width/height. */
+.pf-verified{width:1em;height:1em;flex:none}
+.pf-verified-svg{width:1em;height:1em}
+.pf-name .pf-verified,.pf-meta .pf-verified,.pm-name .pf-verified{vertical-align:middle}
 /* Editor: the socials fields. */
 .pf-social-edit{border:1px solid var(--line);border-radius:var(--radius-sm);padding:14px 16px;margin:4px 0 16px;background:rgba(var(--acc-rgb),.03)}
 .pf-social-edit-h{font-family:var(--mono);font-size:10.5px;font-weight:700;letter-spacing:1.6px;text-transform:uppercase;color:var(--acid);margin-bottom:12px}
@@ -778,7 +781,9 @@ body.sp-on{padding-bottom:104px}
 .bellbtn:hover{border-color:var(--acc,#d4ff00)}
 .bellbtn.has-unread{color:var(--acc,#d4ff00);border-color:var(--acc,#d4ff00)}
 .bellcount{position:absolute;top:-7px;right:-7px;background:var(--acc,#d4ff00);color:#0b0d10;font-size:10px;font-weight:900;min-width:19px;height:19px;border-radius:99px;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #0b0d10}
-.notifpanel{background:#101216;border:2px solid var(--acc,#d4ff00);border-radius:4px;box-shadow:0 18px 54px rgba(0,0,0,.75);max-height:min(480px,calc(100vh - 120px));overflow:auto;padding:12px}
+/* v30.6: no border on the notifications box — cleaner; the deep shadow
+   still lifts it off the page and the accent shows via unread rows/icons. */
+.notifpanel{background:#101216;border:none;border-radius:4px;box-shadow:0 18px 54px rgba(0,0,0,.75);max-height:min(480px,calc(100vh - 120px));overflow:auto;padding:12px}
 .notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
 .notifrow{display:flex;gap:10px;padding:9px 8px;border-radius:4px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;align-items:flex-start}
 .notifrow:hover{background:#15181e}
@@ -947,14 +952,18 @@ html.sp-compact .post-actions{margin-top:8px}
 .postbox .post-comments{margin-top:14px}
 .fontbtn.on .fontbtn-sample{color:var(--acid)}
 .pf-handle{font-family:var(--mono);font-size:12px;color:var(--acid);font-weight:700}
-/* ---------- v30.5: Settings is a page (#/settings), not a popup.
-   The panel body is reused verbatim; on the page it gets breathing
-   room, a capped width and bigger picker cells on wide screens. -- */
-.setpage{max-width:860px;margin:0 auto}
-.setpage .pm-head{padding:2px 0 6px}
-.setpage .setpop-body{padding:6px 0 24px}
-.setpage .setsec{margin-top:26px;font-size:11.5px}
-.setpage .setrow{padding:14px 0}
-.setpage .cp-cell{min-height:26px}
-.setpage .cpick-grid{gap:4px}
-@media (max-width:640px){.setpage .cpick-grid{gap:3px}.setpage .cp-cell{min-height:18px}}
+/* ---------- v30.6: Settings is a CENTRED POPUP over any page ----------
+   The .exp wrap centres it (flex, full-viewport, dark backdrop) exactly
+   like the post popup; the box is a wide .expbox that scrolls internally.
+   The old .setpage rules are gone — the panel body (.setpop-body etc.)
+   is reused verbatim, just hosted in the modal now. -- */
+.setpopwrap{z-index:96}
+.setpopbox{width:min(680px,100%)}
+.setpop-head{padding:18px 20px 0}
+.setpopbox .setpop-body{padding:6px 20px 20px}
+.setpopbox .setsec{margin-top:22px}
+.setpopbox .setrow{padding:12px 0}
+.setpopbox .pm-head{padding:2px 0 4px}
+.setpopbox .cp-cell{min-height:24px}
+.setpopbox .cpick-grid{gap:4px}
+@media (max-width:640px){.setpopbox .cpick-grid{gap:3px}.setpopbox .cp-cell{min-height:18px}}

@@ -800,6 +800,44 @@ async function liveOriginalOf(origId, snapshot) {
   } catch (_) {}
   return null;
 }
+/* v30.6: LEGACY reshares were created before reshareOf.postId existed, so
+   they have a full snapshot but no id to open — every tap fell back to the
+   author profile, which is exactly the bug reported against v30.5. Resolve
+   them by matching the snapshot against the live posts of that author
+   (postRefs first, then one Firestore query by authorEmail): same storage
+   path wins, else same title/fileName + text. Only ever returns a post by
+   the ORIGINAL author, so a lookalike from someone else can never steal
+   the tap. Found ids are cached on the box element. */
+let legacyOrigCache = new Map();
+async function resolveLegacyOriginalId(snapshot, boxEl) {
+  if (!snapshot || !snapshot.authorEmail) return "";
+  const ce = String(snapshot.createdAt || "");
+  const key = snapshot.authorEmail + "|" + ce + "|" + (snapshot.title || snapshot.fileName || "") + "|" + (snapshot.storagePath || snapshot.audioUrl || "");
+  if (legacyOrigCache.has(key)) return legacyOrigCache.get(key);
+  const sig = p => {
+    const paths = [p.storagePath, p.audioUrl].filter(Boolean).map(String);
+    const snapPaths = [snapshot.storagePath, snapshot.audioUrl].filter(Boolean).map(String);
+    const pathHit = snapPaths.length && paths.some(x => snapPaths.includes(x));
+    const titleHit = (p.title || p.fileName || "") === (snapshot.title || snapshot.fileName || "") && (!snapshot.text || (p.text || "") === snapshot.text);
+    return pathHit || titleHit;
+  };
+  let found = "";
+  const known = [...postRefs.values()].filter(p => p && p.authorEmail === snapshot.authorEmail && p.kind !== "reshare");
+  const hit = known.find(sig);
+  if (hit) found = hit.id;
+  if (!found) {
+    try {
+      const snap = await getDocs(query(collection(db, "posts"), where("authorEmail", "==", snapshot.authorEmail)));
+      const docs = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(p => p.kind !== "reshare");
+      docs.forEach(p => postRefs.set(p.id, p));
+      const h2 = docs.find(sig);
+      if (h2) found = h2.id;
+    } catch (_) {}
+  }
+  legacyOrigCache.set(key, found);
+  if (found && boxEl) { boxEl.dataset.rstarget = found; boxEl.setAttribute("data-rstarget", found); }
+  return found;
+}
 function reshareTargetHTML(post, profiles = {}) {
   const t = post.reshareOf;
   if (!t || !t.authorEmail) return "";
@@ -834,18 +872,23 @@ function reshareTargetHTML(post, profiles = {}) {
      stored original id) keep the profile link, the only honest
      target left for them. One tick only (displayNameHTML), name over
      @handle, as before. */
-  const avHTML = origId
-    ? `<span class="rsav-open" data-rsopenorig="${esc(origId)}" role="button" tabindex="0" title="Open the original ${esc(kindWord)}" aria-label="Open the original ${esc(kindWord)}">${avatarFor(t.authorEmail, profiles)}</span>`
-    : avatarLink(t.authorEmail, profiles);
-  const nameHTML = origId
-    ? `<span class="rsname-open" data-rsopenorig="${esc(origId)}" role="button" tabindex="0" title="Open the original ${esc(kindWord)}">${displayNameHTML(t.authorEmail, profiles)}</span>`
-    : nameLink(t.authorEmail, profiles);
+  /* v30.6: legacy reshares (no stored id) ALSO get the open-original
+     spans — wireReshareBoxes resolves the id from the snapshot on tap,
+     so avatar/name/box all land on the post popup, never the profile.
+     The profile link survives only as the last-resort fallback when
+     the original genuinely cannot be found. */
+  const avHTML = `<span class="rsav-open" data-rsopenorig="1" role="button" tabindex="0" title="Open the original ${esc(kindWord)}" aria-label="Open the original ${esc(kindWord)}">${avatarFor(t.authorEmail, profiles)}</span>`;
+  const nameHTML = `<span class="rsname-open" data-rsopenorig="1" role="button" tabindex="0" title="Open the original ${esc(kindWord)}">${displayNameHTML(t.authorEmail, profiles)}</span>`;
   const socials = origId
     ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Like the original post">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
           <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Comments on the original post">💬 <span data-rscomcount="${esc(origId)}">${commentCount}</span></button>`
     : `<button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">♡ <span data-rsccount="${esc(post.id)}">${likeCount}</span></button>
           <button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">💬 <span data-rscomcount="${esc(post.id)}">${commentCount}</span></button>`;
-  return `<div class="post-reshareof is-link" data-rsbox="${esc(post.id)}" data-rstarget="${esc(origId)}" data-rsauthor="${esc(t.authorEmail)}" role="link" tabindex="0" title="Open the original ${esc(kindWord)}">
+  /* v30.6: the snapshot is stashed on the box (base64 of its JSON) so
+     wireReshareBoxes can resolve legacy reshares on tap and hydrate
+     their counts — no extra render pass needed. */
+  const snapB64 = (() => { try { return btoa(unescape(encodeURIComponent(JSON.stringify(t)))); } catch (_) { return ""; } })();
+  return `<div class="post-reshareof is-link" data-rsbox="${esc(post.id)}" data-rstarget="${esc(origId)}" data-rsauthor="${esc(t.authorEmail)}" data-rssnap="${esc(snapB64)}" role="link" tabindex="0" title="Open the original ${esc(kindWord)}">
     <div class="post-reshareof-main">${avHTML}
       <div class="grow">
         <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
@@ -866,8 +909,16 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
   if (!rootEl) return;
   /* --- tap-through: click the box → the original post popup --- */
   rootEl.querySelectorAll("[data-rsbox]").forEach(box => {
+    const snapOf = () => {
+      try { return box.dataset.rssnap ? JSON.parse(decodeURIComponent(escape(atob(box.dataset.rssnap)))) : null; } catch (_) { return null; }
+    };
     const go = async () => {
-      const origId = box.dataset.rstarget || "";
+      /* v30.6: legacy reshares (no stored postId) resolve their original
+         from the snapshot instead of falling back to the profile — the
+         exact bug reported against v30.5. Profile is now ONLY the
+         last resort when the original truly cannot be found. */
+      let origId = box.dataset.rstarget || "";
+      if (!origId) origId = await resolveLegacyOriginalId(snapOf(), box);
       if (!origId) { location.hash = profileHref(box.dataset.rsauthor); return; }
       const live = await liveOriginalOf(origId, null);
       if (!live) { toast("That original post was deleted.", true); return; }
@@ -890,15 +941,59 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
         if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); go(); }
       });
     });
-    /* v30.5 legacy reshares (no stored original id): like/comment
-       buttons open the author's posts — the only place the original
-       can honestly be reached — instead of claiming to act live. */
+    /* v30.6 legacy reshares (no stored original id): the like/comment
+       buttons now RESOLVE the original from the snapshot and act on it
+       live, exactly like id-carrying reshares. Profile only if the
+       original can't be found anywhere. */
     box.querySelectorAll("[data-rsopenorigbtn]").forEach(b => {
-      b.addEventListener("click", e => {
+      b.addEventListener("click", async e => {
         e.stopPropagation();
-        location.hash = profileHref(box.dataset.rsauthor);
+        const isLike = b.hasAttribute("data-rsopenorigbtn") && /♡|♥/.test(b.textContent || "");
+        let origId = box.dataset.rstarget || "";
+        if (!origId) origId = await resolveLegacyOriginalId(snapOf(), box);
+        if (!origId) { location.hash = profileHref(box.dataset.rsauthor); return; }
+        if (isLike) {
+          const likeBtn = box.querySelector("[data-rslike]");
+          if (likeBtn) { likeBtn.click(); return; }
+          /* first tap upgrades the box: re-render via repaint if we have one */
+          try {
+            const snap2 = await getDoc(doc(db, "posts", origId));
+            if (!snap2.exists()) { toast("That original post was deleted.", true); return; }
+            const cur = Array.isArray(snap2.data().likes) ? snap2.data().likes : [];
+            const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
+            await updateDoc(doc(db, "posts", origId), { likes: next });
+            const ref = postRefs.get(origId); if (ref) ref.likes = next;
+            b.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(origId)}">${next.length}</span>`;
+            b.classList.toggle("on", next.includes(email));
+            const author = snap2.data().authorEmail;
+            if (!cur.includes(email) && author && author !== email) {
+              pushNotification(author, "likes", { postId: origId, postKind: snap2.data().kind || "", postTitle: snap2.data().title || snap2.data().fileName || "", link: profileHref(author) });
+            }
+          } catch (err) { toast(errText(err), true); }
+        } else {
+          /* comment button: open the comments panel inside THIS box,
+             scoped to the reshare card — never the first [data-comments]
+             elsewhere on the page (the v30.5 open/close bug). */
+          toggleReshareComments(origId, box.dataset.rsbox, profiles, box.closest("[data-post]") || box);
+        }
       });
     });
+    /* v30.6: legacy boxes also hydrate their counts once the original
+       resolves, so the ♡/💬 numbers stop showing reshare-time zeros. */
+    if (!box.dataset.rstarget) {
+      resolveLegacyOriginalId(snapOf(), box).then(found => {
+        if (!found) return;
+        liveOriginalOf(found, null).then(d => {
+          if (!d) return;
+          const likes = Array.isArray(d.likes) ? d.likes : [];
+          box.querySelectorAll("[data-rsccount]").forEach(x => x.textContent = likes.length);
+          box.querySelectorAll("[data-rscomcount]").forEach(x => x.textContent = d.commentCount || 0);
+          const pb = box.querySelector("[data-playbtn]");
+          const src = audioSrcOf(d);
+          if (pb && src) { pb.dataset.src = src; pb.dataset.title = d.title || d.fileName || "song"; pb.dataset.cover = coverOf(d) || ""; }
+        }).catch(() => {});
+      }).catch(() => {});
+    }
   });
   /* --- v30.5: hydrate LIVE counts onto every reshare box. The box
      renders from the snapshot taken at reshare time (0 likes, 0
@@ -961,11 +1056,21 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
   /* --- live comments on the original post --- */
   rootEl.querySelectorAll("[data-rscomments]").forEach(b => b.onclick = e => {
     e.stopPropagation();
-    toggleReshareComments(b.dataset.rscomments, b.dataset.rsfor, profiles);
+    /* v30.6: scoped to this reshare's own card (the popup-aware root) so
+       the panel opens HERE, not wherever the first matching box sits. */
+    toggleReshareComments(b.dataset.rscomments, b.dataset.rsfor, profiles, b.closest("[data-post]") || b);
   });
 }
-function toggleReshareComments(origId, reshareId, profiles = {}) {
-  const wrap = document.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`); if (!wrap) return;
+function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = null) {
+  /* v30.6: when a scope root is given (the reshare card / popup body),
+     only THAT card's comments panel toggles. The old document-wide
+     querySelector grabbed the first matching panel on the page — with
+     the same post reshared twice, or a reshare + its original both on
+     screen, the wrong one opened and the button looked dead. */
+  const wrap = scopeRoot
+    ? scopeRoot.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`)
+    : document.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`);
+  if (!wrap) return;
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
   wrap.style.display = ""; wrap.dataset.open = "1";
   /* v30.3: the reply form + “No comments yet” line render IMMEDIATELY —
@@ -1232,7 +1337,11 @@ function wirePostCards(rootEl, profiles, repaint) {
     toast("Post deleted.");
     if (repaint) repaint();
   });
-  rootEl.querySelectorAll("[data-comments-btn]").forEach(b => b.onclick = () => togglePostComments(b.dataset.commentsBtn, profiles, repaint));
+  /* v30.6: scope the toggle to the button's OWN card. Document-wide it
+     grabbed the first [data-comments] for that id on the page — with the
+     popup open over the feed (same post in both), or the same post
+     rendered twice, the wrong panel opened/closed. */
+  rootEl.querySelectorAll("[data-comments-btn]").forEach(b => b.onclick = () => togglePostComments(b.dataset.commentsBtn, profiles, repaint, b.closest("[data-post]") || b));
   rootEl.querySelectorAll("[data-delcomment]").forEach(b => b.onclick = async () => {
     const wrap = b.closest("[data-comments]"); const pid = wrap && wrap.dataset.comments;
     if (!pid) return;
@@ -1242,8 +1351,14 @@ function wirePostCards(rootEl, profiles, repaint) {
 }
 const postRefs = new Map();
 function registerPosts(list) { list.forEach(p => postRefs.set(p.id, p)); }
-function togglePostComments(postId, profiles = {}, repaint = null) {
-  const wrap = document.querySelector(`[data-comments="${CSS.escape(postId)}"]`); if (!wrap) return;
+function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = null) {
+  /* v30.6: scoped lookup — only the comments panel inside scopeRoot
+     (the clicked card / popup body) toggles. Falls back to the old
+     document-wide search when no scope is given (postPopupWireExtras). */
+  const wrap = scopeRoot
+    ? scopeRoot.querySelector(`[data-comments="${CSS.escape(postId)}"]`)
+    : document.querySelector(`[data-comments="${CSS.escape(postId)}"]`);
+  if (!wrap) return;
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
   wrap.style.display = ""; wrap.dataset.open = "1";
   /* v30.3: form + “No comments yet” render instantly; “Loading…” only
@@ -2575,7 +2690,7 @@ function openProfileMenu() {
       <small class="pm-email">${esc(email)}</small>
       ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
-    <a class="p-row" href="#/settings" style="text-decoration:none" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></a>
+    <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
@@ -2590,7 +2705,7 @@ function openProfileMenu() {
   const onKey = e => { if (e.key === "Escape") cleanup(); };
   setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
   profilePopCleanup = cleanup;
-  $("#pmSettings").onclick = cleanup; /* v30.5: Settings is a page now — the row links to #/settings */
+  $("#pmSettings").onclick = () => { cleanup(); openSettingsPop(); }; /* v30.6: Settings is a CENTRED POPUP again (over any page), not a route and not the little top-right box */
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
   $("#pmWhatsNew").onclick = () => { cleanup(); openWhatsNew(false); };
   const pmVerify = $("#pmVerify");
@@ -2621,20 +2736,22 @@ function openProfileMenu() {
    · Display & behaviour — reduce motion, compact posts, hide emails on
      bylines, two-tap delete confirms, default tab on your profile.
    Every control saves straight to users/{email} and applies live. */
-/* v30.5: Settings is a PAGE now (#/settings), not a popup. Same
-   controls, same wiring — rendered into #view like every other
-   screen, reachable from the pill menu row and bookmarkable.
-   renderSettingsPage is the old openSettingsPop body with the root
-   swapped: pop = the #view page container instead of a fixed div. */
-function renderSettingsPage() {
-  const view = $("#view"); if (!view) return;
-  view.dataset.pid = "";
+/* v30.6: Settings is a CENTRED POPUP again — over whatever page you are
+   on, dismissed with Close / Escape / backdrop tap, and the page under
+   it never navigates away. Same controls and wiring as the v30.5 page.
+   The #/settings route is kept only as a legacy deep-link: route()
+   still renders this popup over the home view if someone lands there. */
+let settingsPopCleanup = null;
+function closeSettingsPop() { if (settingsPopCleanup) { settingsPopCleanup(); settingsPopCleanup = null; } }
+function renderSettingsPage() { openSettingsPop(); }
+function openSettingsPop() {
+  closeSettingsPop();
+  sweepStaleDialogs();
   closeProfilePop();
-  /* The old popup's outside-click/Escape cleanup is gone (a page has
-     nowhere to dismiss to); pill aria-expanded resets via
-     closeProfilePop on any route into here. */
+  const wrap = document.createElement("div");
+  wrap.id = "settingsPop"; wrap.className = "exp open setpopwrap"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Settings");
   const pop = document.createElement("div");
-  pop.className = "setpage";
+  pop.className = "expbox setpopbox";
   const p = myProfile || {};
   const appCur = myAppAccent(), avCur = myAvatarAccent();
   const avLocked = !!(isHex6(p.accent) && p.pfaccentfollow === false);
@@ -2642,11 +2759,12 @@ function renderSettingsPage() {
   const sp = mySprefs();
   const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink${on ? " on" : ""}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
   pop.innerHTML = `
-    <a class="back" href="#/">← Back to projects</a>
-    <div class="pm-head">
-      ${avatarHTMLSwatch(myProfile, myName || email, "md")}
-      <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
-      <small class="pm-email">${esc(email)}</small></div></div>
+    <div class="wn-head setpop-head"><div><div class="wn-kicker">Song Pool · Settings</div>
+      <div class="pm-head" style="margin-top:6px">
+        ${avatarHTMLSwatch(myProfile, myName || email, "md")}
+        <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
+        <small class="pm-email">${esc(email)}</small></div></div></div>
+      <button type="button" class="small win-close" id="setPopClose" aria-label="Close settings">Close ✕</button></div>
     <div class="setpop-body">
       <div class="setsec">Appearance</div>
       <div class="setrow" style="display:block">
@@ -2678,9 +2796,30 @@ function renderSettingsPage() {
       ${NOTIF_TYPES.map(t => tgl("np:" + t.key, t.label, t.desc, np[t.key])).join("")}
       <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly — <b>no Save button</b>, and it follows you to every device.</p>
     </div>`;
-  view.innerHTML = "";
-  view.appendChild(pop);
-  window.scrollTo({ top: 0, behavior: document.documentElement.classList.contains("sp-nomotion") ? "auto" : "smooth" });
+  wrap.appendChild(pop);
+  document.body.appendChild(wrap);
+  /* ---- popup lifecycle: Close button, Escape, backdrop tap (small
+     movement only, like the post popup). Toggling any setting NEVER
+     closes it and never navigates — the page underneath stays put. ---- */
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener("keydown", onKey);
+    wrap.removeEventListener("click", onClick);
+    wrap.removeEventListener("mousedown", onDown);
+    if (settingsPopCleanup === close) settingsPopCleanup = null;
+  };
+  settingsPopCleanup = close;
+  const onKey = e => { if (e.key === "Escape") close(); };
+  let downPt = null;
+  const onDown = e => { downPt = (e.target === wrap) ? { x: e.clientX, y: e.clientY } : null; };
+  const onClick = e => {
+    if (e.target !== wrap || !downPt) return;
+    if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) <= 6) close();
+    downPt = null;
+  };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
+  const closeBtn = pop.querySelector("#setPopClose");
+  if (closeBtn) closeBtn.onclick = close;
   /* ---- persistence helpers ---- */
   let saveTimer = null;
   const persist = async (patch) => {
@@ -2745,11 +2884,13 @@ function renderSettingsPage() {
       const next = { ...mySprefs(), [key]: on };
       applySprefs(next);
       await persist({ sprefs: next });
-      /* v30.5: on the settings page, re-rendering via route() would
-         rebuild the whole page mid-tap and steal focus — the toggle
-         already painted itself + applied the pref live. Only re-route
-         when we are NOT on #/settings. */
-      if (key === "hideEmails" && parts()[0] !== "settings") { try { route(); } catch (_) {} }
+      /* v30.6: the settings popup must never re-route — it opened over
+         the current page, and a route() would rebuild that page behind
+         it mid-tap. The toggle already painted itself + applied the
+         pref live; the page underneath picks the change up on its next
+         natural paint. (The old guard checked #/settings, which this
+         popup no longer sets.) */
+      if (key === "hideEmails" && !document.getElementById("settingsPop")) { try { route(); } catch (_) {} }
     }
   });
   pop.querySelectorAll("[data-setfont]").forEach(b => b.onclick = async () => {
@@ -2771,8 +2912,18 @@ function renderSettingsPage() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.5";
+const APP_VERSION = "v30.6";
 const WHATS_NEW = [
+  {
+    version: "v30.6 — Reshares open the post, comments pop right there, Settings is a centred popup", date: "13 Dec 2026",
+    items: [
+      "<b>Old reshares open the original post now, too.</b> Reshares made before the original's id was stored used to fall back to the author's profile page — tap the box, the avatar or the display name and the <b>original post popup</b> opens instead. Their like/comment buttons work live on the original as well, with real counts. New reshares already carried the id, so they were unaffected.",
+      "<b>Comment buttons open the comments in place.</b> The 💬 button on a reshare (and on any post) now opens the thread <b>inside that card</b> — scoped to the card you tapped, so two copies of the same post on one page no longer fight over which panel opens. Replying still posts to the original.",
+      "<b>Settings is a centred popup again.</b> Pill → <b>Settings</b> opens a proper centred modal over whatever page you are on — Close ✕, Escape or a tap on the dark backdrop dismisses it, and the page underneath never goes away. Same controls (app + avatar accent, typeface, display, notifications), same instant saves.",
+      "<b>Notifications box: border gone.</b> The bell panel drops its bright outline for a cleaner look — the shadow still lifts it off the page, and the accent now shows through the unread rows and icons instead.",
+      "<b>No rules, no Firebase publish</b> — page-only release. Upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R; the version bump busts the cache)."
+    ]
+  },
   {
     version: "v30.5 — Settings is a page, reshares are live, colour picker actually picks", date: "13 Dec 2026",
     items: [
@@ -3139,12 +3290,13 @@ function route() {
   closeProfilePop();
   /* v30: reshare tap-through lands on #/profile/<email>/post/<id> — stash
      the target, render the author's profile, then scroll + flash to it. */
-  /* v30.5: navigating AWAY from the settings page must not sweep the
-     post popup (#postPop is .exp.open on <body>) — the popup is a
-     layer over whatever page is underneath, and other routes already
-     keep it alive. Only sweep on the settings route itself, where the
-     popup would sit over the settings controls. */
-  if (parts()[0] === "settings") sweepStaleDialogs();
+  /* v30.6: Settings is a centred popup, not a route. Navigating must
+     never sweep #postPop or #settingsPop (both are .exp.open layers over
+     the page underneath) — closeSettingsPop runs only from its own
+     Close/Escape/backdrop handlers, and openSettingsPop sweeps before
+     opening. The #/settings deep-link branch below opens the popup over
+     the current view instead of replacing it. */
+  if (parts()[0] !== "settings") closeSettingsPop();
   clearRouteSubs();
   const p = parts();
   const seg = p[0] === "people" ? "friends" : p[0];
@@ -3157,7 +3309,9 @@ function route() {
     if (p[2] === "post" && p[3]) focusPostById(p[3]);
     return;
   }
-  if (p[0] === "settings") return renderSettingsPage();
+  /* v30.6: #/settings deep-link (old bookmark) — open the centred popup
+     over the home view; never replace the page underneath. */
+  if (p[0] === "settings") { renderHome(); openSettingsPop(); return; }
   if (p[0] === "messages") return renderMessages(p[1] || null);
   if (p[0] === "notes") return renderNotes(p[1] || null);
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
