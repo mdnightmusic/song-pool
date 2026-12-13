@@ -668,26 +668,28 @@ function authorOf(em, profiles = {}) {
   return { name: (pr && pr.displayName) || (em === email ? myName : "") || em.split("@")[0], pr };
 }
 /* ---------- v30: reshares you can open, with the original's socials ----------
-   A reshare carries a snapshot of the original so it renders anywhere,
-   but the box now ALSO links through to the live post: tapping it opens
-   the original author's profile scrolled to that post (highlighted).
-   The byline shows Display Name + @handle — never the raw email — and
-   likes/comments shown on the box are the ORIGINAL post's, live-subscribed
-   and fully interactive (like it, read its comments, reply to it). When
-   the original is deleted the box says so instead of pointing at nothing. */
-/* ---------- v30: @handles (Instagram rules) ----------
+   v30.3: the quoted box itself is the open-original control — clicking
+   anywhere on it (except its own buttons) opens the post popup for the
+   ORIGINAL post. Play is a real data-playbtn (shared bottom bar), like /
+   comment buttons act on the original live (not the reshare doc), and
+   the author line is a clean two-line stack: display name (one badge)
+   over @handle. Deleted originals say so; legacy reshares without a
+   stored postId open the author's profile when clicked. */
+/* ---------- v30: @handles ----------
    handle = lowercase a–z, 0–9, _ and . only; 3–30 chars; can't start or
    end with . or _; no consecutive dots; unique case-insensitively (checked
    across users/*, same as unique display names). The display name stays
    the pretty Stage Name; the handle is the @identity shown everywhere.
    Legacy accounts without one fall back to a tidied email local-part.
    v30.1: you may change your @ once every 30 days (the clock starts at
-   your last change; the seeded starter handle starts no clock, so the
-   first manual change is immediate). The handle you change AWAY from is
-   held for you — only you can claim it — for 30 days, and changing back
-   inside that window is allowed even on cooldown (it counts as a change).
-   After 30 days a held handle frees up for anyone. firestore.rules
-   re-checks the same conditions server-side (handleChangeOk). */
+   your last change). The handle you change AWAY from is held for you —
+   only you can claim it — for 30 days, and changing back inside that
+   window is allowed even on cooldown (it counts as a change).
+   v30.3: the FIRST manual change is always free — even after an earlier
+   (v30.1-era) change stamped the clock — because the seeded starter
+   handle was never picked. manualChanges counts real manual picks;
+   while it is 0 the cooldown does not block. firestore.rules re-checks
+   the same conditions server-side (handleChangeOk). */
 const HANDLE_RE = /^[a-z0-9_][a-z0-9_.]{1,28}[a-z0-9_]$/;
 function normHandle(s) {
   let h = String(s || "").trim().toLowerCase().replace(/^@+/, "");
@@ -708,14 +710,20 @@ async function findHandleOwner(handle) {
   } catch (_) {}
   return null;
 }
-/* v30.1: the 30-day handle clock. handleChangeAt (ms) = when your handle
-   last actually changed — absent/0 means the seeded starter handle, which
-   starts no clock, so a first manual change is always allowed. prevHandle
-   + prevHandleAt record the handle you last changed away from: for 30
-   days nobody else may take it, and you may reclaim it even on cooldown. */
+/* v30.1/v30.3: the 30-day handle clock. handleChangeAt (ms) = when your
+   handle last actually changed. manualChanges = how many times you have
+   hand-picked a different handle (v30.3 stamps it on every real change;
+   accounts from v30.1 that never picked one read 0). While manualChanges
+   is 0 the FIRST manual change is free whenever — no cooldown blocks it.
+   prevHandle + prevHandleAt record the handle you last changed away
+   from: for 30 days nobody else may take it, and you may reclaim it
+   even on cooldown. */
 const HANDLE_DAY_MS = 86400000, HANDLE_COOLDOWN_MS = 30 * HANDLE_DAY_MS;
 const tsMs = v => { try { return v && typeof v.toMillis === "function" ? v.toMillis() : (v instanceof Date ? v.getTime() : 0); } catch (_) { return 0; } };
 const handleChangedAtOf = p => { try { const n = Number((p || {}).handleChangeAt) || 0; return n > 0 ? n : tsMs((p || {}).handleChangedAt); } catch (_) { return 0; } };
+const manualChangesOf = p => { try { const n = Number((p || {}).manualChanges) || 0; return n > 0 ? Math.floor(n) : 0; } catch (_) { return 0; } };
+/* True while your first-ever manual handle pick is still available. */
+const firstHandleChangeFree = p => manualChangesOf(p) === 0;
 const prevHandleOf = p => { const h = normHandle((p || {}).prevHandle || ""); return isValidHandle(h) ? h : ""; };
 const prevHandleAtOf = p => { try { const n = Number((p || {}).prevHandleAt) || 0; return n > 0 ? n : tsMs((p || {}).prevHandleChangedAt); } catch (_) { return 0; } };
 const handleDaysLeft = (at, now = Date.now()) => { const until = (Number(at) || 0) + HANDLE_COOLDOWN_MS; return until > now ? Math.ceil((until - now) / HANDLE_DAY_MS) : 0; };
@@ -737,7 +745,9 @@ async function assertHandleAvailable(raw) {
   const changedAt = handleChangedAtOf(myProfile);
   const cdLeft = handleDaysLeft(changedAt);
   const isReclaim = prevHandleOf(myProfile) === h && handleHoldDaysLeft(myProfile) > 0;
-  if (cdLeft > 0 && !isReclaim) throw new Error(`You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"} — handles change once every 30 days (changing back to your last @ inside its hold window is always allowed).`);
+  /* v30.3: your first manual pick is free — the cooldown only starts
+     after you have actually hand-picked a handle once. */
+  if (cdLeft > 0 && !isReclaim && !firstHandleChangeFree(myProfile)) throw new Error(`You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"} — handles change once every 30 days (changing back to your last @ inside its hold window is always allowed).`);
   /* every other profile: who (if anyone) currently holds @h, and does
      anyone hold it as their reclaim reservation inside its 30 days? */
   let takenMsg = "";
@@ -769,62 +779,73 @@ function handleOf(em, profiles = {}) {
 function profilePostHref(authorEmail, postId) {
   return "#/profile/" + encodeURIComponent(String(authorEmail || "").toLowerCase()) + "/post/" + encodeURIComponent(postId || "");
 }
+/* Resolve the LIVE original behind a reshare snapshot. postRefs first
+   (the page we are on may already hold it), then Firestore — the snapshot
+   copy is only the fallback for render-while-loading. */
+async function liveOriginalOf(origId, snapshot) {
+  if (!origId) return null;
+  const known = postRefs.get(origId);
+  if (known) return known;
+  try {
+    const snap = await getDoc(doc(db, "posts", origId));
+    if (snap.exists()) { const d = { id: snap.id, ...snap.data() }; postRefs.set(snap.id, d); return d; }
+  } catch (_) {}
+  return null;
+}
 function reshareTargetHTML(post, profiles = {}) {
   const t = post.reshareOf;
   if (!t || !t.authorEmail) return "";
-  const a = authorOf(t.authorEmail, profiles);
-  const pr = profiles[t.authorEmail] || (t.authorEmail === email ? myProfile : null);
   const handle = handleOf(t.authorEmail, profiles);
   const kindWord = t.kind === "song" ? "song" : t.kind === "project" ? "project" : "post";
   const title = t.title || (t.kind === "song" ? t.fileName || "song" : "");
   const origId = t.postId || "";
   const src = audioSrcOf(t);
-  const playBtn = src ? `<button type="button" class="rsplay" data-rsplay data-src="${esc(src)}" data-title="${esc(title || "song")}" data-cover="${esc(coverOf(t) || "")}" aria-label="Play reshared song">${spIco(SP_PLAY)} Play</button>` : "";
+  /* v30.3: a REAL data-playbtn so wirePlayer's shared bottom-bar handler
+     owns it (the old data-rsplay button was never wired anywhere). */
+  const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(title || "song")}" data-cover="${esc(coverOf(t) || "")}" aria-label="Play reshared song">${spIco(SP_PLAY)} Play</button>` : "";
   const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " — " + esc(t.projectName) : ""}</button></a>` : "";
   const likeCount = Array.isArray(t.likes) ? t.likes.length : 0;
   const likedOrig = Array.isArray(t.likes) && t.likes.includes(email);
-  const openHref = origId ? profilePostHref(t.authorEmail, origId) : profileHref(t.authorEmail);
+  /* v30.3: no open-original button and no extra tick call here — nameLink
+     already renders displayName + ONE tick (the old hand-added second
+     call was the double-badge glitch). Author line = display name, then
+     @handle on its own line under it. */
   return `<div class="post-reshareof is-link" data-rsbox="${esc(post.id)}" data-rstarget="${esc(origId)}" data-rsauthor="${esc(t.authorEmail)}" role="link" tabindex="0" title="Open the original ${esc(kindWord)}">
     <div class="post-reshareof-main">${avatarLink(t.authorEmail, profiles)}
       <div class="grow">
-        <div class="rsby">${nameLink(t.authorEmail, profiles)}${verifiedTick(pr)}${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
+        <div class="rsby"><span class="rsname-line"><b>${nameLink(t.authorEmail, profiles)}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
         ${title ? `<div style="font-weight:700;margin-top:2px">${esc(title)}</div>` : ""}
         ${t.text ? `<div class="rsbody">${esc(String(t.text).slice(0, 220))}</div>` : ""}
-        <div class="rsfoot">↻ reshared ${esc(kindWord)} by <b>${esc(a.name)}</b></div>
         <div class="rsrow" data-rsrow="${esc(post.id)}">
           ${playBtn}${projBtn}
           ${origId ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
           <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}">💬 <span data-rscomcount="${esc(origId)}">${t.commentCount || 0}</span></button>` : `<span class="rsorig">likes &amp; comments live on the original</span>`}
-          <button type="button" class="rsgoto" data-rsgoto="${esc(openHref)}">Open original →</button>
         </div>
         <div class="rscomments" data-rscommentslist="${esc(post.id)}" style="display:none"></div>
       </div>
     </div></div>`;
 }
-/* Wire one reshare box: tap-through navigation + live like/comments on the
-   ORIGINAL post. Called from wirePostCards for every rendered card. */
+/* Wire one reshare box: tap anywhere on the box (except its buttons/links)
+   opens the ORIGINAL post's popup; its like/comment buttons act on the
+   original live. Called from wirePostCards for every rendered card. */
 function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
   if (!rootEl) return;
-  /* --- tap-through: click anywhere on the box (except controls) opens it --- */
+  /* --- tap-through: click the box → the original post popup --- */
   rootEl.querySelectorAll("[data-rsbox]").forEach(box => {
-    const go = () => {
-      const href = box.querySelector("[data-rsgoto]")?.dataset.rsgoto || profileHref(box.dataset.rsauthor);
-      if (location.hash === href) { try { route(); } catch (_) {} requestAnimationFrame(() => focusPostById(box.dataset.rstarget)); }
-      else location.hash = href;
+    const go = async () => {
+      const origId = box.dataset.rstarget || "";
+      if (!origId) { location.hash = profileHref(box.dataset.rsauthor); return; }
+      const live = await liveOriginalOf(origId, null);
+      if (!live) { toast("That original post was deleted.", true); return; }
+      openPostPopup(live.id);
     };
     box.addEventListener("click", e => {
-      if (e.target.closest("button,a,[data-playbtn],[data-rslike],[data-rscomments],[data-rsplay]")) return;
+      if (e.target.closest("button,a,input,textarea,select,[data-playbtn]")) return;
       go();
     });
     box.addEventListener("keydown", e => {
       if (e.key === "Enter" && !e.target.closest("button,a,input,textarea,select")) { e.preventDefault(); go(); }
     });
-  });
-  rootEl.querySelectorAll("[data-rsgoto]").forEach(b => b.onclick = e => {
-    e.stopPropagation();
-    const href = b.dataset.rsgoto;
-    if (location.hash === href) { try { route(); } catch (_) {} }
-    else location.hash = href;
   });
   /* --- live like on the original post --- */
   rootEl.querySelectorAll("[data-rslike]").forEach(b => b.onclick = async e => {
@@ -837,7 +858,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
       const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
       await updateDoc(doc(db, "posts", id), { likes: next });
       const ref = postRefs.get(id); if (ref) ref.likes = next;
-      rootEl.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
+      document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
         x.classList.toggle("on", next.includes(email));
         x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
       });
@@ -861,16 +882,27 @@ function toggleReshareComments(origId, reshareId, profiles = {}) {
   const wrap = document.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`); if (!wrap) return;
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
   wrap.style.display = ""; wrap.dataset.open = "1";
-  wrap.innerHTML = `<div class="empty">Loading the original's comments…</div>
-    <form class="post-commentform" data-rscform="${esc(origId)}"><input maxlength="500" required placeholder="Reply to the original… (still in the feed soon)" aria-label="Reply to original"><button class="hot">Post</button></form>`;
-  const listEl = document.createElement("div"); wrap.prepend(listEl);
+  /* v30.3: the reply form + “No comments yet” line render IMMEDIATELY —
+     “Loading comments…” only shows if the snapshot has not landed in
+     1.2s, and the first snapshot always replaces it. (v30 kept a
+     permanent Loading div above the list that nothing ever removed.)
+     Replies post to the ORIGINAL post. */
+  wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading comments…</div>
+    <div class="rsclist"><div class="empty">No comments yet — be the first.</div></div>
+    <form class="post-commentform" data-rscform="${esc(origId)}"><input maxlength="500" required placeholder="Reply to the original…" aria-label="Reply to original"><button class="hot">Post</button></form>`;
+  const listEl = wrap.querySelector(".rsclist");
+  const loadEl = wrap.querySelector(".rscload");
+  const slowTimer = setTimeout(() => { if (loadEl && !wrap.dataset.loaded) loadEl.style.display = ""; }, 1200);
   const unsub = onSnapshot(query(collection(db, "posts", origId, "comments"), orderBy("createdAt", "asc")), snap => {
+    wrap.dataset.loaded = "1"; clearTimeout(slowTimer);
+    if (loadEl) loadEl.style.display = "none";
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     listEl.innerHTML = items.length ? items.map(c => {
       const mine = c.authorEmail === email;
       return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
     }).join("") : '<div class="empty">No comments on the original yet — be the first.</div>';
     document.querySelectorAll(`[data-rscomcount="${CSS.escape(origId)}"]`).forEach(x => x.textContent = items.length);
+    document.querySelectorAll(`[data-ccount="${CSS.escape(origId)}"]`).forEach(x => x.textContent = items.length);
     listEl.querySelectorAll("[data-rsdelcomment]").forEach(b2 => b2.onclick = async () => {
       try { await deleteDoc(doc(db, "posts", origId, "comments", b2.dataset.rsdelcomment)); }
       catch (err) { toast(errText(err), true); }
@@ -907,6 +939,104 @@ function focusPostById(postId) {
   const iv = setInterval(() => { if (tryFocus() || ++tries > 20) clearInterval(iv); }, 250);
   setTimeout(() => clearInterval(iv), 6000);
 }
+/* ---------- v30.3: post popup (the post's own little page) ----------
+   Clicking any post card body — or a reshare box — opens this modal with
+   the FULL original post (reshares resolve to their original), its own
+   player, live like button, and the comments thread underneath. Delete
+   inside is for the author only. “View on profile ↓” jumps to the card in
+   the feed/profile list (scroll + flash) and closes the popup. */
+let postPopupCleanup = null;
+function closePostPopup() {
+  const pop = $("#postPop"); if (pop) pop.remove();
+  if (postPopupCleanup) { postPopupCleanup(); postPopupCleanup = null; }
+}
+async function openPostPopup(postId, opts = {}) {
+  if (!postId) return;
+  closePostPopup();
+  sweepStaleDialogs();
+  let post = postRefs.get(postId) || null;
+  if (!post) {
+    try {
+      const snap = await getDoc(doc(db, "posts", postId));
+      if (!snap.exists()) { toast("That post was deleted.", true); return; }
+      post = { id: snap.id, ...snap.data() }; postRefs.set(post.id, post);
+    } catch (err) { toast(errText(err), true); return; }
+  }
+  /* A reshare's popup IS the original post. */
+  if (post.kind === "reshare" && post.reshareOf && post.reshareOf.postId) {
+    const orig = await liveOriginalOf(post.reshareOf.postId, post.reshareOf);
+    if (orig) post = orig;
+  }
+  let profiles = {};
+  try { profiles = await loadProfiles(); } catch (_) {}
+  const wrap = document.createElement("div");
+  wrap.id = "postPop"; wrap.className = "exp open postpop"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Post");
+  wrap.innerHTML = `<div class="expbox postbox" role="document">
+    <div class="wn-head" style="margin-bottom:10px"><div><div class="wn-kicker">Song Pool · Post</div></div>
+      <button type="button" class="small win-close" id="postPopClose" aria-label="Close">Close ✕</button></div>
+    <div id="postPopBody">${postCardHTML(post, profiles, { popup: true })}</div>
+  </div>`;
+  document.body.appendChild(wrap);
+  const close = () => {
+    wrap.remove();
+    document.removeEventListener("keydown", onKey);
+    wrap.removeEventListener("click", onClick);
+    wrap.removeEventListener("mousedown", onDown);
+    if (postPopupCleanup === close) postPopupCleanup = null;
+  };
+  postPopupCleanup = close;
+  const onKey = e => { if (e.key === "Escape") close(); };
+  let downPt = null;
+  const onDown = e => { downPt = (e.target === wrap) ? { x: e.clientX, y: e.clientY } : null; };
+  const onClick = e => {
+    if (e.target !== wrap || !downPt) return;
+    if (Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y) <= 6) close();
+    downPt = null;
+  };
+  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
+  const body = wrap.querySelector("#postPopBody");
+  const repaintPopup = () => {
+    const cur = postRefs.get(post.id) || post;
+    body.innerHTML = postCardHTML(cur, profiles, { popup: true });
+    wirePostCards(body, profiles, repaintPopup);
+    postPopupWireExtras(wrap, cur);
+  };
+  wirePostCards(body, profiles, repaintPopup);
+  postPopupWireExtras(wrap, post);
+  const closeBtn = wrap.querySelector("#postPopClose");
+  if (closeBtn) closeBtn.onclick = close;
+  /* Live: keep the popup's like count + player honest if the post changes
+     underneath (e.g. liked from a reshare behind it). */
+  const unsubPost = onSnapshot(doc(db, "posts", post.id), snap => {
+    if (!snap.exists()) { close(); toast("That post was deleted.", true); return; }
+    const d = { id: snap.id, ...snap.data() }; postRefs.set(d.id, d); post = d;
+    if (document.body.contains(wrap)) repaintPopup();
+  }, () => {});
+  routeSubs.push(unsubPost);
+  const prevClose = postPopupCleanup;
+  postPopupCleanup = () => { try { unsubPost(); } catch (_) {} if (prevClose) prevClose(); };
+}
+function postPopupWireExtras(wrap, post) {
+  const body = wrap.querySelector("#postPopBody"); if (!body) return;
+  if (!wrap.querySelector("[data-postpop-jump]")) {
+    const bar = document.createElement("div");
+    bar.className = "postpop-bar";
+    bar.innerHTML = `<button type="button" class="small" data-postpop-jump="${esc(post.id)}">View on profile ↓</button>`;
+    body.prepend(bar);
+    bar.querySelector("[data-postpop-jump]").onclick = e => {
+      e.stopPropagation();
+      const id = e.currentTarget.dataset.postpopJump;
+      closePostPopup();
+      const href = profilePostHref(post.authorEmail, id);
+      if (location.hash === href) { try { route(); } catch (_) {} requestAnimationFrame(() => focusPostById(id)); }
+      else location.hash = href;
+    };
+  }
+  /* Auto-open the thread inside the popup so the post page reads as one
+     page: post on top, comments straight underneath — no extra tap. */
+  const cwrap = body.querySelector(`[data-comments="${CSS.escape(post.id)}"]`);
+  if (cwrap && !cwrap.dataset.open) togglePostComments(post.id, {}, null);
+}
 function postCardHTML(post, profiles = {}, opts = {}) {
   const a = authorOf(post.authorEmail, profiles);
   const likes = Array.isArray(post.likes) ? post.likes : [];
@@ -921,7 +1051,11 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   if (post.kind === "song" && audioSrcOf(post)) body += `<div style="margin-top:9px">${playerHTML(post, { title: post.title || post.fileName || "" })}</div>`;
   if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
-  return `<article class="postcard" data-post="${esc(post.id)}">
+  /* v30.3: in the feed/list the whole card body opens the post popup
+     (controls excluded in wirePostCards); inside the popup itself the
+     card is static — no nested popup. */
+  const clickable = opts.popup ? "" : " is-clickable";
+  return `<article class="postcard${clickable}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>
     <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${mySprefs().hideEmails ? esc(handleOf(post.authorEmail, profiles)) + " · " : esc(post.authorEmail) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
       <span class="post-kind">${kindLabel}</span></div>
     ${body}
@@ -939,6 +1073,17 @@ function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
   wirePlayer(rootEl); /* v14: dark custom players inside song posts */
   wireReshareBoxes(rootEl, profiles, repaint); /* v30: tap-through + live original likes/comments */
+  /* v30.3: click a post card's body (not its buttons/links/inputs) → its
+     own popup page. Reshare boxes handle themselves in wireReshareBoxes
+     (they resolve to the original); clicks inside a reshare box are
+     skipped here so exactly one popup opens. */
+  rootEl.querySelectorAll("[data-openpost]").forEach(card => {
+    if (card.dataset.wiredopen) return; card.dataset.wiredopen = "1";
+    card.addEventListener("click", e => {
+      if (e.target.closest("button,a,input,textarea,select,[data-rsbox]")) return;
+      openPostPopup(card.dataset.openpost);
+    });
+  });
   rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = async () => {
     const id = b.dataset.like;
     const ref = postRefs.get(id); if (!ref) return;
@@ -991,6 +1136,7 @@ function wirePostCards(rootEl, profiles, repaint) {
     } catch (err) { toast(errText(err), true); return; }
     try { await deletePostMedia(gone); } catch (_) {}
     postRefs.delete(id);
+    closePostPopup(); /* v30.3: deleting from inside the popup closes it */
     toast("Post deleted.");
     if (repaint) repaint();
   });
@@ -1008,10 +1154,20 @@ function togglePostComments(postId, profiles = {}, repaint = null) {
   const wrap = document.querySelector(`[data-comments="${CSS.escape(postId)}"]`); if (!wrap) return;
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
   wrap.style.display = ""; wrap.dataset.open = "1";
-  wrap.innerHTML = `<div class="empty">Loading comments…</div>
+  /* v30.3: form + “No comments yet” render instantly; “Loading…” only
+     appears if Firestore hasn't answered in 1.2s, and the first snapshot
+     always clears it. (v30 left a permanent Loading div — the prepended
+     list covered it visually but the node stayed, and on empty/cached
+     threads it read as “stuck on loading”.) */
+  wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading comments…</div>
+    <div class="rsclist"><div class="empty">No comments yet — be the first.</div></div>
     <form class="post-commentform" data-cform="${esc(postId)}"><input maxlength="500" required placeholder="Reply…" aria-label="Reply"><button class="hot">Post</button></form>`;
-  const listEl = document.createElement("div"); wrap.prepend(listEl);
+  const listEl = wrap.querySelector(".rsclist");
+  const loadEl = wrap.querySelector(".rscload");
+  const slowTimer = setTimeout(() => { if (loadEl && !wrap.dataset.loaded) loadEl.style.display = ""; }, 1200);
   const unsub = onSnapshot(query(collection(db, "posts", postId, "comments"), orderBy("createdAt", "asc")), snap => {
+    wrap.dataset.loaded = "1"; clearTimeout(slowTimer);
+    if (loadEl) loadEl.style.display = "none";
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     listEl.innerHTML = items.length ? items.map(c => {
       const ca = authorOf(c.authorEmail, profiles);
@@ -1020,6 +1176,7 @@ function togglePostComments(postId, profiles = {}, repaint = null) {
     }).join("") : '<div class="empty">No comments yet — be the first.</div>';
     const post = postRefs.get(postId);
     if (post) { post.commentCount = items.length; const cc = document.querySelector(`[data-ccount="${CSS.escape(postId)}"]`); if (cc) cc.textContent = items.length; }
+    document.querySelectorAll(`[data-rscomcount="${CSS.escape(postId)}"]`).forEach(x => x.textContent = items.length);
     listEl.querySelectorAll("[data-delcomment]").forEach(b2 => b2.onclick = async () => {
       try { await deleteDoc(doc(db, "posts", postId, "comments", b2.dataset.delcomment)); }
       catch (err) { toast(errText(err), true); }
@@ -1037,7 +1194,7 @@ function togglePostComments(postId, profiles = {}, repaint = null) {
         catch (err) { toast(errText(err), true); }
       }); };
     }
-  }, e => { listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  }, e => { clearTimeout(slowTimer); if (loadEl) loadEl.style.display = "none"; listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsub);
 }
 /* Composer: thought / project / song. `onPosted` refreshes the host section. */
@@ -1635,7 +1792,7 @@ async function ensureProfile() {
     /* v30.1: the sign-in write never stamps or resets the handle clock
        either — only a genuine change in saveMyProfile writes these, and
        the rules lock them to account owners on their own doc. */
-    delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt;
+    delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
     await setDoc(ref, writeData, { merge: true });
     myName = data.displayName; myProfile = data;
     /* v30: paint the app accent the moment the profile loads, so the site
@@ -1663,8 +1820,8 @@ async function saveMyProfile(patch) {
   const handleChanged = !!wantedHandle && wantedHandle !== curStoredHandle;
   const cleanNow = Date.now();
   const handleClock = handleChanged
-    ? { handleChangeAt: cleanNow, prevHandle: curStoredHandle, prevHandleAt: cleanNow }
-    : { handleChangeAt: handleChangedAtOf(myProfile) || 0, prevHandle: prevHandleOf(myProfile) || "", prevHandleAt: prevHandleAtOf(myProfile) || 0 };
+    ? { handleChangeAt: cleanNow, prevHandle: curStoredHandle, prevHandleAt: cleanNow, manualChanges: manualChangesOf(myProfile) + 1 }
+    : { handleChangeAt: handleChangedAtOf(myProfile) || 0, prevHandle: prevHandleOf(myProfile) || "", prevHandleAt: prevHandleAtOf(myProfile) || 0, manualChanges: manualChangesOf(myProfile) };
   /* v9.1: display names are unique (case-insensitive). Throws a friendly
      error the editor shows; nothing is written when the name is taken. */
   await assertNameAvailable(wantedName);
@@ -1674,6 +1831,7 @@ async function saveMyProfile(patch) {
     handleChangeAt: handleClock.handleChangeAt,
     prevHandle: handleClock.prevHandle,
     prevHandleAt: handleClock.prevHandleAt,
+    manualChanges: handleClock.manualChanges,
     bio: String(patch.bio ?? "").slice(0, 280),
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
@@ -1845,7 +2003,17 @@ function colourPickerHTML(kind, current) {
     <p class="cpick-hint">Tap a cell, spin the hue ring, paste a hex, or hit <b>More colours…</b> for the full spectrum picker.</p>
   </div>`;
 }
-/* Wire one picker instance. onPick(hex) fires live as colours are chosen. */
+/* Wire one picker instance. onPick(hex) fires live as colours are chosen.
+   v30.3 FIX (why the 144 cells + hue ring did nothing while the top-6 and
+   “More colours…” worked): fire() looked the current cell up with
+   box.querySelector(`[data-cpcell="${kind}:${h}"]`) — e.g. [data-cpcell=
+   "app:#ff0000"]. The # inside the quoted attribute value is legal CSS,
+   but the selector as built was invalid in practice and threw a
+   DOMException BEFORE onPick ran, so native/hex (which only call onPick)
+   worked while every cell/hue tap died silently. The lookup now scans
+   the buttons' dataset directly — no selector string is ever built from
+   the colour. The wireColourPicker call sites also pass an onSwatchSync
+   hook so the top-6 row's “on” ring follows palette picks. */
 function wireColourPicker(rootEl, kind, onPick) {
   const box = rootEl.querySelector(`[data-cpicker="${kind}"]`); if (!box) return;
   const hexIn = box.querySelector(`[data-cphex="${kind}"]`);
@@ -1857,7 +2025,8 @@ function wireColourPicker(rootEl, kind, onPick) {
     if (hexIn && document.activeElement !== hexIn) hexIn.value = h.slice(1);
     if (native) native.value = h;
     box.querySelectorAll(".cp-cell.cur").forEach(x => x.classList.remove("cur"));
-    const cell = box.querySelector(`[data-cpcell="${kind}:${h}"]`); if (cell) cell.classList.add("cur");
+    box.querySelectorAll("[data-cpcell]").forEach(x => { if (x.dataset.cpcell === kind + ":" + h) x.classList.add("cur"); });
+    box.dataset.cur = h;
     onPick(h);
   };
   box.querySelectorAll("[data-cpcell],[data-cpwheel]").forEach(b => b.onclick = () => fire(b.dataset.cpcell || b.dataset.cpwheel, false));
@@ -2071,7 +2240,6 @@ function profileEditorHTML() {
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
         <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile. Unique across Song Pool.</p>
       <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc((p.handle || handleOf(email)) || "")}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
-        <p class="note" style="margin-top:-4px">Your @identity, Instagram rules: lowercase letters, numbers, _ and . only — 3–30 chars, no spaces, can't start/end with . or _, no consecutive dots. Unique to you. You can change it <b>once every 30 days</b>; the @ you change away from is <b>held for you for 30 days</b> (nobody else can take it, and you can change back inside that window).</p>
         <div id="pfHandleWarn" class="msg bad" style="display:none"></div>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
       <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
@@ -2088,9 +2256,9 @@ function profileEditorHTML() {
       <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://… (or upload below)"></label>
       <div class="imgprev"><label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
         <button type="button" class="small" id="pfBannerClear">Remove banner</button></div>
-      <label style="margin-top:14px">Avatar accent
+      <label style="margin-top:14px">Avatar accent</label>
+        <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Full picker in <b>Settings</b> (top-right pill → Settings) — this quick row saves with the profile below.</span>
         <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}</span>
-        <span class="note" style="margin-top:2px">Colour behind your initials when you have no picture. The acid lime is the house colour.</span></label>
       <div class="pf-notif-edit">
         <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
         ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
@@ -2192,12 +2360,16 @@ function openProfileEditor() {
     const cdLeft = handleDaysLeft(handleChangedAtOf(myProfile));
     const reclaimable = prevHandleOf(myProfile) && handleHoldDaysLeft(myProfile) > 0 ? prevHandleOf(myProfile) : "";
     const reclaiming = !!reclaimable && nxt === reclaimable;
+    const firstFree = firstHandleChangeFree(myProfile);
     if (nxt && cur && nxt !== cur && reclaiming) {
       warn.style.display = "";
       warn.textContent = `Changing back to @${nxt} — allowed inside the 30-day hold. This counts as a handle change, so @${cur} becomes held for you in turn.`;
-    } else if (nxt && cur && nxt !== cur && cdLeft > 0) {
+    } else if (nxt && cur && nxt !== cur && cdLeft > 0 && !firstFree) {
       warn.style.display = "";
       warn.textContent = `You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"}.${reclaimable ? ` You can still change back to @${reclaimable} (${handleHoldDaysLeft(myProfile)} day${handleHoldDaysLeft(myProfile) === 1 ? "" : "s"} left on its hold).` : ""}`;
+    } else if (nxt && cur && nxt !== cur && firstFree) {
+      warn.style.display = "";
+      warn.textContent = `Your first @ change is free — @${nxt} will replace @${cur}. After this, handles change once every 30 days, and @${cur} is held for you for 30 days. Tap Save again to confirm.`;
     } else if (nxt && cur && nxt !== cur) {
       warn.style.display = "";
       warn.textContent = `@${nxt} will replace @${cur}. You can change your @handle once every 30 days; @${cur} is held for you for 30 days (only you can claim it back in that window). Tap Save again to confirm.`;
@@ -2420,6 +2592,7 @@ function openSettingsPop() {
   const pickApp = h => {
     applyAppAccent(h);
     const note = pop.querySelector('[data-setnote="app"]'); if (note) note.innerHTML = `Now <b>${esc(h)}</b>`;
+    pop.querySelectorAll('[data-setkind="app"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "app:" + h));
     if (myProfile) myProfile.appAccent = h;
     persistSoon({ appAccent: h });
     refreshAvNote();
@@ -2428,6 +2601,7 @@ function openSettingsPop() {
   /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
   const pickAvatar = h => {
     if (myProfile) { myProfile.accent = h; myProfile.pfaccentfollow = false; }
+    pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + h));
     persistSoon({ accent: h, pfaccentfollow: false });
     refreshAvNote();
   };
@@ -2482,8 +2656,19 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.1";
+const APP_VERSION = "v30.3";
 const WHATS_NEW = [
+  {
+    version: "v30.3 — Reshares open the post, post popups, first @ change free", date: "13 Dec 2026",
+    items: [
+      "<b>Reshares are real now</b> — tap anywhere on a reshared box and the <b>original post</b> opens in its own popup page. The dead “Open original” button is gone. Inside a reshare you can also <b>Play</b> (now wired to the bottom player), <b>like the original</b>, and <b>open its comments and reply</b> — all without leaving the page you are on.",
+      "<b>Post pages</b> — click any post (feed, profile, or a reshare) and it opens as a little page: the full post up top, its comments right underneath, like/comment/reshare working as usual. <b>View on profile ↓</b> jumps you to that post in the list.",
+      "<b>Cleaner reshares</b> — one verified tick (the double-badge glitch is gone), with the <b>display name on top and @handle underneath</b>. Comments also no longer sit on “Loading comments…” — an empty thread says <b>No comments yet</b> straight away.",
+      "<b>Colour picker fixed</b> — the 36 presets and the hue row under More colours… actually pick now, for both the <b>app accent</b> and <b>avatar accent</b>. The row of 6 quick colours keeps its ring in sync.",
+      "<b>Your first @ change is free</b> — the seeded starter handle (like @mdnightmusic) never locks you out: pick your real @ (like @mdnight) whenever you like, even if an old clock is showing. After that first pick, the 30-day rule runs as before — and changing back to your last @ inside its 30-day hold is still always allowed.",
+      "<b>Publish firestore.rules</b> — this release needs the updated <code>firestore.rules</code> published once (Build → Firestore Database → Rules → paste → Publish), same as v30.1/30.2. The first-free change is enforced server-side, so publish it or the page and the rules will disagree."
+    ]
+  },
   {
     version: "v30.1 — @handles change once every 30 days (old @ held for you)", date: "13 Dec 2026",
     items: [

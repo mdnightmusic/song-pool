@@ -1,6 +1,17 @@
 rules_version = '2';
 
-// SONG POOL v30.2 — Firestore security rules
+// SONG POOL v30.4 — Firestore security rules
+// v30.4: compile fix only (no logic change) — the grouped (A || B || C)
+//   lanes term in handleChangeOk() was parenthesised one open short, so
+//   Firebase rejected the file (line 253 mismatched ')'). Same lanes,
+//   same conditions as v30.3; the free first manual @ change is unchanged.
+// v30.3: your FIRST manual @handle change is free. handleChangeOk() gains
+//   a first-change lane: while the stored manualChanges counter is 0/absent
+//   a change is allowed even inside the 30-day cooldown, and every real
+//   change must stamp manualChanges = stored + 1 (so the free pick is
+//   spent exactly once). Unchanged-handle writes must carry the counter
+//   through byte-identical, and fresh docs must start at 0. Everything
+//   else is identical to v30.2.
 // v30.2: compile fix only (no logic change) — handleChangeOk() rewritten
 //   under Firebase's 10-variable function limit; two unused note helpers
 //   removed. Behaviour is identical to v30.1.
@@ -195,12 +206,15 @@ service cloud.firestore {
     //
     // v30.1 @handle clock (handleChangeOk):
     //   * Changing `handle` requires either no change in the last 30 days
-    //     (stored handleChangeAt at 0/absent, or >= 30 days old) OR a
-    //     reclaim of the stored prevHandle inside its 30-day hold window.
+    //     (stored handleChangeAt at 0/absent, or >= 30 days old), a reclaim
+    //     of the stored prevHandle inside its 30-day hold window, OR
+    //     (v30.3) your first manual change — stored manualChanges at
+    //     0/absent — which is free even inside the cooldown.
     //   * When the handle DOES change, handleChangeAt + prevHandleAt must
     //     be stamped with request.time (server time — client clocks can't
-    //     forge them) and the new prevHandle must be the old handle.
-    //   * When the handle does NOT change, all three clock fields must be
+    //     forge them), the new prevHandle must be the old handle, and
+    //     manualChanges must be exactly stored + 1.
+    //   * When the handle does NOT change, all four clock fields must be
     //     byte-identical to what's stored — an expired-hold re-save by a
     //     stale client (fields re-sent as stored) is identical anyway,
     //     so any re-stamp without a handle change is denied.
@@ -220,18 +234,26 @@ service cloud.firestore {
       let newPrev = request.resource.data.get("prevHandle", "");
       let newPrevAt = request.resource.data.get("prevHandleAt", 0);
       let now = request.time.toMillis();
-      // v30.2: identical logic to v30.1, inlined to stay under Firebase's
-      // 10-variables-per-function limit (this helper has 9 lets).
+      // v30.2/v30.3: inlined to stay under Firebase's 10-variables-per-
+      // function limit (this helper has 9 lets). The manualChanges counter
+      // is read inline in the return below — a let pair would break the cap.
       // Lanes: (1) handle unchanged + clock fields byte-identical;
       // (2) first seed of a legacy doc (oldH == "") with clock identical;
-      // (3) a real change inside the 30-day rules, re-stamped to now.
-      return (newAt == oldAt && newPrev == oldPrev && newPrevAt == oldPrevAt
+      // (3) a real change inside the 30-day rules, re-stamped to now;
+      // (4) v30.3 first-manual-change lane (oldMc at 0) inside lane (3)'s
+      //     stamp checks, counter moving to exactly oldMc + 1.
+      // v30.4 paren fix: the lanes term is now grouped as (A || B || C)
+      // and the stamp checks bind to the whole grouped change, so the
+      // checks can never be read as standing outside the handle test.
+      return (newAt == oldAt && newPrev == oldPrev && newPrevAt == oldPrevAt && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0)
             && (newH == oldH || oldH == ""))
           || (newH != oldH
-            && ((oldAt is int && (oldAt <= 0 || oldAt <= now - 2592000000))
+            && ((resource.data.get("manualChanges", 0) is int && resource.data.get("manualChanges", 0) <= 0)
+                || (oldAt is int && (oldAt <= 0 || oldAt <= now - 2592000000))
                 || (oldPrev != "" && oldPrev == newH
                     && oldPrevAt is int && oldPrevAt > 0
                     && oldPrevAt > now - 2592000000))
+            && resource.data.get("manualChanges", 0) is int && request.resource.data.get("manualChanges", 0) is int && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0) + 1
             && newPrev == oldH
             && newAt is int && newPrevAt is int
             && newAt >= now - 300000 && newAt <= now + 300000
@@ -247,7 +269,8 @@ service cloud.firestore {
         // writes strip it, and a seeded starter handle starts no clock.
         && request.resource.data.get("handleChangeAt", 0) == 0
         && request.resource.data.get("prevHandle", "") == ""
-        && request.resource.data.get("prevHandleAt", 0) == 0;
+        && request.resource.data.get("prevHandleAt", 0) == 0
+        && request.resource.data.get("manualChanges", 0) == 0;
       allow update: if approved() && em == me()
         && request.resource.data.email == me()
         && handleChangeOk()

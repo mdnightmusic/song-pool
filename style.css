@@ -872,6 +872,9 @@ body.sp-on{padding-bottom:104px}
 .rsby{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:13.5px}
 .rsby .rsname{font-weight:700;color:var(--ink);text-decoration:none}
 .rsby .rsname:hover{color:var(--acid)}
+/* v30.3: reshares read as a clean stack — display name (one tick) over @handle */
+.rsby .rsname-line{display:inline-flex;align-items:center;gap:7px;flex-basis:100%}
+.rsby .rshandle{flex-basis:100%;margin-top:-3px}
 .rshandle{font-family:var(--mono);font-size:11px;color:var(--mute)}
 .rstime{font-family:var(--mono);font-size:11px;color:var(--dim)}
 .rsbody{margin-top:2px;overflow-wrap:anywhere}
@@ -927,5 +930,12 @@ html.sp-compact .post-actions{margin-top:8px}
 .fontbtn-prev{font-size:22px;font-weight:700;line-height:1}
 .fontbtn-name{font-size:12.5px;font-weight:700}
 .fontbtn-sample{font-size:11px;color:var(--mute)}
+/* ---------- v30.3: post popup (the post's own little page) ---------- */
+.postbox{width:min(640px,calc(100vw - 24px));padding:16px 18px 18px}
+.postbox .postcard{margin-bottom:0}
+.postcard.is-clickable{cursor:pointer}
+.postcard.is-clickable:hover{border-color:var(--line-strong)}
+.postpop-bar{margin-bottom:10px;display:flex;justify-content:flex-end}
+.postbox .post-comments{margin-top:14px}
 .fontbtn.on .fontbtn-sample{color:var(--acid)}
 .pf-handle{font-family:var(--mono);font-size:12px;color:var(--acid);font-weight:700}
