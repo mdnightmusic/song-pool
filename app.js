@@ -3006,16 +3006,14 @@ const WHATS_NEW = [
     version: "v30.8 — Profile picture saves fixed (main account)", date: "13 Dec 2026",
     items: [
       "<b>New profile-subtitle toggle.</b> Settings → <b>Show email under my name</b>: off by default, so your <b>@handle</b> sits under your display name on profile heads; turn it on and your email shows there instead. Your choice, per account — other people see whichever you picked.",
-      "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged.",
-      "<b>Publish order this once:</b> publish the new <code>firestore.rules</code> in Firebase (Firestore → Rules → Publish), then upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R)."
+      "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged."
     ]
   },
   {
     version: "v30.7 — Phantom underline gone, profile wording fixed", date: "13 Dec 2026",
     items: [
       "<b>No more mystery underline on other people's profiles.</b> Names and avatars carried a faint dashed underline at all times, so they looked permanently hovered when you viewed someone else's account. The dash was also the only hint those names were links — now the <b>display name and avatar open the profile on tap</b>, and the underline only shows while you hover or tab to them.",
-      "<b>Profile wording now says members, not teammates.</b> The header reads “What other members see when they find you”, with the same swap in the composer hint and the profile popover. Makes sense for an invite-only pool, not just a crew.",
-      "<b>No rules, no Firebase publish</b> — page-only release. Upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R; the version bump busts the cache)."
+      "<b>Profile wording now says members, not teammates.</b> The header reads “What other members see when they find you”, with the same swap in the composer hint and the profile popover. Makes sense for an invite-only pool, not just a crew."
     ]
   },
   {
@@ -3024,8 +3022,7 @@ const WHATS_NEW = [
       "<b>Old reshares open the original post now, too.</b> Reshares made before the original's id was stored used to fall back to the author's profile page — tap the box, the avatar or the display name and the <b>original post popup</b> opens instead. Their like/comment buttons work live on the original as well, with real counts. New reshares already carried the id, so they were unaffected.",
       "<b>Comment buttons open the comments in place.</b> The 💬 button on a reshare (and on any post) now opens the thread <b>inside that card</b> — scoped to the card you tapped, so two copies of the same post on one page no longer fight over which panel opens. Replying still posts to the original.",
       "<b>Settings is a centred popup again.</b> Pill → <b>Settings</b> opens a proper centred modal over whatever page you are on — Close ✕, Escape or a tap on the dark backdrop dismisses it, and the page underneath never goes away. Same controls (app + avatar accent, typeface, display, notifications), same instant saves.",
-      "<b>Notifications box: border gone.</b> The bell panel drops its bright outline for a cleaner look — the shadow still lifts it off the page, and the accent now shows through the unread rows and icons instead.",
-      "<b>No rules, no Firebase publish</b> — page-only release. Upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R; the version bump busts the cache)."
+      "<b>Notifications box: border gone.</b> The bell panel drops its bright outline for a cleaner look — the shadow still lifts it off the page, and the accent now shows through the unread rows and icons instead."
     ]
   },
   {
@@ -3034,8 +3031,7 @@ const WHATS_NEW = [
       "<b>Settings is a real page now</b> — pill → <b>Settings</b> takes you to <code>#/settings</code> instead of a cramped pop-up. Same controls (accents, typeface, display, notifications), all still saving instantly to your account, but with room to breathe and a proper back link. The dropdown row is a normal link now, so the page is bookmarkable and survives a refresh.",
       "<b>Notifications box follows your accent</b> — the bell panel (and the player bar, seek tracks and upload bars that read the same accent var) now recolour with your app accent live. They were pinned to the default lime because they read a CSS variable the accent setter never wrote; fixed at the source for every screen at once.",
       "<b>The preset grid and hue ring pick colours again</b> — the 144 cells and the 36-step hue row under the top-6 swatches were silently doing nothing (the <code>app:</code>/<code>avatar:</code> prefix on the colour was being fed to the hex parser, which rejected it). Both pickers — app accent and avatar accent — now apply, ring the current cell and save, exactly like the top-6 row always did.",
-      "<b>Reshares show the real thing</b> — the quoted box now carries the original post's <b>live like and comment counts</b> (no more “likes & comments live on the original”), its <b>Play button is visible and plays</b> in the bottom player, and its <b>like/comment buttons act on the original</b> right there on the reshare. Counts stay in step everywhere — like from a reshare and the original ticks up too. Tapping the <b>avatar or the display name</b> on a reshare opens the original post's popup page, same as tapping the post itself; the email text is gone, it's display name over @handle.",
-      "<b>No rules, no Firebase publish</b> — this is a page-only release. Upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R; the version bump busts the cache)."
+      "<b>Reshares show the real thing</b> — the quoted box now carries the original post's <b>live like and comment counts</b> (no more “likes & comments live on the original”), its <b>Play button is visible and plays</b> in the bottom player, and its <b>like/comment buttons act on the original</b> right there on the reshare. Counts stay in step everywhere — like from a reshare and the original ticks up too. Tapping the <b>avatar or the display name</b> on a reshare opens the original post's popup page, same as tapping the post itself; the email text is gone, it's display name over @handle."
     ]
   },
   {
@@ -3045,16 +3041,14 @@ const WHATS_NEW = [
       "<b>Post pages</b> — click any post (feed, profile, or a reshare) and it opens as a little page: the full post up top, its comments right underneath, like/comment/reshare working as usual. <b>View on profile ↓</b> jumps you to that post in the list.",
       "<b>Cleaner reshares</b> — one verified tick (the double-badge glitch is gone), with the <b>display name on top and @handle underneath</b>. Comments also no longer sit on “Loading comments…” — an empty thread says <b>No comments yet</b> straight away.",
       "<b>Colour picker fixed</b> — the 36 presets and the hue row under More colours… actually pick now, for both the <b>app accent</b> and <b>avatar accent</b>. The row of 6 quick colours keeps its ring in sync.",
-      "<b>Your first @ change is free</b> — the seeded starter handle (like @mdnightmusic) never locks you out: pick your real @ (like @mdnight) whenever you like, even if an old clock is showing. After that first pick, the 30-day rule runs as before — and changing back to your last @ inside its 30-day hold is still always allowed.",
-      "<b>Publish firestore.rules</b> — this release needs the updated <code>firestore.rules</code> published once (Build → Firestore Database → Rules → paste → Publish), same as v30.1/30.2. The first-free change is enforced server-side, so publish it or the page and the rules will disagree."
+      "<b>Your first @ change is free</b> — the seeded starter handle (like @mdnightmusic) never locks you out: pick your real @ (like @mdnight) whenever you like, even if an old clock is showing. After that first pick, the 30-day rule runs as before — and changing back to your last @ inside its 30-day hold is still always allowed."
     ]
   },
   {
     version: "v30.1 — @handles change once every 30 days (old @ held for you)", date: "13 Dec 2026",
     items: [
       "<b>@handles: 30-day change clock</b> — you can change your @handle <b>once every 30 days</b>. Edit profile warns you live, a second Save tap confirms, and the countdown is enforced in Firestore too (not just the page). Your seeded starter handle starts no clock, so your first manual change is immediate.",
-      "<b>Your old @ is held for you</b> — the handle you change away from stays locked to you for <b>30 days</b>: nobody else can take an untaken @ while a hold is live, and you can change <b>back</b> inside that window even on cooldown. Reclaiming counts as a change (fresh 30-day lock, and the handle you just gave up becomes held in turn). After 30 days, held handles free up for anyone.",
-      "<b>Publish firestore.rules</b> — this release needs the updated <code>firestore.rules</code> published once (Build → Firestore Database → Rules → paste → Publish). GitHub upload alone leaves the old rules in charge, and the client alone leaves the hold client-side — publish so the 30-day lock and hold are real."
+      "<b>Your old @ is held for you</b> — the handle you change away from stays locked to you for <b>30 days</b>: nobody else can take an untaken @ while a hold is live, and you can change <b>back</b> inside that window even on cooldown. Reclaiming counts as a change (fresh 30-day lock, and the handle you just gave up becomes held in turn). After 30 days, held handles free up for anyone."
     ]
   },
   {
@@ -3072,7 +3066,7 @@ const WHATS_NEW = [
   {
     version: "v29 — Uploads work on every account, not just the owner's", date: "13 Dec 2026",
     items: [
-      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> — non-admin accounts (like khaylym condon) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed — and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require. <b>One publish needed:</b> Firebase console → Build → Storage → Rules → paste the included storage.rules → Publish, and accept the prompt offering Storage access to Firestore. Until that is published, non-owner uploads stay denied — no GitHub upload alone can fix this one."
+      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> — non-admin accounts (like khaylym condon) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed — and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require."
     ]
   },
   {
@@ -3157,7 +3151,7 @@ const WHATS_NEW = [
   {
     version: "v17 — Storage uploads fixed properly + scrubber softened", date: "13 Dec 2026",
     items: [
-      "<b>Project covers, songs, profile pic + banner uploads fixed</b> — the Storage rules are rewritten owner-first: your site-owner account now passes with NO database lookup, so the allowlist/project checks can never trip you up again. Publish the new <b>storage.rules</b> in Firebase <b>Storage → Rules → Publish</b> (top tabs, not Files) and the uploads go through.",
+      "<b>Project covers, songs, profile pic + banner uploads fixed</b> — the Storage rules are rewritten owner-first: your site-owner account now passes with NO database lookup, so the allowlist/project checks can never trip you up again..",
       "<b>Player scrubber cleaned up</b> — the white rectangle around the seek thumb is gone; just a clean white dot on the acid bar.",
       "<b>Profile counter fixed</b> — the completeness meter now moves when you fill the last field (it was stuck at 83% while the upload itself was failing)."
     ]
@@ -3165,7 +3159,7 @@ const WHATS_NEW = [
   {
     version: "v16 — Storage uploads fixed + player revamp", date: "13 Dec 2026",
     items: [
-      "<b>Project covers and song uploads fixed</b> — the Storage rules now check your email case-insensitively and let the site owner upload to project covers/songs without tripping a membership lookup. If you still see storage/unauthorized, push the new <b>storage.rules</b> in the Firebase <b>Storage → Rules</b> tab (not Files, not Firestore) — publishing is the step that makes it live.",
+      "<b>Project covers and song uploads fixed</b> — the Storage rules now check your email case-insensitively and let the site owner upload to project covers/songs without tripping a membership lookup..",
       "<b>Player revamped</b> — softer pill player that blends into profile cards (no more black block), centered SVG play/mute icons, and a thin acid seek bar."
     ]
   },
@@ -3173,7 +3167,7 @@ const WHATS_NEW = [
     version: "v15 — Profile menu fixed + clearer upload errors", date: "13 Dec 2026",
     items: [
       "<b>Profile pill works again</b> — clicking your name top-right now opens the dropdown (Edit profile, View public profile, What's New, Sign out). It was missing its click wiring in v14.",
-      "<b>Upload errors say the real reason</b> — Storage failures now name the cause: rules not published, not signed in, or no bucket yet. If it says bucket-not-found, do Firebase → Build → Storage → Get started (Production, us-central1), then publish storage.rules."
+      "<b>Upload errors say the real reason</b> — Storage failures now name the cause: rules not published, not signed in, or no bucket yet.."
     ]
   },
   {
@@ -3198,8 +3192,7 @@ const WHATS_NEW = [
     version: "v12 — Firebase Storage (real song uploads)", date: "13 Dec 2026",
     items: [
       "<b>Real tracks now</b> — song files upload to <b>Firebase Storage</b> (up to 50 MB) instead of squeezing into the database. Full-length mp3s/wavs work, with an upload progress bar. Same for singles, song posts, covers, avatar/banner and chat attachments (10 MB).",
-      "<b>Nothing breaks</b> — songs you uploaded in v11 (short clips) still play exactly as before; new uploads just land in Storage.",
-      "<b>One-time setup (Commander)</b> — Firebase console → Build → Storage → Get started, then publish the included <b>storage.rules</b> (Storage → Rules → Publish) once. After that, testers can upload tracks straight away."
+      "<b>Nothing breaks</b> — songs you uploaded in v11 (short clips) still play exactly as before; new uploads just land in Storage."
     ]
   },
   {
