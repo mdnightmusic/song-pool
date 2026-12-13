@@ -1061,6 +1061,68 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
     toggleReshareComments(b.dataset.rscomments, b.dataset.rsfor, profiles, b.closest("[data-post]") || b);
   });
 }
+/* v30.6.1: comment counts hydrate WITHOUT opening the comments panel.
+     commentCount is created at 0 and (until now) only ever corrected
+     in-memory after someone opened the thread — so every card read 0
+     until YOU opened it. Rules forbid updating another user's post doc
+     (update = likes-only), so the count is NEVER persisted; instead each
+     visible count hydrates its own subcollection once, and the true
+     number is cached in postRefs (which then paints into every render).
+     One getDocs per distinct post on screen; deduped via _ccHydrating.
+     Also reloads just-closed panels so reopening shows fresh comments
+     without re-subscribing. */
+const _ccHydrating = new Set();
+function syncCommentCountDom(postId, n) {
+  document.querySelectorAll('[data-ccount="' + CSS.escape(postId) + '"]').forEach(x => x.textContent = n);
+  document.querySelectorAll('[data-rscomcount="' + CSS.escape(postId) + '"]').forEach(x => x.textContent = n);
+  const ref = postRefs.get(postId);
+  if (ref) ref.commentCount = n;
+}
+async function hydrateCommentCount(postId) {
+  if (!postId || !db) return;
+  if (_ccHydrating.has(postId)) return;
+  _ccHydrating.add(postId);
+  try {
+    const snap = await getDocs(collection(db, "posts", postId, "comments"));
+    syncCommentCountDom(postId, snap.size);
+  } catch (_) { /* leave the stored number; panel open still updates it */ }
+  finally { setTimeout(() => _ccHydrating.delete(postId), 4000); }
+}
+async function hydrateCommentCountsIn(rootEl) {
+  if (!rootEl || !rootEl.querySelectorAll) return;
+  const ids = new Set();
+  rootEl.querySelectorAll("[data-ccount]").forEach(el => { const v = el.dataset.ccount; if (v) ids.add(v); });
+  rootEl.querySelectorAll("[data-rscomcount]").forEach(el => { const v = el.dataset.rscomcount; if (v) ids.add(v); });
+  ids.forEach(id => hydrateCommentCount(id));
+}
+/* When a comments panel closes, forget its loaded state so the next
+   open re-reads (a comment posted elsewhere while closed would
+   otherwise be invisible until a full route change). */
+const _ccObserver = (typeof MutationObserver !== "undefined") ? new MutationObserver(muts => {
+  try {
+    muts.forEach(m => {
+      if (m.type === "attributes" && m.attributeName === "style") {
+        const el = m.target;
+        if (el && el.style && el.style.display === "none") { delete el.dataset.ccLoaded; delete el.dataset.loaded; }
+      }
+    });
+  } catch (_) {}
+}) : null;
+function armCommentsCloseObserver() {
+  if (!_ccObserver || !document.body) return;
+  try { _ccObserver.observe(document.body, { attributes: true, attributeFilter: ["style"], subtree: true }); } catch (_) {}
+}
+function ensureCommentsFresh(wrap, postId) {
+  if (!wrap) return;
+  if (wrap.dataset.ccWired) return;
+  wrap.dataset.ccWired = "1";
+  wrap.addEventListener("click", e => {
+    const b = e.target.closest && e.target.closest("button");
+    if (!b) return;
+    const t = (b.textContent || "").trim().toLowerCase();
+    if (t.startsWith("💬")) { delete wrap.dataset.ccLoaded; }
+  }, true);
+}
 function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = null) {
   /* v30.6: when a scope root is given (the reshare card / popup body),
      only THAT card's comments panel toggles. The old document-wide
@@ -1071,7 +1133,9 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
     ? scopeRoot.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`)
     : document.querySelector(`[data-rscommentslist="${CSS.escape(reshareId)}"]`);
   if (!wrap) return;
+  ensureCommentsFresh(wrap, origId);
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
+  if (wrap.dataset.ccLoaded === "1") { wrap.innerHTML = ""; }
   wrap.style.display = ""; wrap.dataset.open = "1";
   /* v30.3: the reply form + “No comments yet” line render IMMEDIATELY —
      “Loading comments…” only shows if the snapshot has not landed in
@@ -1088,12 +1152,14 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
     wrap.dataset.loaded = "1"; clearTimeout(slowTimer);
     if (loadEl) loadEl.style.display = "none";
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    wrap.dataset.ccLoaded = "1";
     listEl.innerHTML = items.length ? items.map(c => {
       const mine = c.authorEmail === email;
-      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
+      const ca = authorOf(c.authorEmail, profiles);
+      const chandle = handleOf(c.authorEmail, profiles);
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
     }).join("") : '<div class="empty">No comments on the original yet — be the first.</div>';
-    document.querySelectorAll(`[data-rscomcount="${CSS.escape(origId)}"]`).forEach(x => x.textContent = items.length);
-    document.querySelectorAll(`[data-ccount="${CSS.escape(origId)}"]`).forEach(x => x.textContent = items.length);
+    syncCommentCountDom(origId, items.length);
     listEl.querySelectorAll("[data-rsdelcomment]").forEach(b2 => b2.onclick = async () => {
       try { await deleteDoc(doc(db, "posts", origId, "comments", b2.dataset.rsdelcomment)); }
       catch (err) { toast(errText(err), true); }
@@ -1262,6 +1328,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
 /* Wire like/comment/reshare/delete on a rendered list of post cards. */
 function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
+  hydrateCommentCountsIn(rootEl); /* v30.6.1: true counts without opening comments */
   wirePlayer(rootEl); /* v14: dark custom players inside song posts */
   wireReshareBoxes(rootEl, profiles, repaint); /* v30: tap-through + live original likes/comments */
   /* v30.3: click a post card's body (not its buttons/links/inputs) → its
@@ -1306,13 +1373,15 @@ function wirePostCards(rootEl, profiles, repaint) {
       createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
     };
     try {
-      await addDoc(collection(db, "posts"), {
+      const newRef = await addDoc(collection(db, "posts"), {
         kind: "reshare", authorEmail: email, authorName: myName || email, text: "", title: "", reshareOf: snapshot,
         likes: [], commentCount: 0, createdAt: serverTimestamp()
       });
-      /* v14: notify the original author that their post was reshared. */
+      /* v14: notify the original author that their post was reshared.
+         v30.6.1: postId is the RESHARE doc id, so the notification
+         opens their reshare of your post (not the original). */
       if (src.authorEmail && src.authorEmail !== email) {
-        pushNotification(src.authorEmail, "reshares", { postId: id, postKind: src.kind || "", postTitle: src.title || src.fileName || "", link: "#/profile/" + encodeURIComponent(src.authorEmail) });
+        pushNotification(src.authorEmail, "reshares", { postId: newRef.id, postKind: src.kind || "", postTitle: src.title || src.fileName || "", link: "#/profile/" + encodeURIComponent(src.authorEmail) });
       }
       toast("Reshared to your profile.");
     } catch (err) { toast(errText(err), true); }
@@ -1359,7 +1428,9 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
     ? scopeRoot.querySelector(`[data-comments="${CSS.escape(postId)}"]`)
     : document.querySelector(`[data-comments="${CSS.escape(postId)}"]`);
   if (!wrap) return;
+  ensureCommentsFresh(wrap, postId);
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
+  if (wrap.dataset.ccLoaded === "1") { wrap.innerHTML = ""; }
   wrap.style.display = ""; wrap.dataset.open = "1";
   /* v30.3: form + “No comments yet” render instantly; “Loading…” only
      appears if Firestore hasn't answered in 1.2s, and the first snapshot
@@ -1376,14 +1447,14 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
     wrap.dataset.loaded = "1"; clearTimeout(slowTimer);
     if (loadEl) loadEl.style.display = "none";
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    wrap.dataset.ccLoaded = "1";
     listEl.innerHTML = items.length ? items.map(c => {
       const ca = authorOf(c.authorEmail, profiles);
       const mine = c.authorEmail === email;
-      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">✕</button>` : ""}</div>`;
+      const chandle = handleOf(c.authorEmail, profiles);
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">✕</button>` : ""}</div>`;
     }).join("") : '<div class="empty">No comments yet — be the first.</div>';
-    const post = postRefs.get(postId);
-    if (post) { post.commentCount = items.length; const cc = document.querySelector(`[data-ccount="${CSS.escape(postId)}"]`); if (cc) cc.textContent = items.length; }
-    document.querySelectorAll(`[data-rscomcount="${CSS.escape(postId)}"]`).forEach(x => x.textContent = items.length);
+    syncCommentCountDom(postId, items.length);
     listEl.querySelectorAll("[data-delcomment]").forEach(b2 => b2.onclick = async () => {
       try { await deleteDoc(doc(db, "posts", postId, "comments", b2.dataset.delcomment)); }
       catch (err) { toast(errText(err), true); }
@@ -3200,6 +3271,7 @@ function renderLayout() {
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
   ensureSpBar();
+  armCommentsCloseObserver(); /* v30.6.1: closed panels forget loaded state */
   paintWho();
   const bell = $("#bellBtn");
   if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
@@ -3234,6 +3306,51 @@ function wireBellBadge() {
   navUnsub.push(stop);
 }
 const NOTIF_ICONS = { posts: "✎", likes: "♥", comments: "💬", reshares: "↻", follows: "👤" };
+/* v30.6.1: a notification opens WHAT IT'S ABOUT, not just a profile.
+     likes/comments/reshares carry postId -> the post popup (reshares:
+     the reshare itself, so you land on THEIR reshare of your post).
+     posts (followed person posted) carry no postId -> the author's
+     newest post popup, else their profile. follows -> the follower's
+     profile. Old rows whose link is a profile still work via postId.
+     The stored link is the last-resort fallback only. */
+async function openNotifTarget(n) {
+  try {
+    if (!n) return;
+    const type = n.type || "";
+    if (type === "follows") { if (n.fromEmail) location.hash = profileHref(n.fromEmail); return; }
+    const pid = n.postId || "";
+    if (pid && type === "reshares") {
+      /* v30.6.1: you asked for THEIR reshare of your post — land on
+         the reshared card itself (their profile, scrolled + flashed),
+         not your original post popup. */
+      const author = n.fromEmail || "";
+      if (author) {
+        const href = profilePostHref(author, pid);
+        if (location.hash === href) { focusPostById(pid); } else { location.hash = href; }
+        return;
+      }
+    }
+    if (pid) {
+      const post = await liveOriginalOf(pid, null).catch(() => null);
+      if (post) { openPostPopup(post.id); return; }
+      const author = n.fromEmail || "";
+      if (author) { location.hash = profilePostHref(author, pid); return; }
+    }
+    if (type === "posts" && n.fromEmail) {
+      try {
+        const snap = await getDocs(query(collection(db, "posts"), where("authorEmail", "==", n.fromEmail), orderBy("createdAt", "desc"), limit(5)));
+        const first = snap.docs[0];
+        if (first) {
+          const d = { id: first.id, ...first.data() }; postRefs.set(d.id, d);
+          openPostPopup(d.id); return;
+        }
+      } catch (_) {}
+      location.hash = profileHref(n.fromEmail); return;
+    }
+    if (n.link) { location.hash = n.link; return; }
+    if (n.fromEmail) location.hash = profileHref(n.fromEmail);
+  } catch (_) {}
+}
 function notifLine(n) {
   const who = esc(n.fromName || n.fromEmail || "Someone");
   const title = n.postTitle ? ` “${esc(String(n.postTitle).slice(0, 60))}”` : "";
@@ -3262,13 +3379,12 @@ function toggleNotifPanel(anchorBtn) {
   const unsub = onSnapshot(query(collection(db, "users", email, "notifications"), orderBy("createdAt", "desc"), limit(30)), snap => {
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
     if (!items.length) { body.innerHTML = `<div class="empty">Nothing yet — when people you follow post, or someone likes, comments, reshares or follows you, it lands here.</div>`; return; }
-    body.innerHTML = items.map(n => `<a class="notifrow${n.read ? "" : " unread"}" href="${esc(n.link || "#/")}" data-nid="${esc(n.id)}"><span class="notif-ic">${NOTIF_ICONS[n.type] || "•"}</span><span class="grow">${notifLine(n)}<small style="display:block;color:var(--mute)">${esc(fmtWhen(n.createdAt))}</small></span></a>`).join("");
+    body.innerHTML = items.map(n => `<button type="button" class="notifrow${n.read ? "" : " unread"}" data-nid="${esc(n.id)}"><span class="notif-ic">${NOTIF_ICONS[n.type] || "•"}</span><span class="grow">${notifLine(n)}<small style="display:block;color:var(--mute)">${esc(fmtWhen(n.createdAt))}</small></span></button>`).join("");
     body.querySelectorAll("[data-nid]").forEach(a => a.onclick = async () => {
+      const n = items.find(x => x.id === a.dataset.nid);
       cleanup();
-      try {
-        const n = items.find(x => x.id === a.dataset.nid);
-        if (n && !n.read) await updateDoc(doc(db, "users", email, "notifications", n.id), { read: true });
-      } catch (_) {}
+      if (n && !n.read) { try { await updateDoc(doc(db, "users", email, "notifications", n.id), { read: true }); } catch (_) {} }
+      openNotifTarget(n);
     });
   }, e => { body.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   const old = toggleNotifPanel._unsub; if (old) old();
