@@ -4548,7 +4548,18 @@ function noteCardHTML(n, profiles = {}) {
 }
 function wireProfileSections(target, opts = {}) {
   const isMine = !!opts.isMine;
+  /* v30.6.2: profile posts/comments need EVERYONE'S profile docs, not just
+     the profile owner's — with only {owner: pr} every name falls back to the
+     raw email and verifiedTick() gets undefined, so commenters' names + ticks
+     vanished on the profile page (the popup worked because it awaits
+     loadProfiles()). Enrich the one map once; paintPosts repaints with it. */
   const profiles = opts.profiles || {};
+  loadProfiles().then(m => {
+    Object.assign(profiles, m);
+    if (opts.profiles) Object.assign(opts.profiles, m);
+    if (typeof paintPosts === "function") paintPosts();
+    if (typeof paintSingles === "function") paintSingles();
+  }).catch(() => {});
   const tabsWrap = document.querySelector(".pf-tabs"); if (!tabsWrap) return;
   tabsWrap.querySelectorAll("[data-ptab]").forEach(b => b.onclick = () => {
     /* v20: the Followers tab opens the shared list modal instead of an

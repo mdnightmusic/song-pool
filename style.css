@@ -507,7 +507,9 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
    box — smaller on the big profile head, centred on the text line in
    the pill under any typeface. */
 .pf-verified{vertical-align:-.12em;margin-left:.28em}
-.pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.72em;height:.72em;vertical-align:-.06em}
+/* v30.6.2: nudge the profile-head tick down a touch — at -.06em it still
+   read high against the 22px display name; -.14em centres it on the cap line. */
+.pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.72em;height:.72em;vertical-align:-.14em}
 .pf-pill .pf-name{line-height:1.3}
 .pf-pill .pf-name .pf-verified{vertical-align:-.14em}
 .post-comment .cchandle{color:var(--mute);font-family:var(--mono);font-size:11.5px}
