@@ -540,7 +540,15 @@ function wireSpBar(bar) {
     document.querySelectorAll("[data-playbtn]").forEach(b => {
       const on = b.dataset.src === spState.src && spState.src;
       b.classList.toggle("playing", !!(on && !au.paused));
-      b.innerHTML = spIco(on && !au.paused ? SP_PAUSE : SP_PLAY);
+      /* v30.5: preserve a text label inside labelled play buttons (the
+         reshare Play pill). paintSpBar used to overwrite innerHTML with
+         a bare icon, swallowing the "Play" word — and with no svg size
+         rule on .rsplay the icon rendered at intrinsic size and looked
+         invisible. Icon-only buttons (song tiles, mini players) are
+         untouched. */
+      const lbl = b.querySelector(".rsplay-label");
+      const word = lbl ? lbl.textContent : "";
+      b.innerHTML = spIco(on && !au.paused ? SP_PAUSE : SP_PLAY) + (lbl ? `<span class="rsplay-label">${esc(word)}</span>` : "");
       b.setAttribute("aria-label", (on && !au.paused ? "Pause " : "Play ") + (b.dataset.title || "song"));
     });
   };
@@ -797,29 +805,55 @@ function reshareTargetHTML(post, profiles = {}) {
   if (!t || !t.authorEmail) return "";
   const handle = handleOf(t.authorEmail, profiles);
   const kindWord = t.kind === "song" ? "song" : t.kind === "project" ? "project" : "post";
-  const title = t.title || (t.kind === "song" ? t.fileName || "song" : "");
+  const snapTitle = t.title || (t.kind === "song" ? t.fileName || "song" : "");
   const origId = t.postId || "";
-  const src = audioSrcOf(t);
-  /* v30.3: a REAL data-playbtn so wirePlayer's shared bottom-bar handler
-     owns it (the old data-rsplay button was never wired anywhere). */
-  const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(title || "song")}" data-cover="${esc(coverOf(t) || "")}" aria-label="Play reshared song">${spIco(SP_PLAY)} Play</button>` : "";
+  /* v30.5: render from the LIVE original when this page already holds
+     it (postRefs), else the reshare-time snapshot; wireReshareBoxes
+     then hydrates the live values in right after render. The frozen
+     snapshot showed 0 likes / 0 comments forever, hence the old
+     "likes & comments live on the original" cop-out — gone now: the
+     box shows the original's real counts and its buttons act on the
+     original post, so liking/commenting from a reshare just works. */
+  const live = origId ? postRefs.get(origId) : null;
+  const eff = live || t;
+  const effTitle = (eff && (eff.title || eff.fileName)) || snapTitle;
+  const likeCount = Array.isArray(eff.likes) ? eff.likes.length : (eff.likeCount || 0);
+  const likedOrig = Array.isArray(eff.likes) && eff.likes.includes(email);
+  const commentCount = eff.commentCount || 0;
+  const src = audioSrcOf(eff);
+  /* Play = a real data-playbtn (shared bottom bar). v30.5 fix for the
+     invisible button: paintSpBar() rewrites every [data-playbtn]'s
+     innerHTML to a bare icon svg, and .rsplay svg had no size rule —
+     an un-sized svg glyph. CSS sizes it now, and paintSpBar preserves
+     the .rsplay-label text. */
+  const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(effTitle || "song")}" data-cover="${esc(coverOf(eff) || "")}" aria-label="Play reshared song">${spIco(SP_PLAY)}<span class="rsplay-label">Play</span></button>` : "";
   const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " — " + esc(t.projectName) : ""}</button></a>` : "";
-  const likeCount = Array.isArray(t.likes) ? t.likes.length : 0;
-  const likedOrig = Array.isArray(t.likes) && t.likes.includes(email);
-  /* v30.3: no open-original button and no extra tick call here — nameLink
-     already renders displayName + ONE tick (the old hand-added second
-     call was the double-badge glitch). Author line = display name, then
-     @handle on its own line under it. */
+  /* v30.5: avatar + display name open the ORIGINAL post popup too.
+     They used to be <a> profile links — the reason "clicking into a
+     reshare just goes to the author's page". Legacy reshares (no
+     stored original id) keep the profile link, the only honest
+     target left for them. One tick only (displayNameHTML), name over
+     @handle, as before. */
+  const avHTML = origId
+    ? `<span class="rsav-open" data-rsopenorig="${esc(origId)}" role="button" tabindex="0" title="Open the original ${esc(kindWord)}" aria-label="Open the original ${esc(kindWord)}">${avatarFor(t.authorEmail, profiles)}</span>`
+    : avatarLink(t.authorEmail, profiles);
+  const nameHTML = origId
+    ? `<span class="rsname-open" data-rsopenorig="${esc(origId)}" role="button" tabindex="0" title="Open the original ${esc(kindWord)}">${displayNameHTML(t.authorEmail, profiles)}</span>`
+    : nameLink(t.authorEmail, profiles);
+  const socials = origId
+    ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Like the original post">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Comments on the original post">💬 <span data-rscomcount="${esc(origId)}">${commentCount}</span></button>`
+    : `<button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">♡ <span data-rsccount="${esc(post.id)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">💬 <span data-rscomcount="${esc(post.id)}">${commentCount}</span></button>`;
   return `<div class="post-reshareof is-link" data-rsbox="${esc(post.id)}" data-rstarget="${esc(origId)}" data-rsauthor="${esc(t.authorEmail)}" role="link" tabindex="0" title="Open the original ${esc(kindWord)}">
-    <div class="post-reshareof-main">${avatarLink(t.authorEmail, profiles)}
+    <div class="post-reshareof-main">${avHTML}
       <div class="grow">
-        <div class="rsby"><span class="rsname-line"><b>${nameLink(t.authorEmail, profiles)}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
-        ${title ? `<div style="font-weight:700;margin-top:2px">${esc(title)}</div>` : ""}
+        <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
+        ${effTitle ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
         ${t.text ? `<div class="rsbody">${esc(String(t.text).slice(0, 220))}</div>` : ""}
         <div class="rsrow" data-rsrow="${esc(post.id)}">
           ${playBtn}${projBtn}
-          ${origId ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
-          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}">💬 <span data-rscomcount="${esc(origId)}">${t.commentCount || 0}</span></button>` : `<span class="rsorig">likes &amp; comments live on the original</span>`}
+          ${socials}
         </div>
         <div class="rscomments" data-rscommentslist="${esc(post.id)}" style="display:none"></div>
       </div>
@@ -846,7 +880,59 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
     box.addEventListener("keydown", e => {
       if (e.key === "Enter" && !e.target.closest("button,a,input,textarea,select")) { e.preventDefault(); go(); }
     });
+    /* v30.5: avatar + display name are part of the box now — they open
+       the original post popup (they used to be profile <a> links, the
+       exact reason clicking a reshare landed on the author's page).
+       Enter/Space on them opens it too. */
+    box.querySelectorAll("[data-rsopenorig]").forEach(el => {
+      el.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); go(); });
+      el.addEventListener("keydown", e => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); go(); }
+      });
+    });
+    /* v30.5 legacy reshares (no stored original id): like/comment
+       buttons open the author's posts — the only place the original
+       can honestly be reached — instead of claiming to act live. */
+    box.querySelectorAll("[data-rsopenorigbtn]").forEach(b => {
+      b.addEventListener("click", e => {
+        e.stopPropagation();
+        location.hash = profileHref(box.dataset.rsauthor);
+      });
+    });
   });
+  /* --- v30.5: hydrate LIVE counts onto every reshare box. The box
+     renders from the snapshot taken at reshare time (0 likes, 0
+     comments forever); now each box with a stored original id is
+     refreshed from postRefs or one getDoc of the original, and its
+     play button re-pointed at the live audio. One getDoc per distinct
+     original per paint. --- */
+  (function hydrateReshares() {
+    const ids = new Set();
+    rootEl.querySelectorAll("[data-rstarget]").forEach(b => { if (b.dataset.rstarget) ids.add(b.dataset.rstarget); });
+    ids.forEach(id => {
+      const paint = d => {
+        if (!d) return;
+        const likes = Array.isArray(d.likes) ? d.likes : [];
+        const liked = likes.includes(email);
+        document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
+          x.classList.toggle("on", liked);
+          x.innerHTML = `${liked ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${likes.length}</span>`;
+          x.setAttribute("aria-label", "Like the original post");
+        });
+        document.querySelectorAll(`[data-rsccount="${CSS.escape(id)}"]`).forEach(x => { x.textContent = likes.length; });
+        document.querySelectorAll(`[data-rscomcount="${CSS.escape(id)}"]`).forEach(x => { x.textContent = d.commentCount || 0; });
+        const src = audioSrcOf(d);
+        document.querySelectorAll(`[data-rsbox][data-rstarget="${CSS.escape(id)}"] [data-playbtn]`).forEach(pb => {
+          if (src) pb.dataset.src = src;
+          pb.dataset.title = d.title || d.fileName || "song";
+          pb.dataset.cover = coverOf(d) || "";
+        });
+      };
+      const known = postRefs.get(id);
+      if (known) { paint(known); return; }
+      liveOriginalOf(id, null).then(paint).catch(() => {});
+    });
+  })();
   /* --- live like on the original post --- */
   rootEl.querySelectorAll("[data-rslike]").forEach(b => b.onclick = async e => {
     e.stopPropagation();
@@ -1091,6 +1177,12 @@ function wirePostCards(rootEl, profiles, repaint) {
     const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
     try { await updateDoc(doc(db, "posts", id), { likes: next }); ref.likes = next; }
     catch (err) { toast(errText(err), true); }
+    /* v30.5: keep reshare boxes of this post in step (they show the
+       original's live like state). */
+    document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
+      x.classList.toggle("on", next.includes(email));
+      x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
+    });
     /* v14: notify the post author on a NEW like (never on unlike). */
     if (!cur.includes(email) && ref.authorEmail && ref.authorEmail !== email) {
       pushNotification(ref.authorEmail, "likes", { postId: id, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: "#/profile/" + encodeURIComponent(ref.authorEmail) });
@@ -1942,6 +2034,12 @@ function applyAppAccent(hex) {
   try {
     const st = document.documentElement.style;
     st.setProperty("--acid", h);
+    /* v30.5: ALSO set --acc — the notification panel, bell, player bar,
+       seek tracks and upload bars read var(--acc,#d4ff00) (the FALLBACK
+       lime) while applyAppAccent only ever set --acid/--acc-rgb. That is
+       why the notifications box border never followed the app accent:
+       it was pinned to the fallback lime forever. */
+    st.setProperty("--acc", h);
     st.setProperty("--acid-d", shadeHex(h, 0.8));
     st.setProperty("--acc-rgb", rgbOf(h));
   } catch (_) {}
@@ -2029,7 +2127,17 @@ function wireColourPicker(rootEl, kind, onPick) {
     box.dataset.cur = h;
     onPick(h);
   };
-  box.querySelectorAll("[data-cpcell],[data-cpwheel]").forEach(b => b.onclick = () => fire(b.dataset.cpcell || b.dataset.cpwheel, false));
+  /* v30.5 ROOT CAUSE (presets + hue ring dead, top-6/More-colours fine):
+     cells carry data-cpcell="app:#ff0000" — the KIND prefix is part of the
+     value — and fire() fed that whole string to normHex(), which rejects
+     "app:#ff0000" and returned "" before onPick could ever run. The top-6
+     swatches split on ":" first; these never did. Strip "kind:" (and any
+     bare "#" handling) so the hex reaches onPick. */
+  box.querySelectorAll("[data-cpcell],[data-cpwheel]").forEach(b => b.onclick = () => {
+    const raw = b.dataset.cpcell || b.dataset.cpwheel || "";
+    const hexPart = raw.includes(":") ? raw.slice(raw.indexOf(":") + 1) : raw;
+    fire(hexPart, false);
+  });
   if (native) { native.addEventListener("input", () => fire(native.value, true)); native.addEventListener("change", () => fire(native.value, true)); }
   if (hexIn) {
     hexIn.addEventListener("input", () => { const h = normHex(hexIn.value); if (h) fire(h, false); });
@@ -2467,7 +2575,7 @@ function openProfileMenu() {
       <small class="pm-email">${esc(email)}</small>
       ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
-    <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
+    <a class="p-row" href="#/settings" style="text-decoration:none" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></a>
     <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what teammates see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
@@ -2482,7 +2590,7 @@ function openProfileMenu() {
   const onKey = e => { if (e.key === "Escape") cleanup(); };
   setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
   profilePopCleanup = cleanup;
-  $("#pmSettings").onclick = () => { cleanup(); openSettingsPop(); };
+  $("#pmSettings").onclick = cleanup; /* v30.5: Settings is a page now — the row links to #/settings */
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
   $("#pmWhatsNew").onclick = () => { cleanup(); openWhatsNew(false); };
   const pmVerify = $("#pmVerify");
@@ -2513,14 +2621,20 @@ function openProfileMenu() {
    · Display & behaviour — reduce motion, compact posts, hide emails on
      bylines, two-tap delete confirms, default tab on your profile.
    Every control saves straight to users/{email} and applies live. */
-function openSettingsPop() {
+/* v30.5: Settings is a PAGE now (#/settings), not a popup. Same
+   controls, same wiring — rendered into #view like every other
+   screen, reachable from the pill menu row and bookmarkable.
+   renderSettingsPage is the old openSettingsPop body with the root
+   swapped: pop = the #view page container instead of a fixed div. */
+function renderSettingsPage() {
+  const view = $("#view"); if (!view) return;
+  view.dataset.pid = "";
   closeProfilePop();
-  sweepStaleDialogs();
-  const pill = $("#whoPill"); if (!pill) return;
-  const rect = pill.getBoundingClientRect();
+  /* The old popup's outside-click/Escape cleanup is gone (a page has
+     nowhere to dismiss to); pill aria-expanded resets via
+     closeProfilePop on any route into here. */
   const pop = document.createElement("div");
-  pop.id = "profilePop"; pop.className = "expbox popup setpop";
-  pop.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(400px,calc(100vw - 24px));max-height:calc(100vh - ${Math.round(rect.bottom + 24)}px);overflow-y:auto`;
+  pop.className = "setpage";
   const p = myProfile || {};
   const appCur = myAppAccent(), avCur = myAvatarAccent();
   const avLocked = !!(isHex6(p.accent) && p.pfaccentfollow === false);
@@ -2528,6 +2642,7 @@ function openSettingsPop() {
   const sp = mySprefs();
   const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink${on ? " on" : ""}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
   pop.innerHTML = `
+    <a class="back" href="#/">← Back to projects</a>
     <div class="pm-head">
       ${avatarHTMLSwatch(myProfile, myName || email, "md")}
       <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
@@ -2563,13 +2678,9 @@ function openSettingsPop() {
       ${NOTIF_TYPES.map(t => tgl("np:" + t.key, t.label, t.desc, np[t.key])).join("")}
       <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly — <b>no Save button</b>, and it follows you to every device.</p>
     </div>`;
-  document.body.appendChild(pop);
-  const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; const p2 = $("#whoPill"); if (p2) p2.setAttribute("aria-expanded", "false"); };
-  const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
-  const onKey = e => { if (e.key === "Escape") cleanup(); };
-  setTimeout(() => { document.addEventListener("click", onDoc); document.addEventListener("keydown", onKey); }, 0);
-  profilePopCleanup = cleanup;
-  pill.setAttribute("aria-expanded", "true");
+  view.innerHTML = "";
+  view.appendChild(pop);
+  window.scrollTo({ top: 0, behavior: document.documentElement.classList.contains("sp-nomotion") ? "auto" : "smooth" });
   /* ---- persistence helpers ---- */
   let saveTimer = null;
   const persist = async (patch) => {
@@ -2634,7 +2745,11 @@ function openSettingsPop() {
       const next = { ...mySprefs(), [key]: on };
       applySprefs(next);
       await persist({ sprefs: next });
-      if (key === "hideEmails") { try { route(); } catch (_) {} }
+      /* v30.5: on the settings page, re-rendering via route() would
+         rebuild the whole page mid-tap and steal focus — the toggle
+         already painted itself + applied the pref live. Only re-route
+         when we are NOT on #/settings. */
+      if (key === "hideEmails" && parts()[0] !== "settings") { try { route(); } catch (_) {} }
     }
   });
   pop.querySelectorAll("[data-setfont]").forEach(b => b.onclick = async () => {
@@ -2656,8 +2771,18 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.3";
+const APP_VERSION = "v30.5";
 const WHATS_NEW = [
+  {
+    version: "v30.5 — Settings is a page, reshares are live, colour picker actually picks", date: "13 Dec 2026",
+    items: [
+      "<b>Settings is a real page now</b> — pill → <b>Settings</b> takes you to <code>#/settings</code> instead of a cramped pop-up. Same controls (accents, typeface, display, notifications), all still saving instantly to your account, but with room to breathe and a proper back link. The dropdown row is a normal link now, so the page is bookmarkable and survives a refresh.",
+      "<b>Notifications box follows your accent</b> — the bell panel (and the player bar, seek tracks and upload bars that read the same accent var) now recolour with your app accent live. They were pinned to the default lime because they read a CSS variable the accent setter never wrote; fixed at the source for every screen at once.",
+      "<b>The preset grid and hue ring pick colours again</b> — the 144 cells and the 36-step hue row under the top-6 swatches were silently doing nothing (the <code>app:</code>/<code>avatar:</code> prefix on the colour was being fed to the hex parser, which rejected it). Both pickers — app accent and avatar accent — now apply, ring the current cell and save, exactly like the top-6 row always did.",
+      "<b>Reshares show the real thing</b> — the quoted box now carries the original post's <b>live like and comment counts</b> (no more “likes & comments live on the original”), its <b>Play button is visible and plays</b> in the bottom player, and its <b>like/comment buttons act on the original</b> right there on the reshare. Counts stay in step everywhere — like from a reshare and the original ticks up too. Tapping the <b>avatar or the display name</b> on a reshare opens the original post's popup page, same as tapping the post itself; the email text is gone, it's display name over @handle.",
+      "<b>No rules, no Firebase publish</b> — this is a page-only release. Upload the 7 files to GitHub and hard-refresh (Ctrl+Shift+R; the version bump busts the cache)."
+    ]
+  },
   {
     version: "v30.3 — Reshares open the post, post popups, first @ change free", date: "13 Dec 2026",
     items: [
@@ -3014,11 +3139,16 @@ function route() {
   closeProfilePop();
   /* v30: reshare tap-through lands on #/profile/<email>/post/<id> — stash
      the target, render the author's profile, then scroll + flash to it. */
-  sweepStaleDialogs();
+  /* v30.5: navigating AWAY from the settings page must not sweep the
+     post popup (#postPop is .exp.open on <body>) — the popup is a
+     layer over whatever page is underneath, and other routes already
+     keep it alive. Only sweep on the settings route itself, where the
+     popup would sit over the settings controls. */
+  if (parts()[0] === "settings") sweepStaleDialogs();
   clearRouteSubs();
   const p = parts();
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = seg === "admin" ? "admin" : seg === "friends" ? "friends" : seg === "messages" ? "messages" : seg === "notes" ? "notes" : seg === "profile" ? "profile" : "home";
+  const key = seg === "admin" ? "admin" : seg === "friends" ? "friends" : seg === "messages" ? "messages" : seg === "settings" ? "settings" : seg === "notes" ? "notes" : seg === "profile" ? "profile" : "home";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
@@ -3027,6 +3157,7 @@ function route() {
     if (p[2] === "post" && p[3]) focusPostById(p[3]);
     return;
   }
+  if (p[0] === "settings") return renderSettingsPage();
   if (p[0] === "messages") return renderMessages(p[1] || null);
   if (p[0] === "notes") return renderNotes(p[1] || null);
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }

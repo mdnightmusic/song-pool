@@ -918,6 +918,14 @@ html.sp-compact .post-actions{margin-top:8px}
 .rsorig b{color:var(--acid)}
 .rsplay{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:10px;font-weight:700;letter-spacing:1px;text-transform:uppercase;color:var(--acid);border:1px solid var(--line-strong);border-radius:999px;padding:4px 10px;background:none;cursor:pointer}
 .rsplay:hover{background:var(--acid);color:#0a0a0b;border-color:var(--acid)}
+/* v30.5: the reshare Play icon kept rendering at intrinsic svg size
+   (no .rsplay svg rule existed) — it looked invisible next to the
+   text. Size it like every other player icon. */
+.rsplay svg{width:11px;height:11px;display:block;flex:none}
+.rsname-open,.rsav-open{cursor:pointer}
+.rsname-open:hover{text-decoration:underline;text-decoration-color:var(--acid);text-underline-offset:3px}
+.rsav-open{display:inline-flex;border-radius:50%}
+.rsav-open:focus-visible,.rsname-open:focus-visible{outline:2px solid var(--acid);outline-offset:2px;border-radius:4px}
 .rscomments{margin-top:10px;border-top:1px solid var(--line);padding-top:9px}
 .rscomments .post-comment{margin-bottom:7px}
 .rsgoto{margin-left:auto}
@@ -939,3 +947,14 @@ html.sp-compact .post-actions{margin-top:8px}
 .postbox .post-comments{margin-top:14px}
 .fontbtn.on .fontbtn-sample{color:var(--acid)}
 .pf-handle{font-family:var(--mono);font-size:12px;color:var(--acid);font-weight:700}
+/* ---------- v30.5: Settings is a page (#/settings), not a popup.
+   The panel body is reused verbatim; on the page it gets breathing
+   room, a capped width and bigger picker cells on wide screens. -- */
+.setpage{max-width:860px;margin:0 auto}
+.setpage .pm-head{padding:2px 0 6px}
+.setpage .setpop-body{padding:6px 0 24px}
+.setpage .setsec{margin-top:26px;font-size:11.5px}
+.setpage .setrow{padding:14px 0}
+.setpage .cp-cell{min-height:26px}
+.setpage .cpick-grid{gap:4px}
+@media (max-width:640px){.setpage .cpick-grid{gap:3px}.setpage .cp-cell{min-height:18px}}
