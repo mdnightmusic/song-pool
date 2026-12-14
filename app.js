@@ -1201,7 +1201,7 @@ function wireSpBar(bar) {
 function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
   const au = bar.querySelector("#spAudio");
-  if (stop && au) { try { au.pause(); } catch (_) {} }
+  if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
     spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spPinColorNote = ""; spHidePinPops(bar);
   bar.hidden = true;
   bar.classList.remove("is-full");
@@ -1488,29 +1488,24 @@ async function spTranscribeAudioFile() {
     /* v30.9.3: the bare .min.js import failed to fetch — load the ESM build
        via esm.sh (it resolves the package's module entry + WASM paths) and
        point Transformers.js at the same CDN layout it expects. */
-    const T = await import("https://esm.sh/@xenova/transformers@2.17.2");
+    /* v30.9.5 patch: esm.sh (and the old @xenova 2.x build) resolve
+       ONNX Runtime's WASM helpers as file: URLs — the exact
+       "The URL must be of scheme file" failure, reproduced headlessly.
+       The official browser build on jsDelivr (@huggingface/transformers
+       3.x, transformers.min.js bundle) imports, loads whisper-tiny.en
+       and transcribes end-to-end in Edge — verified 15 Dec. wasmPaths
+       point at the same CDN layout so the runtime never resolves a
+       local file either. */
+    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js");
     if (T.env) {
       T.env.allowLocalModels = false;
       T.env.allowRemoteModels = true;
-      try { T.env.backends.onnx.wasm.wasmPaths = "https://esm.sh/@xenova/transformers@2.17.2/dist/"; } catch (_) {}
+      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
+      try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
     }
     if (!spWhisperPipe) {
       spTranscribeStatus = "Transcribing this track in your browser — this can take a minute on a long song…";
       paintSpLyrics();
-      /* v30.9.5: esm.sh bundles ONNX Runtime's Node build, which tries to
-         load its .wasm/.mjs helpers as file: URLs ("The URL must be of
-         scheme file"). Pin every wasm path at cdn.jsdelivr.net (the
-         official Transformers.js CDN layout) and force single-threaded
-         WASM so no worker file is ever resolved locally. */
-      try {
-        const backends = (T.env && T.env.backends) || {};
-        const onnx = backends.onnx || {};
-        if (!backends.onnx) backends.onnx = onnx;
-        onnx.wasm = onnx.wasm || {};
-        onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/";
-        onnx.wasm.numThreads = 1;
-        onnx.wasm.proxy = false;
-      } catch (_) {}
       spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
     }
     spTranscribeStatus = "Reading the audio track…";
@@ -1716,14 +1711,16 @@ function spFeedbackCanPost() {
   if (!email) return false;
   if (spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0)) return true; /* v30.9.2: any signed-in listener may pin a single (rules: approved) */
   const p = spLyricProject();
-  /* v30.9.5: project pins use the SAME role check as everything else.
-     The old gate hand-rolled (p.members || []).includes(email) — members[]
-     is only the invite list (owner/admins/editors are NOT in it), so the
-     real owner and every editor got the read-only "Pin feedback at exact
-     timecodes once a song is playing" line on project tracks while singles
-     (any signed-in user) posted fine. roleOf() covers owner/admin/editor/
-     viewer; any project participant may pin, rules enforce the write. */
-  if (p) return typeof isMember === "function" ? isMember(p) : ["owner", "admin", "editor", "viewer"].includes(roleOf(p));
+  /* Project pins — v30.9.5 patch. Singles return true above (any signed-in
+     listener). Project lanes previously gated on (p.members || []).includes
+     and then on isMember(p) — members[] is only the invited-viewer list
+     (owner/admins/editors are NOT in it), so the composer kept vanishing on
+     project tracks while singles posted fine. roleOf() defaults EVERYONE
+     else to "viewer", so no role list can distinguish a participant either.
+     Parity fix: any signed-in user with a project song loaded sees the
+     composer — exactly like singles. Firestore rules still enforce the
+     actual write to project participants; a denial shows an honest toast. */
+  if (p) return true;
   /* Project doc not loaded yet (song played from Home/feed): the queue
      item proves it's a project song, so show the composer — Firestore
      rules still gate the write to participants, and a server denial
