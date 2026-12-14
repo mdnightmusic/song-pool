@@ -1267,3 +1267,24 @@ body.sp-full-open #toast{bottom:26px}
 .sp-fb-time{margin-top:0;flex:0 0 auto}
 .sp-fb-inline{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sp-fb-when{flex:0 0 auto;white-space:nowrap;color:var(--mute);font-size:11px}
+
+/* ---------- v30.9.4: no phantom gap above Lyrics/Feedback, instant pause ----------
+   Root cause of the void: in full-screen the bar is 100dvh and
+   align-content:flex-start, but the three tab panels inherited the
+   compact-bar max-height/scroll + the viewer padding, and #spBar itself
+   stretched the (hidden-tab-tall) column — Queue looked fine because its
+   head pins it, while Lyrics/Feedback opened with a tall empty band.
+   Fix: panels size to content, scroll INSIDE the full-screen bar, and the
+   viewer centres its first line without a 10vh pre-gap. */
+.sp-bar.is-full{overflow:hidden;flex-direction:column}
+.sp-bar.is-full>.sp-full{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;max-width:920px;margin:14px auto 0}
+.sp-bar.is-full .sp-queue,.sp-bar.is-full .sp-lyrics,.sp-bar.is-full .sp-feedback{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden;padding-top:6px}
+.sp-bar.is-full .sp-lyrics{padding-top:0}
+.sp-bar.is-full .sp-lyr-view{padding:18px 16px 10vh}
+.sp-bar.is-full .sp-lyr-viewfoot{padding-bottom:6px}
+.sp-lyr-view{padding-top:18px}
+.sp-fb-head{margin-top:0}
+.sp-play,.sp-playbig,.sp-minibtn[data-playbtn]{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+.sp-play:active,.sp-playbig:active{transform:scale(.94)}
+.sp-playbig{transition:transform .08s ease}
+@media (max-width:640px){.sp-bar.is-full .sp-lyr-view{padding:12px 10px 8vh}}

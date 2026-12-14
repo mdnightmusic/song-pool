@@ -944,6 +944,29 @@ function spLyricsBoxKeydown(ev) {
   const typing = tag === "INPUT" || tag === "TEXTAREA" || (ev.target && ev.target.isContentEditable);
   if (!typing && (ev.key === " " || ev.code === "Space")) { ev.preventDefault(); spStampAtPlayhead(spSyncIdx); }
 }
+/* v30.9.4: Space = play/pause, everywhere on the site (when a track is
+   loaded and you're not typing). While Live sync is on, the Lyrics box
+   handler above stamps instead — that path runs first inside the box.
+   Space on a focused BUTTON still clicks that button (native behaviour),
+   so this only fires from neutral targets; range sliders keep native
+   arrow keys. */
+function spSpacePlayPause(ev) {
+  if (ev.key !== " " && ev.code !== "Space") return;
+  const bar = $("#spBar"); if (!bar || bar.hidden) return;
+  const au = bar.querySelector("#spAudio"); if (!au || !au.src) return;
+  const el = ev.target;
+  const tag = (el && el.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA" || (el && el.isContentEditable)) return;
+  if (tag === "BUTTON" || tag === "A" || (el && el.closest && el.closest("button,a"))) return;
+  /* Live-sync stamping owns Space inside the lyrics editor. */
+  const lyr = bar.querySelector("#spLyrics");
+  if (lyr && !lyr.hidden && spSyncOn && spSyncIdx >= 0 && lyr.contains(el)) return;
+  ev.preventDefault();
+  if (au.paused) { const pr = au.play(); if (pr && pr.catch) pr.catch(() => {}); }
+  else { try { au.pause(); } catch (_) {} }
+  paintSpBar();
+}
+document.addEventListener("keydown", spSpacePlayPause);
 function spSetTab(tab) {
   const bar = $("#spBar"); if (!bar) return;
   bar.querySelectorAll("[data-sptab]").forEach(b => b.classList.toggle("on", b.dataset.sptab === tab));
@@ -1082,10 +1105,28 @@ function wireSpBar(bar) {
       b.setAttribute("aria-label", (on && !au.paused ? "Pause " : "Play ") + (b.dataset.title || "song"));
     });
   };
-  const togglePlay = async () => { if (au.paused) { try { await au.play(); } catch (_) {} } else au.pause(); paint(); };
-  if (playBtn) playBtn.onclick = togglePlay;
+  const togglePlay = () => {
+    /* v30.9.4: pause/play is SYNCHRONOUS and instant — never await the
+       play() promise before painting (that await is what made taps feel
+       laggy and swallowed: play events painted late or not at all). Fire
+       play() and paint in the same tick; the 'play'/'pause' events repaint
+       again when the browser confirms. */
+    if (au.paused) { const pr = au.play(); if (pr && pr.catch) pr.catch(() => {}); }
+    else { try { au.pause(); } catch (_) {} }
+    paint();
+  };
+  /* v30.9.4: respond on pointerdown, not click — click waits for
+     pointerup (and is eaten entirely if the finger slips a pixel), which
+     is why pause taps felt intermittent on touch. The playing/paused icon
+     state lives in paint(), driven by au.paused right now. */
+  const bindPlay = btn => {
+    if (!btn) return;
+    btn.addEventListener("pointerdown", ev => { ev.preventDefault(); togglePlay(); });
+    btn.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); });
+  };
+  bindPlay(playBtn);
   const playFullBtn = bar.querySelector("#spPlayFull");
-  if (playFullBtn) playFullBtn.onclick = togglePlay;
+  bindPlay(playFullBtn);
   [seek, seekF].forEach(s => {
     if (s) s.oninput = () => { if (isFinite(au.duration) && au.duration) au.currentTime = (s.value / 100) * au.duration; paint(); };
   });
@@ -1220,8 +1261,14 @@ function spLyricProject() {
 function spCanEditLyrics() {
   if (spSingleKey()) return spIsSingleOwner(); /* v30.9.2: the single's owner edits its lyrics */
   const p = spLyricProject();
-  if (!p) return false;
-  return typeof hasEditRole === "function" ? hasEditRole(p) : ["owner", "admin", "editor"].includes(roleOf(p));
+  if (p) return typeof hasEditRole === "function" ? hasEditRole(p) : ["owner", "admin", "editor"].includes(roleOf(p));
+  /* v30.9.4 project parity: a project song played from Home/feed (project
+     doc not in the loaded list yet) still owns its lyric editor lane —
+     the queue item proves it's a project song. Save still enforces
+     hasEditRole/rules server-side; this gate only decides VISIBILITY so
+     project tracks never strand editors in "No synced lyrics yet". */
+  const it = spQueue[spIndex];
+  return !!(it && it.projectId && it.songId);
 }
 /* ---- v30.9.2: solo-single parity ------------------------------
    A single (posts/{id} kind:"song", or users/{owner}/singles/{id}) plays
@@ -1454,9 +1501,24 @@ async function spTranscribeAudioFile() {
     }
     spTranscribeStatus = "Reading the audio track…";
     paintSpLyrics();
-    const resp = await fetch(au.src);
-    if (!resp.ok) throw new Error("could not read the audio file (HTTP " + resp.status + ")");
-    const ab = await resp.arrayBuffer();
+    /* v30.9.4: read the TRACK's own stored file (the same URL the player
+       is streaming), never a picker or a file: path. decodeAudioData needs
+       a fresh ArrayBuffer copy, so fetch it anew here. */
+    const trackUrl = (spQueue[spIndex] && spQueue[spIndex].src) || au.src || "";
+    if (!trackUrl) throw new Error("No audio loaded for this track yet — play it once, then transcribe.");
+    let ab;
+    if (/^data:audio\//i.test(trackUrl)) {
+      const comma = trackUrl.indexOf(",");
+      const b64 = comma >= 0 ? trackUrl.slice(comma + 1) : "";
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
+      ab = bytes.buffer;
+    } else {
+      const resp = await fetch(trackUrl, { mode: "cors", credentials: "omit" });
+      if (!resp.ok) throw new Error("could not read the track file (HTTP " + resp.status + ")");
+      ab = await resp.arrayBuffer();
+    }
     const AC = window.AudioContext || window.webkitAudioContext;
     const actx = new AC({ sampleRate: 16000 });
     let buf;
@@ -1531,7 +1593,7 @@ function paintSpLyrics() {
         ? `<div class="sp-lyr-view">` + synced.map(x => `<button type="button" class="sp-lyr-vline" data-lyridx="${x.i}" data-lyrseek="${x.i}"><span class="sp-lyr-vtext">${esc(x.l.text || "")}</span></button>`).join("") + `</div>`
         : `<div class="sp-lyr-empty">No synced lyrics on this track yet.</div>`;
     }
-    if (canEd && has) html += `<div class="sp-lyr-viewfoot"><button type="button" class="sp-lyr-editlink" id="spLyrEditBtn">Edit lyrics</button></div>`;
+    if ((canEd || (spQueue[spIndex] && spQueue[spIndex].projectId && spQueue[spIndex].songId)) && has) html += `<div class="sp-lyr-viewfoot"><button type="button" class="sp-lyr-editlink" id="spLyrEditBtn">Edit lyrics</button></div>`; /* v30.9.4: project songs always reach the editor affordance */
     box.innerHTML = html;
     box.querySelectorAll("[data-lyrseek]").forEach(el => { el.onclick = () => seekTo(Number(el.dataset.lyrseek)); });
     const eb = box.querySelector("#spLyrEditBtn");
@@ -1639,8 +1701,13 @@ async function spLoadFeedback(projectId, songId) {
 function spFeedbackCanPost() {
   if (spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0)) return !!email; /* v30.9.2: any signed-in listener may pin a single (rules: approved) */
   const p = spLyricProject();
-  if (!p) return false;
-  return (p.members || []).includes(email) || p.owner === email;
+  if (p) return (p.members || []).includes(email) || p.owner === email;
+  /* v30.9.4 project parity: project-song pins must not depend on the
+     project doc being loaded yet. If the playing item is a project song
+     and we're signed in, show the composer — rules still gate the write
+     to members/owner, so a non-member gets the server's honest error. */
+  const it = spQueue[spIndex];
+  return !!(it && it.projectId && it.songId && email);
 }
 function paintSpFeedback() {
   const bar = $("#spBar"); const box = bar ? bar.querySelector("#spFeedback") : null;
@@ -1767,6 +1834,17 @@ function wirePlayer(rootEl) {
       if (item) spLoadItem(item, true);
       else playSong(src, title, b.dataset.cover || "");
     };
+    /* v30.9.4: pausing from a row button is instant on pointerdown — no
+       click delay, no missed tap if the finger drifts off the tiny chip. */
+    b.addEventListener("pointerdown", ev => {
+      if (ev.button !== undefined && ev.button !== 0) return;
+      const bb = $("#spBar"), a2 = bb && bb.querySelector("#spAudio");
+      if (a2 && spState.src === b.dataset.src && !a2.paused) {
+        ev.preventDefault(); ev.stopPropagation();
+        try { a2.pause(); } catch (_) {}
+        paintSpBar();
+      }
+    });
   });
   paintSpBar();
   (rootEl || document).querySelectorAll("[data-player]").forEach(box => {
@@ -4553,8 +4631,49 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.0";
+const APP_VERSION = "v30.9.4";
 const WHATS_NEW = [
+  {
+    version: "v30.9.4 — Transcriber reads the track file, instant pause, Space play/pause, no more tab gaps, project lyric/feedback parity", date: "15 Dec 2026",
+    items: [
+      "<b>Transcribe now reads the song itself.</b> Transcribe audio file feeds the transcriber the track's own uploaded audio (the exact file the player is streaming — Storage URL or saved data) instead of asking your browser for a local file path. No more \u201cThe URL must be of scheme file\u201d. First run still downloads the Whisper model (~40 MB) once, then it's cached.",
+      "<b>Pause answers instantly.</b> Play/pause now responds the moment your finger lands (pointerdown), paints in the same tick, and row play chips pause on touch too — no more laggy or swallowed taps.",
+      "<b>Space plays and pauses.</b> Press Space anywhere (when a track is loaded and you're not typing) to play/pause. While Live sync is running, Space still stamps the current lyric line, exactly like before.",
+      "<b>The weird gap is gone.</b> Lyrics and Feedback no longer open with a big empty void above the first line/note — the full-screen panel now scrolls with its content instead of stretching the tab area.",
+      "<b>Project tracks get the full toolkit, everywhere.</b> Lyric editing (paste/upload/transcribe/Live sync/Save) and the \u201cPin at\u2026\u201d feedback composer now show on project songs played from Home, feed and reshares too — not just from inside the project page. Same editor, same pins, same avatar colours as singles.",
+      "<b>And the patch notes are back.</b> The What's New modal had been stuck since v30.9.0 — this release restores it, with the missing v30.9.1, v30.9.2 and v30.9.3 notes included below (scroll down)."
+    ]
+  },
+  {
+    version: "v30.9.3 — One player in full-screen, anchored resize/X, smoother scrubber, toasts above the player, lyric editor cleanup", date: "15 Dec 2026",
+    items: [
+      "<b>Only one player on screen.</b> Opening full-screen no longer leaves a duplicated mini-player bar across the top — the compact bottom-bar row hides and the full player is the only interface.",
+      "<b>Resize + X, top-right, only two.</b> The resize button (full-screen ↔ compact bar) and the X (close player) sit anchored at the top-right corner of the full-screen window. No redundant minimize button below it.",
+      "<b>Scrubber reaches the end.</b> The seek thumb is bigger and un-clipped so it rides smoothly to 100% instead of freezing short of the end. Toasts now render above the player, and skipping past the last track no longer pops an \u201cEnd of queue\u201d box — it just resets to 0:00 paused.",
+      "<b>Transcriber load fixed.</b> The in-browser Whisper model now loads via esm.sh (the old bare-file import failed to fetch). Pasted/uploaded plain lyrics always get a blank intro line on top for the instrumental, and manual m:ss timestamp edits work again (a broken regex had silently rejected them).",
+      "<b>Clearer lyric workflow.</b> The viewer toggle is now a \u201cDone — back to lyrics\u201d button at the end of the tools row, and Save lyrics is an explicit commit that flashes \u201cSaved ✓\u201d. The reading viewer shows synced lines only.",
+      "<b>Feedback rows sit on one line.</b> Avatar chip (author's accent colour), name, note, time and delete share a single horizontal line with long notes ellipsized, and the \u201cPin at\u2026\u201d button always shows the current playhead time."
+    ]
+  },
+  {
+    version: "v30.9.2 — Singles reach full feature parity with projects", date: "15 Dec 2026",
+    items: [
+      "<b>Singles = project tracks.</b> Pressing play on a single queues the owner's whole shelf newest-first on the same engine (repeat/shuffle included). Cover art carries into the bottom bar and post/reshare tiles.",
+      "<b>Synced lyrics on singles.</b> Singles load and save timed lyrics on their own doc (owner saves directly), with the same editor: paste/upload, audio transcriber draft, editable timestamps, and Live sync stamping. The viewer stays clean — synced lines only, active centred bright, neighbours dimmed, zero tools (plus one quiet Edit link for the owner).",
+      "<b>Feedback pins on singles and song posts.</b> Pins load, post and delete on singles/posts exactly like projects, and each pin wears its author's picked avatar-accent colour (locked pick wins; None stays neutral; everyone else follows the app accent). Hovering/tapping a pin opens its note bubble with Jump here / Delete.",
+      "<b>Header controls tidied.</b> Full-screen has exactly two controls: resize (toggle full-screen ↔ compact bar) and X (close player). The duplicate minimize X under it is gone; tapping the compact bar still expands it."
+    ]
+  },
+  {
+    version: "v30.9.1 — Unified player engine, queue loop fixed, Musixmatch-style lyrics, interactive pins", date: "15 Dec 2026",
+    items: [
+      "<b>One engine for singles and projects.</b> Every play button (project rows, singles, posts, reshares) resolves through the same queue/player logic. Playing any project song queues the whole project in sorted tracklist order from any start point; repeat-all cycles the sorted order from the top — never back to wherever the session started.",
+      "<b>Lyrics split into viewer and editor.</b> The viewer is a clean Apple-Music-style focus view (active line centred and bright, neighbours dimmed) with no editing clutter. The editor is where you build: paste/upload plain text (auto-split line-by-line), transcribe the audio file for a rough draft, then Live sync — the track plays and tapping Next line (or Space) stamps the playhead onto the highlighted line and advances. Timestamps stay editable before Save.",
+      "<b>Pins you can actually use.</b> Feedback pins on the scrubber are interactive markers wearing each author's avatar-accent colour — hover/focus/tap opens a bubble with the full note, Jump here, and Delete for the author/owner.",
+      "<b>Queue header untangled.</b> The \u201cN TRACKS\u201d count and the \u201cIN ORDER · REPEAT OFF\u201d status no longer collide — they stack cleanly with proper padding.",
+      "<b>Header buttons: one resize, one X.</b> Resize toggles full-screen ↔ bottom player; X strictly closes the player. The extra minimize X below the resize button is removed."
+    ]
+  },
   {
     version: "v30.9.0 - Module 2: the full player — queue, volume, timed lyrics, mic transcriber & timestamped feedback", date: "15 Dec 2026",
     items: [
