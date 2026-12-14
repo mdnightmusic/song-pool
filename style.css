@@ -1096,7 +1096,7 @@ html.sp-compact .post-actions{margin-top:8px}
 .sp-full{flex:1 1 100%;min-width:0;border-top:1px solid rgba(255,255,255,.10);margin-top:4px;padding-top:14px}
 .sp-bar.is-full{inset:0;left:0;transform:none;width:100vw;max-width:none;height:100dvh;border-radius:0;border:none;flex-wrap:wrap;align-content:flex-start;padding:18px 22px;overflow-y:auto;overflow-x:hidden;background:radial-gradient(1100px 620px at 50% -8%,rgba(var(--acc-rgb),.14),transparent 62%),#0b0d12;box-sizing:border-box}
 .sp-bar.is-full>.sp-full{box-sizing:border-box}
-.sp-bar.is-full .sp-full{order:10;width:100%;max-width:920px;margin:14px auto 0;border-top:1px solid rgba(255,255,255,.10);padding-top:18px}
+.sp-bar.is-full .sp-full{order:10;width:100%;max-width:760px;margin:14px auto 0;border-top:1px solid rgba(255,255,255,.10);padding-top:18px} /* v30.9.5: centred 760px column (was 920) */
 .sp-bar.is-full .sp-full-cover{width:104px;height:104px;font-size:34px}
 .sp-bar.is-full .sp-queue,.sp-bar.is-full .sp-feedback{max-height:none;overflow:visible}
 .sp-bar.is-full .sp-lyrics{max-height:none;overflow:visible}
@@ -1277,7 +1277,7 @@ body.sp-full-open #toast{bottom:26px}
    Fix: panels size to content, scroll INSIDE the full-screen bar, and the
    viewer centres its first line without a 10vh pre-gap. */
 .sp-bar.is-full{overflow:hidden;flex-direction:column}
-.sp-bar.is-full>.sp-full{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;max-width:920px;margin:14px auto 0}
+.sp-bar.is-full>.sp-full{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;max-width:760px;margin:14px auto 0} /* v30.9.5: centred 760px column (was 920) */
 .sp-bar.is-full .sp-queue,.sp-bar.is-full .sp-lyrics,.sp-bar.is-full .sp-feedback{flex:1 1 auto;min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden;padding-top:6px}
 .sp-bar.is-full .sp-lyrics{padding-top:0}
 .sp-bar.is-full .sp-lyr-view{padding:18px 16px 10vh}
@@ -1288,3 +1288,40 @@ body.sp-full-open #toast{bottom:26px}
 .sp-play:active,.sp-playbig:active{transform:scale(.94)}
 .sp-playbig{transition:transform .08s ease}
 @media (max-width:640px){.sp-bar.is-full .sp-lyr-view{padding:12px 10px 8vh}}
+
+/* ---------- v30.9.5: truly centered full player, no phantom tab gap ----------
+   v30.9.4's flex column left two stretch bugs: .sp-full-head keeps
+   flex:1 1 auto (it grows to fill the column, pushing seek/transport/tabs
+   down and leaving the void above Lyrics/Feedback, which only looked
+   "fixed" for Queue because its head pins the top), and the seek/transport
+   rows are full-width WIDE. So the whole player read as left-stuck on
+   wide screens. Fix: the head never grows, the column is a centred
+   Apple-Music column (760px), the panels size to CONTENT and shrink-to-fit
+   (flex:0 1 auto + min-height:0) instead of stretching, and the viewer
+   top padding is small. Queue/Lyrics/Feedback all sit directly under the
+   tabs now; long content scrolls inside its panel. */
+.sp-bar.is-full .sp-full-head{flex:0 0 auto}
+.sp-bar.is-full>.sp-full{max-width:760px;width:100%;margin:0 auto;padding:10px 4px 0}
+.sp-bar.is-full .sp-queue,.sp-bar.is-full .sp-lyrics,.sp-bar.is-full .sp-feedback{flex:0 1 auto;min-height:0;max-height:none;overflow-y:auto;overflow-x:hidden;padding-top:8px}
+.sp-bar.is-full .sp-lyrics{padding-top:2px}
+.sp-bar.is-full .sp-lyr-view{padding:10px 10px 8vh}
+.sp-bar.is-full .sp-volrow{margin-left:auto;margin-right:auto}
+.sp-bar.is-full .sp-lyr-vtext{max-width:560px}
+@media (max-width:640px){.sp-bar.is-full>.sp-full{padding:6px 2px 0}.sp-bar.is-full .sp-lyr-view{padding:8px 4px 8vh}}
+
+/* ---------- v30.9.5 phone trim: keep header buttons + editor rows on screen ----------
+   At phone width the bar padding (22px + 64px top) plus the centred column
+   left the resize/X pair and the lyric-row delete buttons spilling off the
+   right edge. Tighten the bar padding, reserve only the buttons' width on
+   the head, and let the timestamp inputs shrink so every editor row fits
+   one line with its delete button visible. */
+@media (max-width:640px){
+  .sp-bar.is-full{padding:12px 10px 10px}
+  .sp-bar.is-full .sp-full-head{padding-right:84px;gap:10px}
+  .sp-bar.is-full .sp-full-cover{width:52px;height:52px}
+  .sp-lyr-timein{width:48px}
+  .sp-lyr-time{min-width:44px;padding:6px 4px}
+  .sp-lyr-rowitem{gap:6px;padding:5px 4px}
+  .sp-tabs{gap:2px}
+  .sp-tab{padding:7px 10px}
+}

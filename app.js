@@ -1497,6 +1497,20 @@ async function spTranscribeAudioFile() {
     if (!spWhisperPipe) {
       spTranscribeStatus = "Transcribing this track in your browser — this can take a minute on a long song…";
       paintSpLyrics();
+      /* v30.9.5: esm.sh bundles ONNX Runtime's Node build, which tries to
+         load its .wasm/.mjs helpers as file: URLs ("The URL must be of
+         scheme file"). Pin every wasm path at cdn.jsdelivr.net (the
+         official Transformers.js CDN layout) and force single-threaded
+         WASM so no worker file is ever resolved locally. */
+      try {
+        const backends = (T.env && T.env.backends) || {};
+        const onnx = backends.onnx || {};
+        if (!backends.onnx) backends.onnx = onnx;
+        onnx.wasm = onnx.wasm || {};
+        onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/";
+        onnx.wasm.numThreads = 1;
+        onnx.wasm.proxy = false;
+      } catch (_) {}
       spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
     }
     spTranscribeStatus = "Reading the audio track…";
@@ -1699,15 +1713,23 @@ async function spLoadFeedback(projectId, songId) {
   if (spFeedbackKey === key) { paintSpFeedback(); paintSpBar(); }
 }
 function spFeedbackCanPost() {
-  if (spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0)) return !!email; /* v30.9.2: any signed-in listener may pin a single (rules: approved) */
+  if (!email) return false;
+  if (spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0)) return true; /* v30.9.2: any signed-in listener may pin a single (rules: approved) */
   const p = spLyricProject();
-  if (p) return (p.members || []).includes(email) || p.owner === email;
-  /* v30.9.4 project parity: project-song pins must not depend on the
-     project doc being loaded yet. If the playing item is a project song
-     and we're signed in, show the composer — rules still gate the write
-     to members/owner, so a non-member gets the server's honest error. */
+  /* v30.9.5: project pins use the SAME role check as everything else.
+     The old gate hand-rolled (p.members || []).includes(email) — members[]
+     is only the invite list (owner/admins/editors are NOT in it), so the
+     real owner and every editor got the read-only "Pin feedback at exact
+     timecodes once a song is playing" line on project tracks while singles
+     (any signed-in user) posted fine. roleOf() covers owner/admin/editor/
+     viewer; any project participant may pin, rules enforce the write. */
+  if (p) return typeof isMember === "function" ? isMember(p) : ["owner", "admin", "editor", "viewer"].includes(roleOf(p));
+  /* Project doc not loaded yet (song played from Home/feed): the queue
+     item proves it's a project song, so show the composer — Firestore
+     rules still gate the write to participants, and a server denial
+     surfaces as an honest toast. */
   const it = spQueue[spIndex];
-  return !!(it && it.projectId && it.songId && email);
+  return !!(it && it.projectId && it.songId);
 }
 function paintSpFeedback() {
   const bar = $("#spBar"); const box = bar ? bar.querySelector("#spFeedback") : null;
@@ -4631,8 +4653,17 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.4";
+const APP_VERSION = "v30.9.5";
 const WHATS_NEW = [
+  {
+    version: "v30.9.5 — Centered full player, Feedback posting restored on projects, transcriber fixed for real", date: "15 Dec 2026",
+    items: [
+      "<b>The full player is centered again.</b> In full-screen the artwork, seek bar, transport, volume and tabs now sit in a clean centered column (Apple Music style) instead of hugging the left edge of a wide screen.",
+      "<b>No more void above Lyrics / Feedback.</b> The Edit lyrics and Feedback tabs open right under the tab row. The gap was the header row stretching to fill the tall full-screen box — it now sizes to its content and long lists scroll inside their own panel.",
+      "<b>Project tracks can pin feedback again.</b> The \u201cPin at\u2026\u201d composer was checking the wrong list (invited members only), so owners and editors saw a read-only note on project songs while singles worked. Project pins now use the same role check as the rest of the app — owners, admins, editors and viewers of the project can pin at exact timecodes, same as singles.",
+      "<b>Transcribe audio file actually runs now.</b> The in-browser transcriber reads the track's own uploaded audio file (the same file the player streams) and feeds it to Whisper — no local file path needed. Fixed the \u201cThe URL must be of scheme file\u201d failure by pointing the model runtime at its CDN WASM files and running single-threaded, so nothing is ever loaded from your disk. First run still downloads the ~40 MB model once, then it's cached."
+    ]
+  },
   {
     version: "v30.9.4 — Transcriber reads the track file, instant pause, Space play/pause, no more tab gaps, project lyric/feedback parity", date: "15 Dec 2026",
     items: [
