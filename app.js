@@ -2569,13 +2569,15 @@ function repaintMyAvatarBubbles(epoch) {
     }
     if (marked || txt) el.textContent = wantInit;
   });
-  /* v30.8.15: bubbles painted by avatarFor from a STALE profiles snapshot
-     (friends/DM/team lists were rendered before myProfile loaded) carry no
-     marker — sweep the pill and home stats too, then repaint any unmarked
-     bubble whose initials now match mine. Home/DM lists re-render on their
-     own snapshots and pick the marker up from avatarFor. */
+  /* v30.8.16: the home list is NOT re-rendered here any more — paintProjectList
+     rebuilds rows from the last profiles snapshot, which can still hold the
+     OLD accent, so re-rendering could overwrite a fresh pick with the stale
+     one (the "delay" the Commander sees: pick pink, home chip snaps back).
+     The marker/initials pass above already repaints every live bubble in
+     place; pill + home stats re-render from live myProfile only. Home/DM
+     lists re-render on their own snapshots and read myProfile via profOf. */
   paintWho();
-  try { const hs = $("#homeStats"); if (hs && projectsLoaded) paintProjectList(); } catch (_) {}
+  try { const hs = $("#homeStats"); if (hs && projectsLoaded) { const lbl = myName || email; hs.querySelectorAll(".pf-avatar").forEach(el => { if (!el.querySelector("img")) el.outerHTML = avatarHTMLSwatch(myProfile, lbl); }); } } catch (_) {}
 }
 /* v30.8.15: ONE entry point for every avatar-accent change. Sets the local
    profile state and repaints every one of my bubbles IMMEDIATELY (optimistic
@@ -2601,6 +2603,44 @@ function applyAvAccent(state) {
   repaintMyAvatarBubbles(state && state.reset ? 1 : 0);
   if (state && state.reset) {
     try { const pp0 = parts(); if (pp0[0] === "profile" && !pp0[1]) renderMyProfilePage(); } catch (_) {}
+  }
+}
+/* v30.8.16: the swatch handlers bind DIRECTLY to this local ring state.
+   A tap writes the state first, then ONE sync pass moves every ring,
+   aria-pressed, follow button and preview bubble from it — all in the
+   same tick. No handler waits on a Firestore round-trip, a debounce or
+   a repaint helper to find out what was picked; the network write only
+   confirms afterwards. This same pass is what re-asserts the ring after
+   a settings/editor repaint, so the ring can never drift from the pick. */
+const ringState = { kind: null, value: null, locked: false, none: false };
+function syncAccentRing(rootEl, kind, value, locked) {
+  ringState.kind = kind;
+  ringState.value = value === "none" || value === "" || value === null || value === undefined ? "" : String(value).toLowerCase();
+  ringState.none = ringState.value === "";
+  ringState.locked = !!locked && !ringState.none;
+  if (!rootEl) return;
+  rootEl.querySelectorAll(".pf-swatch.setsw").forEach(x => {
+    const raw = x.dataset.setswatch || "";
+    const k = raw.split(":")[0];
+    if (k !== kind) return;
+    const on = ringState.none ? raw === kind + ":none" : raw === kind + ":" + ringState.value;
+    x.classList.toggle("on", on);
+    x.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  const fb = rootEl.querySelector("[data-setfollow]");
+  if (fb && kind === "avatar") {
+    fb.textContent = ringState.none ? "None — tap to follow app" : (ringState.locked ? "Locked — tap to follow app" : "Following app ✓");
+    fb.classList.toggle("on", !ringState.locked && !ringState.none);
+    fb.setAttribute("aria-pressed", (!ringState.locked && !ringState.none) ? "true" : "false");
+  }
+  const box = rootEl.querySelector(`[data-cpicker="${kind}"]`);
+  if (box && !ringState.none && isHex6(ringState.value)) {
+    box.querySelectorAll(".cp-cell.cur").forEach(x => x.classList.remove("cur"));
+    box.querySelectorAll("[data-cpcell]").forEach(x => { if (x.dataset.cpcell === kind + ":" + ringState.value) x.classList.add("cur"); });
+    const nowSw = box.querySelector(".cpick-now"); if (nowSw) nowSw.style.background = ringState.value;
+    const hexIn = box.querySelector(`[data-cphex="${kind}"]`); if (hexIn && document.activeElement !== hexIn) hexIn.value = ringState.value.slice(1);
+    const native = box.querySelector(`[data-cpnative="${kind}"]`); if (native) native.value = ringState.value;
+    box.dataset.cur = ringState.value;
   }
 }
 
@@ -2945,45 +2985,42 @@ function openProfileEditor() {
        to "" — pickedFollow stays true so the follow button reads honestly,
        and the preview paints the neutral bubble via accent === "". */
     /* v30.8.14: shared markup carries data-setswatch="avatar:<hex|none>". */
+    /* v30.8.16: bind the tap DIRECTLY to the local ring state — write the
+       state, then one sync pass moves ring + follow button from it, and the
+       same tick repaints my real bubbles + editor preview. Nothing here
+       waits on the network or a save. */
     if (b.dataset.setswatch === "avatar:none") {
       pickedAccent = ""; wrap._pickedAccent = pickedAccent;
       pickedFollow = true; wrap._pickedFollow = true;
-      /* v30.8.15: removal shows instantly everywhere, pre-Save too. */
+      syncAccentRing(wrap, "avatar", "", false);
       applyAvAccent({ accent: "", pfaccentfollow: true });
-      wrap.querySelectorAll("[data-setswatch]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
-      const fb2 = $("#pfFollowBtn"); if (fb2) { fb2.textContent = "None — tap to follow app"; fb2.classList.remove("on"); fb2.setAttribute("aria-pressed", "false"); }
       paintEditorPreview();
       return;
     }
     pickedAccent = b.dataset.setswatch.slice("avatar:".length); wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
-    /* v30.8.15: live — my real bubbles (pill behind the editor, profile
-       head) change the instant I pick, not only on Save. */
+    syncAccentRing(wrap, "avatar", pickedAccent, true);
     applyAvAccent({ accent: pickedAccent, pfaccentfollow: false });
-    wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x === b));
-    const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
   });
   /* v30.8.10: the FULL colour picker inside Edit profile too (hue ring,
      144 presets, hex box, More colours…) — tapping one locks the accent
      like the quick swatches and previews live; saves with the profile. */
   wireColourPicker(wrap, "avatar", h => {
+    /* v30.8.16: state first, ring from state, same tick. */
     pickedAccent = h; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
-    /* v30.8.15: live preview on my real bubbles as well as the editor's. */
+    syncAccentRing(wrap, "avatar", h, true);
     applyAvAccent({ accent: h, pfaccentfollow: false });
-    wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + h));
-    const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
   });
   const pfFollowBtn = $("#pfFollowBtn");
   if (pfFollowBtn) pfFollowBtn.onclick = () => {
+    /* v30.8.16: state first, ring from state, same tick. */
     pickedFollow = true; wrap._pickedFollow = true;
     pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
-    /* v30.8.15: following re-links instantly, matching Settings. */
+    syncAccentRing(wrap, "avatar", pickedAccent, false);
     applyAvAccent({ accent: pickedAccent, pfaccentfollow: true });
-    pfFollowBtn.textContent = "Following app ✓"; pfFollowBtn.classList.add("on"); pfFollowBtn.setAttribute("aria-pressed", "true");
-    wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + pickedAccent));
     paintEditorPreview();
   };
   const bannerClearBtn = $("#pfBannerClear");
@@ -3014,6 +3051,9 @@ function openProfileEditor() {
   })();
   paintBannerCrop();
   paintEditorPreview();
+  /* v30.8.16: seed the shared ring state from the editor's own pick so any
+     later sync re-asserts the same ring instead of a stale default. */
+  syncAccentRing(wrap, "avatar", pickedAccent, !pickedFollow);
   /* v18: muted-people list — unmute in place (saves immediately). Names
      resolve from the profiles map when loaded; email shown otherwise. */
   const paintMutedList = () => {
@@ -3204,6 +3244,11 @@ function openSettingsPop() {
     </div>`;
   wrap.appendChild(pop);
   document.body.appendChild(wrap);
+  /* v30.8.16: seed the shared ring state from the freshly rendered rows, so
+     the first refreshAvNote / sync pass speaks from the same state the
+     markup was painted with. */
+  syncAccentRing(pop, "app", appCur, false);
+  syncAccentRing(pop, "avatar", avCur, avLocked);
   /* ---- popup lifecycle: Close button, Escape, backdrop tap (small
      movement only, like the post popup). Toggling any setting NEVER
      closes it and never navigates — the page underneath stays put. ---- */
@@ -3240,9 +3285,11 @@ function openSettingsPop() {
   const persistSoon = (patch) => { clearTimeout(saveTimer); saveTimer = setTimeout(() => persist(patch), 450); };
   const refreshAvNote = () => {
     const note = pop.querySelector('[data-setnote="avatar"]'); if (!note) return;
-    const noneNow = !!(myProfile && myProfile.accent === "");
-    const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
-    const eff = myAvatarAccent();
+    /* v30.8.16: note + follow button read straight from the local ring
+       state the tap just wrote — same tick, no myProfile round-trip. */
+    const noneNow = ringState.none;
+    const lockedNow = ringState.locked;
+    const eff = ringState.none ? "" : (ringState.value || myAvatarAccent());
     note.innerHTML = noneNow ? `No avatar accent — your initials bubble is plain dark. Pick a colour, or <b>Follow app</b> to re-link.` : (lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`);
     const fb = pop.querySelector("[data-setfollow]");
     if (fb) { fb.textContent = noneNow ? "None — tap to follow app" : (lockedNow ? "Locked — tap to follow app" : "Following app ✓"); fb.classList.toggle("on", !lockedNow && !noneNow); fb.setAttribute("aria-pressed", (!lockedNow && !noneNow) ? "true" : "false"); }
@@ -3254,17 +3301,21 @@ function openSettingsPop() {
      pfaccentfollow true so the follow button stays honest; painters read
      accent === "" as None regardless of the follow flag. */
   const clearAvatarAccent = () => {
+    /* v30.8.16: ring state first — the tap's own tick moves ring, note,
+       follow button and bubbles; the write only confirms. */
+    syncAccentRing(pop, "avatar", "", false);
     applyAvAccent({ accent: "", pfaccentfollow: true });
-    pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:none"));
     persistSoon({ accent: "", pfaccentfollow: true });
     refreshAvNote();
     toast("Avatar accent removed — none.");
   };
   /* ---- app accent (live preview, debounced save) ---- */
   const pickApp = h => {
+    /* v30.8.16: ring state first — the app ring moves in the tap's tick,
+       then the following avatar (if any) paints from the same state. */
+    syncAccentRing(pop, "app", h, false);
     applyAppAccent(h);
     const note = pop.querySelector('[data-setnote="app"]'); if (note) note.innerHTML = `Now <b>${esc(h)}</b>`;
-    pop.querySelectorAll('[data-setkind="app"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "app:" + h));
     /* v30.8.15: a following avatar must move with the app accent the
        instant you pick one — paint my bubbles too (locked picks re-assert
        their lock here as well). */
@@ -3278,34 +3329,46 @@ function openSettingsPop() {
   wireColourPicker(pop, "app", pickApp);
   /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
   const pickAvatar = h => {
+    /* v30.8.16: ring state first — ring, note, follow button and every
+       one of my bubbles move in the tap's tick; persistSoon only saves. */
+    syncAccentRing(pop, "avatar", h, true);
     applyAvAccent({ accent: h, pfaccentfollow: false });
-    pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + h));
     persistSoon({ accent: h, pfaccentfollow: false });
     refreshAvNote();
   };
   wireColourPicker(pop, "avatar", pickAvatar);
   pop.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
+    /* v30.8.16: the tap writes ring state before anything else — pickApp /
+       pickAvatar / clearAvatarAccent then paint from that same state. */
     const [kind, hex] = b.dataset.setswatch.split(":");
-    pop.querySelectorAll(`[data-setkind="${kind}"] .pf-swatch`).forEach(x => x.classList.toggle("on", x === b));
+    ringState.kind = kind;
+    ringState.value = hex === "none" ? "" : String(hex).toLowerCase();
+    ringState.none = ringState.value === "";
+    ringState.locked = kind === "avatar" && !ringState.none;
     if (kind === "avatar" && hex === "none") { clearAvatarAccent(); return; }
     if (kind === "app") pickApp(hex); else pickAvatar(hex);
   });
   const followBtn = pop.querySelector("[data-setfollow]");
   if (followBtn) followBtn.onclick = async () => {
+    /* v30.8.16: state + paint FIRST, network second — the ring, note and
+       bubbles move in the tap's tick even on a slow connection; the await
+       below only confirms the save (and the toast still waits for it). */
     const goFollow = myProfile && myProfile.pfaccentfollow === false;
-    /* v30.8.13: from None, Follow app must also restore a colour — clearing
-       follow alone would leave accent === "" (still None), so restore the
-       app accent as the stored pick in the same write. */
     const fromNone = !!(myProfile && myProfile.accent === "");
+    const acc = myAppAccent();
+    if (fromNone) {
+      syncAccentRing(pop, "avatar", acc, false);
+      applyAvAccent({ accent: acc, pfaccentfollow: true });
+    } else {
+      syncAccentRing(pop, "avatar", isHex6(myProfile && myProfile.accent) ? myProfile.accent : acc, goFollow ? false : true);
+      applyAvAccent({ pfaccentfollow: goFollow });
+    }
+    refreshAvNote();
     try {
       if (fromNone) {
-        const acc = myAppAccent();
         await updateDoc(doc(db, "users", email), { accent: acc, pfaccentfollow: true, updatedAt: serverTimestamp() });
-        applyAvAccent({ accent: acc, pfaccentfollow: true });
-        pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + acc));
       } else {
         await updateDoc(doc(db, "users", email), { pfaccentfollow: goFollow, updatedAt: serverTimestamp() });
-        applyAvAccent({ pfaccentfollow: goFollow });
       }
       toast(goFollow ? "Avatar now follows your app accent." : "Avatar accent locked.");
     } catch (err) { toast(errText(err), true); }
