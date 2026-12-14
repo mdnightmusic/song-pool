@@ -552,18 +552,20 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .wn-close{flex:none}
 .wn-foot{display:flex;justify-content:flex-end;padding:12px 20px 18px}
 /* v9.1 verified tick + admin verify rows. */
-.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.08em;color:#1d9bf0;line-height:1}
+/* v30.8.14: badge gets a breath — slightly more gap from the name and ever so slightly smaller (was .08em / 1em). */
+.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.18em;color:#1d9bf0;line-height:1}
 .pf-verified-svg{display:block}
 /* v30.6 fix: the tick rides the text baseline box (vertical-align:middle + a height of one cap-height-ish em) instead of fixed -1px/-2px nudges, so it stays optically centred on the display name and follows whichever typeface is picked - the SVG scales with the name's font-size via em width/height. */
-.pf-verified{width:1em;height:1em;flex:none}
-.pf-verified-svg{width:1em;height:1em}
+.pf-verified{width:.92em;height:.92em;flex:none}
+.pf-verified-svg{width:.92em;height:.92em}
 /* v30.6.1: badge sized off the NAME's own font (cap height), not the
    box — smaller on the big profile head, centred on the text line in
    the pill under any typeface. */
-.pf-verified{vertical-align:-.12em;margin-left:.08em}
+.pf-verified{vertical-align:-.12em;margin-left:.18em}
 /* v30.6.2: nudge the profile-head tick down a touch — at -.06em it still
    read high against the 22px display name; -.14em centres it on the cap line. */
-.pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.72em;height:.72em;vertical-align:-.14em}
+/* v30.8.14: head tick .72em -> .68em (ever so slightly smaller; gap comes from the .18em margin above). */
+.pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.68em;height:.68em;vertical-align:-.14em}
 .pf-pill .pf-name{line-height:1.3}
 .pf-pill .pf-name .pf-verified{vertical-align:-.14em}
 /* v30.8.13: badge hugs the name — in the reshare flex row the literal space
@@ -951,6 +953,11 @@ body.sp-on{padding-bottom:104px}
 .pf-swatches.setsw .pf-swatch-wrap small{font-family:var(--mono);font-size:8.5px;font-weight:700;letter-spacing:.8px;color:var(--mute);text-transform:uppercase}
 .setsw .pf-swatch.on::after{content:"";position:absolute;inset:-6px;border:1px solid var(--line-strong);border-radius:50%;pointer-events:none}
 .setsw .pf-swatch{position:relative}
+/* v30.8.14: Edit profile renders the SAME avatar row as Settings
+   (swatchRowHTML with .setsw). These rules keep the None chip
+   pixel-identical in both places and make its selected state readable. */
+.pf-swatches.setsw .pf-swatch.pf-swatch-none{height:32px;min-height:32px;padding:0 12px}
+.pf-swatches.setsw .pf-swatch.pf-swatch-none.on{border-color:var(--acid);color:var(--ink);border-style:solid}
 
 /* ---------- v30: reshare target box + post flash ---------- */
 .post-reshareof{margin-top:10px;border:1px solid var(--line-strong);border-left:3px solid var(--acid);border-radius:var(--radius-sm);background:rgba(255,255,255,.03);padding:10px 12px;transition:border-color .15s,background .15s}

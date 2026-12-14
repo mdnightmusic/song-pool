@@ -2292,6 +2292,12 @@ async function saveMyProfile(patch) {
   const replaced = [...oldMedia].filter(p => !newMedia.has(p));
   if (replaced.length) { try { await deleteStoredPaths(replaced); } catch (_) {} }
   paintWho();
+  /* v30.8.14: repaint my own bubbles + the open profile page RIGHT NOW, so
+     removing the accent (None) — or any pick — shows instantly on the
+     pill, popovers and profile head. Previously the editor closed and the
+     stale bubble lingered until a realtime snapshot/refresh re-rendered it. */
+  try { repaintMyAvatarBubbles(1); } catch (_) {}
+  try { const pp0 = parts(); if (pp0[0] === "profile" && !pp0[1]) renderMyProfilePage(); } catch (_) {}
   /* v9: repaint the open profile page + profile popover live, so new socials
      and the Main link show immediately — v8 left the stale page under the
      editor until a hard refresh. */
@@ -2742,8 +2748,11 @@ function profileEditorHTML() {
       </div>
       <label style="margin-top:14px">Avatar accent</label>
         <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings — it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
-        <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${p.accent === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}<span class="pf-swatch-wrap"><button type="button" class="pf-swatch pf-swatch-none${p.accent === "" ? " on" : ""}" data-swatch="none" aria-label="Avatar accent: none" title="None" aria-pressed="${p.accent === "" ? "true" : "false"}">None</button><small>None</small></span><span class="setlink-wrap"><button type="button" class="setlink${p.pfaccentfollow === false ? "" : " on"}" id="pfFollowBtn" aria-pressed="${p.pfaccentfollow === false ? "false" : "true"}">${p.pfaccentfollow === false ? "Locked — tap to follow app" : "Following app ✓"}</button></span></span>
-        ${colourPickerHTML("avatar", myAvatarAccent())}
+        /* v30.8.14: Edit profile now renders the avatar row through the exact same
+        swatchRowHTML() Settings uses (labels, .setsw.on ring, None chip,
+        Follow button) — one source of truth, so the two can never drift
+        apart again. */
+        <span id="pfSwatches">${swatchRowHTML("avatar", myAvatarAccent(), p.pfaccentfollow === false)}</span>
       <div class="pf-notif-edit">
         <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
         ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
@@ -2766,6 +2775,8 @@ function openProfileEditor() {
   wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML()}</div>`;
   document.body.appendChild(wrap);
+  /* v30.8.14: shared avatar-row markup → restore the editor Follow id. */
+  const pfFollowEl = wrap.querySelector("[data-setfollow]"); if (pfFollowEl) pfFollowEl.id = "pfFollowBtn";
   const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
   /* v11 drag fix (rewritten — the v10 version never closed on a plain
@@ -2876,21 +2887,22 @@ function openProfileEditor() {
   });
   ["pfBio", "pfLoc", "pfLink"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", paintEditorPreview); });
   SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) el.addEventListener("input", paintEditorPreview); });
-  wrap.querySelectorAll("[data-swatch]").forEach(b => b.onclick = () => {
-    /* v30.8.13: the dashed None chip (data-swatch="none") clears the accent
+  wrap.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
+    /* v30.8.13: the dashed None chip (data-setswatch="avatar:none") clears the accent
        to "" — pickedFollow stays true so the follow button reads honestly,
        and the preview paints the neutral bubble via accent === "". */
-    if (b.dataset.swatch === "none") {
+    /* v30.8.14: shared markup carries data-setswatch="avatar:<hex|none>". */
+    if (b.dataset.setswatch === "avatar:none") {
       pickedAccent = ""; wrap._pickedAccent = pickedAccent;
       pickedFollow = true; wrap._pickedFollow = true;
-      wrap.querySelectorAll("[data-swatch]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      wrap.querySelectorAll("[data-setswatch]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
       const fb2 = $("#pfFollowBtn"); if (fb2) { fb2.textContent = "None — tap to follow app"; fb2.classList.remove("on"); fb2.setAttribute("aria-pressed", "false"); }
       paintEditorPreview();
       return;
     }
-    pickedAccent = b.dataset.swatch; wrap._pickedAccent = pickedAccent;
+    pickedAccent = b.dataset.setswatch.slice("avatar:".length); wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
-    wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x === b));
+    wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x === b));
     const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
   });
@@ -2900,7 +2912,7 @@ function openProfileEditor() {
   wireColourPicker(wrap, "avatar", h => {
     pickedAccent = h; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
-    wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x.dataset.swatch === h));
+    wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + h));
     const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
   });
@@ -2909,7 +2921,7 @@ function openProfileEditor() {
     pickedFollow = true; wrap._pickedFollow = true;
     pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
     pfFollowBtn.textContent = "Following app ✓"; pfFollowBtn.classList.add("on"); pfFollowBtn.setAttribute("aria-pressed", "true");
-    wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x.dataset.swatch === pickedAccent));
+    wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + pickedAccent));
     paintEditorPreview();
   };
   const bannerClearBtn = $("#pfBannerClear");
@@ -3270,8 +3282,17 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.8.13";
+const APP_VERSION = "v30.8.14";
 const WHATS_NEW = [
+  {
+    version: "v30.8.14 — Polish: matching None chips, instant accent removal, leave lands on your projects, verified tick breathes", date: "15 Dec 2026",
+    items: [
+      "<b>Edit profile's None matches Settings exactly.</b> The Avatar accent row in Edit profile now uses the very same picker as Settings — same labels under every swatch, same ring on the picked colour, same None chip and Follow app button. One picker, everywhere.",
+      "<b>Removing your accent shows instantly.</b> Tap None (in Settings or Edit profile) and save — your initials bubble goes plain dark right away on your pill, popovers and profile. No refresh needed to see it.",
+      "<b>Leaving a project lands on your projects.</b> Tap Leave (Team card or bottom of the page) and you drop straight onto the projects dashboard — the project is gone from your list and you&rsquo;re never stranded on its page.",
+      "<b>Verified tick gets a breath.</b> The blue check sits a touch further from the display name and is ever so slightly smaller — clear of the letters, still easy to spot."
+    ]
+  },
   {
     version: "v30.8.13 — Polish: ticks, undo, unread outlines, avatar None, leave + player accent", date: "15 Dec 2026",
     items: [
@@ -3827,6 +3848,17 @@ const hasEditRole = (p, em = email) => ["owner", "admin", "editor"].includes(rol
 const hasManageRole = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
 /* DM-share rights: only projects you own or admin may be sent as a card. */
 const canShareInDm = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
+/* v30.8.14: land on the projects dashboard (home) after leaving a project.
+   renderHome() paints it immediately; the hash is forced to "#/" (the
+   dashboard route — "#/projects" is not a route, it falls through to home).
+   If we are somehow already on "#/", route() is called explicitly so the
+   repaint still happens. Leaving can no longer strand you on a dead page. */
+function goProjectsDashboard() {
+  try { renderHome(); } catch (_) {}
+  try { history.replaceState(null, "", "#/"); } catch (_) {}
+  if (location.hash === "#/" || location.hash === "") { try { route(); } catch (_) {} }
+  else location.hash = "#/";
+}
 /* Notes you may send in a DM: only your own notes. */
 const canShareNoteInDm = (n, em = email) => !!n && String(n.ownerEmail || "").toLowerCase() === String(em || "").toLowerCase();
 
@@ -4037,8 +4069,7 @@ function wireProject(p) {
         admins: (fresh.admins || []).filter(x => x !== email)
       });
       toast(`You left “${fresh.name}”.`);
-      try { history.replaceState(null, "", "#/projects"); } catch (_) {}
-      location.hash = "#/projects";
+      goProjectsDashboard();
     });
   };
   wireColumnResize();
@@ -4727,8 +4758,7 @@ function paintTeam(id) {
       admins: (fresh.admins || []).filter(x => x !== email)
     });
     toast(`You left “${fresh.name}”.`);
-    try { history.replaceState(null, "", "#/projects"); } catch (_) {}
-    location.hash = "#/projects";
+    goProjectsDashboard();
   };
   card.querySelectorAll("[data-leave]").forEach(b => b.onclick = () => { if (confirmClick(b, "Leave?")) run(b, leaveProject); });
   card.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
