@@ -1849,28 +1849,73 @@ async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
     if (typeof keyAtStart !== "undefined" && spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
     const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
     const diag = Math.round((prep.duration || 0)) + "s at " + prep.srcRate + " Hz, " + prep.channels + " ch tracked, peak " + prep.peak.toFixed(3);
-    /* v30.9.14: word chunks ("word" timestamps) group into lyric lines -
-       a new line at each pause, else every ~8 words. Segment chunks (the
-       old shape) map straight through. Music tags like "(upbeat music)"
-       are Whisper describing the backing track, not lyrics - dropped. */
+    /* v30.9.14: word chunks ("word" timestamps) group into lyric lines. Music
+       tags like "(upbeat music)" are Whisper describing the backing track,
+       not lyrics - dropped.
+       v30.9.15 FIX (Commander screenshot: 111 one-word "lines" on a real song),
+       corrected after re-running the model: captured real word chunks prove
+       (a) they carry NO "word" marker and always have a numeric start, so the
+       v30.9.14 guard never matched and grouping never ran at all - every word
+       fell through to the per-word map; and (b) each word END equals the next
+       word START exactly (0.1s rounding), so sub-second "pauses" do not exist
+       in this data - the only usable breath signal is a start-gap >= ~1s.
+       New rule: ANY chunk with a numeric start takes the word lane (segment
+       labels keep the old path via the shape test - multi-word first chunk
+       with a following chunk that starts BEFORE it ends). Breaks land only
+       at start-gaps >= 1.0s, sentence enders after >= 3 words, or the 14-word
+       cap; 1-2 word fragments merge back unless preceded by a >= 2s gap. */
     const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
     const isMusicTag = s => { const slug = slugOf(s); return !slug || /^(music|upbeat music|instrumental|music playing|song playing|background music|intro|outro|interlude|beat|drums?|guitar|piano|verse|chorus|hook|bridge|breakdown|applause|cheering|laughter|singing|humming|whistling|beat drops?|music fades?)/.test(slug) || slug.split(" ").length <= 3 && /music|instrumental|beat|melody|song/.test(slug); };
     const grouped = [];
-    if (chunks.length && chunks[0] && chunks[0].timestamp && (chunks[0].timestamp[0] == null || "word" in chunks[0])) {
-      let cur = null;
-      chunks.forEach(wc => {
+    const firstTs = chunks[0] && chunks[0].timestamp;
+    const startsNumeric = !!(firstTs && firstTs[0] != null && !isNaN(Number(firstTs[0])));
+    const firstWordCount = chunks[0] ? String(chunks[0].text || "").trim().split(/\s+/).filter(Boolean).length : 0;
+    const secondStartsInside = !!(chunks[1] && chunks[1].timestamp && chunks[0].timestamp && chunks[1].timestamp[0] != null && chunks[0].timestamp[1] != null && Number(chunks[1].timestamp[0]) < Number(chunks[0].timestamp[1]));
+    const looksLikeWordLane = startsNumeric && !(firstWordCount > 1 && secondStartsInside);
+    if (chunks.length && looksLikeWordLane) {
+      const words = [];
+      for (const wc of chunks) {
         const wtxt = String(wc.text || "").trim();
-        if (!wtxt) return;
-        const wt = wc.timestamp && wc.timestamp[0] != null ? Number(wc.timestamp[0]) : null;
-        if (!cur) { cur = { t: wt, text: wtxt, lastEnd: wc.timestamp && wc.timestamp[1] != null ? Number(wc.timestamp[1]) : wt, n: 1 }; return; }
-        const gap = wt != null && cur.lastEnd != null ? wt - cur.lastEnd : 0;
-        if (gap > 0.9 || cur.n >= 8) { grouped.push(cur); cur = { t: wt, text: wtxt, lastEnd: wc.timestamp && wc.timestamp[1] != null ? Number(wc.timestamp[1]) : wt, n: 1 }; }
-        else { cur.text += " " + wtxt; cur.lastEnd = wc.timestamp && wc.timestamp[1] != null ? Number(wc.timestamp[1]) : cur.lastEnd; cur.n++; }
-      });
+        if (!wtxt) continue;
+        const wt = wc.timestamp && wc.timestamp[0] != null && !isNaN(Number(wc.timestamp[0])) ? Number(wc.timestamp[0]) : null;
+        words.push({ t: wt, text: wtxt });
+      }
+      let cur = null;
+      for (const w of words) {
+        if (!cur) { cur = { t: w.t, text: w.text, n: 1, lastT: w.t }; continue; }
+        const gap = (w.t != null && cur.lastT != null) ? Math.max(0, w.t - cur.lastT) : 0;
+        const sentenceEnd = /[.!?]["')\]]*$/.test(cur.text);
+        if (gap >= 1.0 || (sentenceEnd && cur.n >= 3) || cur.n >= 14) {
+          grouped.push(cur);
+          cur = { t: w.t, text: w.text, n: 1, lastT: w.t };
+        } else {
+          cur.text += " " + w.text;
+          cur.lastT = w.t != null ? w.t : cur.lastT;
+          cur.n++;
+        }
+      }
       if (cur) grouped.push(cur);
+      /* merge 1-2 word fragments back (a fragment after a >= 2s pause stays
+         its own line - e.g. a lone "Yeah" ad-lib after a breath) */
+      const merged = [];
+      for (const g of grouped) {
+        const prev = merged[merged.length - 1];
+        const pauseBefore = (prev && g.t != null && prev.lastT != null) ? g.t - prev.lastT : 0;
+        if (prev && g.n <= 2 && pauseBefore < 2) {
+          prev.text += " " + g.text;
+          prev.lastT = g.lastT != null ? g.lastT : prev.lastT;
+          prev.n += g.n;
+        } else {
+          merged.push(g);
+        }
+      }
+      grouped.length = 0;
+      for (const g of merged) grouped.push(g);
     }
     if (grouped.length) {
-      spLyrics = grouped.map(g => ({ t: g.t == null ? null : Math.round(g.t * 10) / 10, text: g.text })).filter(l => l.text && !isMusicTag(l.text));
+      spLyrics = grouped.map(g => ({ t: g.t == null ? null : Math.round(g.t * 10) / 10, text: g.text })).filter(l => l.text && !(l.text.trim().split(/\s+/).filter(Boolean).length <= 2 && isMusicTag(l.text)));
+      /* v30.9.15: a tag-shaped WORD or two is still dropped, but a longer line
+         that merely mentions music is a lyric line, not a tag - keep it. */
     } else if (chunks.length) {
       spLyrics = chunks.map(c => ({ t: (c.timestamp && c.timestamp[0] != null) ? Math.round(Number(c.timestamp[0]) * 10) / 10 : null, text: String(c.text || "").trim() })).filter(l => l.text && !isMusicTag(l.text));
     } else if (out && out.text && String(out.text).trim() && !isMusicTag(String(out.text))) {
@@ -5076,8 +5121,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.14";
+const APP_VERSION = "v30.9.15";
 const WHATS_NEW = [
+{
+"version": "v30.9.15 - Transcribed lyrics land as lines, not one word per line",
+"date": "15 Dec 2026",
+"items": [
+"<b>Transcription now gives you proper lyric lines.</b> The first build that heard real songs chunked every word onto its own line (111 lines for one track), because its word-grouping guard never matched the chunks the model actually returns, so every word fell through as its own line. Re-running the transcriber on a song now groups words into real lines - breaks only land on proper breaths, sentence ends, or after a full line of words - so drafts arrive ready to Live-sync instead of needing a word-by-word rebuild. If you already saved a one-word-per-line draft, just transcribe again on the new build."
+]
+},
 {
 "version": "v30.9.14 - Transcription hears real songs at last, and the Peregrine falcon is an easter egg now",
 "date": "15 Dec 2026",

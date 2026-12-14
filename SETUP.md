@@ -1,5 +1,8 @@
 # SONG POOL v29 — setup & update
 
+**What's new in v30.9.15 (transcription lands as proper lyric lines):**
+- The v30.9.14 transcriber heard real songs but put one word per line: its word-grouping guard never matched the chunks the model actually returns, so every word fell through as its own line. Grouping now recognises the real chunk shape and breaks only at breaths of a second or more, sentence ends, or after 14 words, merging tiny fragments back. Re-transcribe any song saved as one-word lines on v30.9.14.
+
 **What's new in v30.9.14 (real-song transcription + Peregrine is just a name now):**
 - **Upload audio to transcribe now hears real songs.** v30.9.13's timestamped Whisper call (`return_timestamps: true`) returned zero chunks on song-shaped audio (intro/music bed/vocals starting mid-file) even when the same model heard every word without timestamps — that is why three different songs all failed with "no lyrics were detected". The editor now uses word-level timestamps grouped into lyric lines, falls back to plain text, and discards music-only tags such as "(upbeat music)".
 - **Naming a project PEREGRINE starts it blank.** The hidden starter pool/checklist is gone; existing saved PEREGRINE projects are untouched. A project actually named Peregrine shows the 🦅 header icon; every other project shows 🎵.
