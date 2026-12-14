@@ -20,7 +20,7 @@ import {
   query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
-  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBytes
+  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBytes, getMetadata
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
 
@@ -1468,79 +1468,132 @@ function spLyricsHighlight() {
     box.querySelectorAll("[data-lyrsync]").forEach(row => row.classList.toggle("sync", Number(row.dataset.lyrsync) === spSyncIdx));
   }
 }
-/* ---- audio-file transcriber (v30.9.1, replaces the 30.9.0 mic helper) ----
-   Runs Transformers.js Whisper (tiny.en) in the browser on the track that
-   is loaded in the player: decodes it to 16kHz PCM and produces timestamped
-   chunks as a rough lyric draft. First run downloads the model (~40 MB)
-   from Hugging Face and caches it; later runs reuse it. The draft lands in
-   the EDITOR only — nothing is saved until Save lyrics. */
+/* ---- audio-file transcriber (v30.9.7: chunked resumable track read) ----
+   Runs Transformers.js Whisper (tiny.en) in the browser on the track
+   loaded in the player. The track bytes now arrive via a resumable
+   1 MB byte-range download (see spReadTrackBytesChunked) instead of
+   one long SDK getBytes() window - v30.9.6 died live with
+   storage/retry-limit-exceeded after ~1 min of reading. The draft
+   lands in the EDITOR only; nothing saves until Save lyrics. */
 let spWhisperPipe = null;
 let spTranscribing = false;
 let spTranscribeStatus = "";
+function spTranscribeReadError(e) {
+  const code = (e && e.code) || "";
+  const msg = (e && e.message) || String(e || "unknown");
+  const both = code + " " + msg;
+  if (/retry-limit/i.test(both)) return "the download timed out before it finished (" + (code || "storage/retry-limit-exceeded") + ") - tap Transcribe audio file again; pieces already downloaded are kept, so a retry resumes instead of starting over";
+  if (/unauthor|unauthenticated|permission/i.test(both)) return "Storage denied the read (" + (code || msg) + ") - check you are signed in and that storage.rules allows the read, then retry";
+  if (/not-found|404/i.test(both)) return "the uploaded file was not found in Storage (" + (code || msg) + ") - it may have been moved; paste or upload lyrics instead";
+  return "could not read the track file (" + (code || msg) + ")";
+}
+function spSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+async function spReadTrackBytesChunked(url, onProgress) {
+  /* v30.9.7: resumable byte-range reader for the track's download URL.
+     getBytes() (SDK) holds the whole download inside one retry window and
+     dies with storage/retry-limit-exceeded on a slow link - seen live on
+     "OFF THE METER" after ~1 min of reading. Here the file is pulled in
+     1 MB Range pieces; each piece has its own short fetch + retries, and
+     bytes already landed are kept, so a stalled piece resumes instead of
+     restarting the download. A server that ignores Range (200) simply
+     returns the whole file on the first piece - used as-is. */
+  const CHUNK = 1024 * 1024;
+  const parts = [];
+  let got = 0;
+  let total = 0;
+  let lastErr = null;
+  let guard = 0;
+  while (true) {
+    if (++guard > 600) throw new Error("track read stalled (too many chunks)");
+    const start = got;
+    const end = total ? Math.min(total - 1, start + CHUNK - 1) : start + CHUNK - 1;
+    let buf = null;
+    let status = 0;
+    for (let attempt = 0; attempt < 4 && buf === null; attempt++) {
+      if (attempt) await spSleep(500 * attempt);
+      try {
+        const resp = await fetch(url, { mode: "cors", credentials: "omit", headers: { Range: "bytes=" + start + "-" + end } });
+        status = resp.status;
+        const cr = resp.headers.get("Content-Range") || "";
+        const m = cr.match(/\/(\d+)\s*$/);
+        if (m) total = parseInt(m[1], 10) || total;
+        if (status === 206 || status === 200) {
+          const b = await resp.arrayBuffer();
+          if (status === 200 && start > 0) return { buf: b, total: total || b.byteLength };
+          buf = b;
+        } else if (status === 416) {
+          buf = new ArrayBuffer(0);
+        } else {
+          lastErr = new Error("HTTP " + status + " while reading the track file");
+        }
+      } catch (e) { lastErr = e; }
+    }
+    if (buf === null) throw lastErr || new Error("track read stalled");
+    if (buf.byteLength) {
+      parts.push(new Uint8Array(buf));
+      got += buf.byteLength;
+    }
+    if (onProgress) { try { onProgress(got, total); } catch (_) {} }
+    if (total && got >= total) break;
+    if (!buf.byteLength) break; /* 416 or empty tail piece: end of file */
+  }
+  const out = new Uint8Array(got);
+  let off = 0;
+  for (const p of parts) { out.set(p, off); off += p.length; }
+  return { buf: out.buffer, total: total || got };
+}
 async function spTranscribeAudioFile() {
   if (spTranscribing) return;
   const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
-    if (!au || !au.src) { toast("Play a song first, then transcribe it.", true); return; } /* v30.9.2: works for singles too */
+  if (!au || !au.src) { toast("Play a song first, then transcribe it.", true); return; } /* v30.9.2: works for singles too */
   const keyAtStart = spLyricKey;
   spTranscribing = true;
-  spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)…";
+  spTranscribeStatus = "Reading the audio track...";
   paintSpLyrics();
+  let actx = null;
   try {
-    /* v30.9.3: the bare .min.js import failed to fetch — load the ESM build
-       via esm.sh (it resolves the package's module entry + WASM paths) and
-       point Transformers.js at the same CDN layout it expects. */
-    /* v30.9.5 patch: esm.sh (and the old @xenova 2.x build) resolve
-       ONNX Runtime's WASM helpers as file: URLs — the exact
-       "The URL must be of scheme file" failure, reproduced headlessly.
-       The official browser build on jsDelivr (@huggingface/transformers
-       3.x, transformers.min.js bundle) imports, loads whisper-tiny.en
-       and transcribes end-to-end in Edge — verified 15 Dec. wasmPaths
-       point at the same CDN layout so the runtime never resolves a
-       local file either. */
-    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm");
-    if (T.env) {
-      T.env.allowLocalModels = false;
-      T.env.allowRemoteModels = true;
-      /* v30.9.6: pin the model host + cache flags explicitly. remoteHost is
-         read live from env vars, so without this the loader can fall back to
-         a relative /models/ path (the "scheme file" / "Failed to fetch"
-         failure when the CDN module never exposes a usable env). */
-      try { T.env.remoteHost = "https://huggingface.co"; } catch (_) {}
-      try { T.env.useBrowserCache = true; } catch (_) {}
-      try { T.env.useWasmCache = true; } catch (_) {}
-      try { T.env.useFS = false; } catch (_) {}
-      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
-      try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
-    }
-    if (!spWhisperPipe) {
-      spTranscribeStatus = "Transcribing this track in your browser — this can take a minute on a long song…";
-      paintSpLyrics();
-      spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
-    }
-    spTranscribeStatus = "Reading the audio track…";
-    paintSpLyrics();
-    /* v30.9.6 (Commander: "process the uploaded file directly from local
-       storage - bypass URL fetching"): fetch() on the download URL was
-       dying (CORS / "Failed to fetch") even though the track plays fine -
-       <audio> streaming is not a CORS-gated read. So the bytes come
-       straight out of OUR Storage bucket via the Firebase SDK instead:
-       resolve this song's stored object (its storagePath, or the path
-       inside its own download URL) and getBytes() it. getBytes returns an
-       ArrayBuffer decoded from the already-uploaded file - no cross-origin
-       fetch, no file: scheme, no URL for the transcriber to chase.
-       Songs uploaded before Storage existed ride in the Firestore doc as a
-       data: URL - decode those locally, they need no network at all.
-       A track living at a truly external URL (not our bucket) falls back
-       to a plain fetch - that is the only URL fetch left, and it only
-       runs where the storage lanes above do not apply. */
     const itemNow = spQueue[spIndex] || {};
     const trackUrl = itemNow.src || au.src || "";
     if (!trackUrl) throw new Error("No audio loaded for this track yet - play it once, then transcribe.");
     let ab = null;
     const storedPath = bucketPathOf(itemNow.storagePath || "") || bucketPathOf(trackUrl);
     if (storageReady() && storedPath) {
-      try { ab = await getBytes(sref(storage, storedPath)); }
-      catch (e) { throw new Error("could not read the track file from storage (" + ((e && e.code) || (e && e.message) || "unknown") + ") - check you are signed in, then retry"); }
+      /* v30.9.7 read order: (1) chunked resumable Range download of the
+         object's own download URL - getDownloadURL/getMetadata are cheap
+         SDK metadata calls, the bytes move in 1 MB pieces that each get
+         their own fetch + retries, so a slow link resumes instead of
+         blowing one long SDK retry window (v30.9.6 died live with
+         storage/retry-limit-exceeded after ~1 min of reading).
+         (2) SDK getBytes() as fallback. (3) pre-Storage data: tracks
+         decode locally. (4) truly external URLs fall back to a plain
+         fetch. A truncated chunked read (shorter than the object size)
+         is discarded, never decoded. */
+      try {
+        const refNow = sref(storage, storedPath);
+        let dlUrl = "";
+        let expected = 0;
+        try { dlUrl = await getDownloadURL(refNow); } catch (_) {}
+        try { const md = await getMetadata(refNow); expected = (md && md.size) || 0; } catch (_) {}
+        if (dlUrl) {
+          let lastPaint = 0;
+          const rd = await spReadTrackBytesChunked(dlUrl, function (gotB, totB) {
+            const now = Date.now();
+            const tot = totB || expected || 0;
+            if (now - lastPaint < 350 && tot && gotB < tot) return;
+            lastPaint = now;
+            spTranscribeStatus = "Reading the audio track..." + (tot ? " " + Math.round((gotB / tot) * 100) + "% (" + (gotB / 1048576).toFixed(1) + " / " + (tot / 1048576).toFixed(1) + " MB)" : " " + (gotB / 1048576).toFixed(1) + " MB");
+            paintSpLyrics();
+          });
+          ab = rd.buf;
+          if (ab && expected && ab.byteLength < expected) ab = null; /* truncated - do not decode a partial file */
+        }
+      } catch (e) { ab = null; }
+      if (!ab) {
+        spTranscribeStatus = "Reading the audio track (retrying via Storage)...";
+        paintSpLyrics();
+        try { ab = await getBytes(sref(storage, storedPath)); }
+        catch (e) { throw new Error(spTranscribeReadError(e)); }
+      }
     }
     if (!ab && /^data:audio\//i.test(trackUrl)) {
       const comma = trackUrl.indexOf(",");
@@ -1555,24 +1608,49 @@ async function spTranscribeAudioFile() {
       if (!resp.ok) throw new Error("could not read the track file (HTTP " + resp.status + ")");
       ab = await resp.arrayBuffer();
     }
+    if (!ab || !ab.byteLength) throw new Error("the uploaded audio file came back empty - paste or upload lyrics instead");
     const AC = window.AudioContext || window.webkitAudioContext;
-    const actx = new AC({ sampleRate: 16000 });
+    actx = new AC({ sampleRate: 16000 });
     let buf;
-    try { buf = await actx.decodeAudioData(ab); } finally { try { actx.close(); } catch (_) {} }
+    try { buf = await actx.decodeAudioData(ab); }
+    catch (e) { throw new Error("could not decode this audio file (" + ((e && e.message) || "decode failed") + ") - the file may be truncated or in an unsupported format"); }
     const pcm = buf.getChannelData(0);
-    spTranscribeStatus = "Transcribing vocals…";
+    spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)...";
+    paintSpLyrics();
+    /* Official +esm build on jsDelivr (esm.sh / @xenova 2.x resolve WASM
+       helpers as file: URLs - the old "URL must be of scheme file" death).
+       Env pinned: remote host, caches, no local FS, CDN WASM, 1 thread. */
+    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm");
+    if (T.env) {
+      T.env.allowLocalModels = false;
+      T.env.allowRemoteModels = true;
+      try { T.env.remoteHost = "https://huggingface.co"; } catch (_) {}
+      try { T.env.useBrowserCache = true; } catch (_) {}
+      try { T.env.useWasmCache = true; } catch (_) {}
+      try { T.env.useFS = false; } catch (_) {}
+      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
+      try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
+    }
+    if (!spWhisperPipe) {
+      spTranscribeStatus = "Loading the transcriber model (first run downloads ~40 MB, then it is cached)...";
+      paintSpLyrics();
+      spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
+    }
+    spTranscribeStatus = "Transcribing vocals...";
     paintSpLyrics();
     const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
-    if (spLyricKey !== keyAtStart) throw new Error("track changed while transcribing — nothing was applied");
+    if (spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
     const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
     if (!chunks.length) throw new Error("no lyrics were detected in this track");
     spLyrics = chunks.map(c => ({ t: Math.round((c.timestamp && c.timestamp[0] ? Number(c.timestamp[0]) : 0) * 10) / 10, text: String(c.text || "").trim() })).filter(l => l.text);
     spSortLyrics();
     spTranscribeStatus = "Draft transcribed (" + spLyrics.length + " lines). Edit the lines, run Live sync to fix timestamps, then Save lyrics.";
-    toast("Transcribed draft ready — edit it, then Save lyrics.");
+    toast("Transcribed draft ready - edit it, then Save lyrics.");
   } catch (e) {
-    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Paste or upload lyrics below instead — nothing was changed.";
-    toast("Audio transcription failed — paste or upload lyrics instead.", true);
+    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Paste or upload lyrics below instead - nothing was changed.";
+    toast("Audio transcription failed - paste or upload lyrics instead.", true);
+  } finally {
+    if (actx) { try { actx.close(); } catch (_) {} }
   }
   spTranscribing = false;
   paintSpLyrics();
@@ -4677,8 +4755,14 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.6";
+const APP_VERSION = "v30.9.7";
 const WHATS_NEW = [
+  {
+    version: "v30.9.7 \u2014 Transcriber download resumes instead of timing out", date: "15 Dec 2026",
+    items: [
+      "<b>Transcribe reads the whole track now.</b> Last build the transcriber got about a minute into reading your song, then gave up with \u201cstorage/retry-limit-exceeded\u201d \u2014 the single long download hit its time limit on a slow link. The track now downloads in small 1 MB pieces with its own retries and a live percentage (\u201cReading the audio track\u2026 43%\u201d), and pieces already downloaded are kept \u2014 if the link hiccups, it resumes where it left off instead of starting again. When the read finishes it decodes the exact uploaded file and feeds it to Whisper, no \u201cURL must be of scheme file\u201d, no \u201cFailed to fetch\u201d. First run still downloads the ~40 MB model once, then it is cached."
+    ]
+  },
   {
     version: "v30.9.6 — Transcriber reads the uploaded file from Storage, bottom-bar pins fixed", date: "15 Dec 2026",
     items: [
