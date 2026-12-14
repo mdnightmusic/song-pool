@@ -1468,7 +1468,7 @@ function spLyricsHighlight() {
     box.querySelectorAll("[data-lyrsync]").forEach(row => row.classList.toggle("sync", Number(row.dataset.lyrsync) === spSyncIdx));
   }
 }
-/* ---- audio-file transcriber (v30.9.9: ranged pieces cached per piece) ----
+/* ---- audio-file transcriber (v30.9.11: upload-a-file lane + shared Whisper core) ----
    Runs Transformers.js Whisper (tiny.en) in the browser, on the track loaded
    in the player. Read lane (v30.9.10): the track's own Storage object is
    downloaded in bounded 1 MB Range pieces, each a SEPARATE short GET stored
@@ -1485,7 +1485,14 @@ function spLyricsHighlight() {
    "storage/retry-limit-exceeded" / "Failed to fetch" deaths of v30.9.6
    and v30.9.8, both of which relied on one long transfer. Tokens in
    Storage download URLs never expire, so cached pieces stay valid. The
-   draft lands in the EDITOR only; nothing saves until Save lyrics. */
+   draft lands in the EDITOR only; nothing saves until Save lyrics.
+   v30.9.11: the primary lane is now Upload audio to transcribe - the
+   Commander picks the track's audio file on their own device and it is
+   transcribed straight from that local file (Musixmatch-style), with NO
+   Storage download at all, after the ranged-read lanes above kept dying
+   instantly ("Failed to fetch") in the live signed-in session. The
+   loaded-track ranged read stays as a secondary lane. Both lanes share
+   spRunWhisperOnBuffer (decode + Whisper). */
 let spWhisperPipe = null;
 let spTranscribing = false;
 let spTranscribeStatus = "";
@@ -1744,6 +1751,78 @@ function spTranscribeErrText(e) {
   if (/HTTP \d+/i.test(msg)) return "could not read the track file (" + msg + ") - check you are signed in, then retry";
   return "could not read the track file (" + (code ? code + " - " : "") + msg + ")";
 }
+async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
+  /* v30.9.11 shared core: decode an in-memory audio buffer and run Whisper,
+     landing the draft in the editor only. Both transcription lanes end here:
+     the uploaded-file lane (a local File's arrayBuffer) and the loaded-track
+     lane (bytes read out of Storage). keyAtStart guards against the track
+     changing underneath a long transcription. */
+  if (!ab || !ab.byteLength) throw new Error("that audio file came back empty - pick the track file again");
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const actx = new AC({ sampleRate: 16000 });
+  try {
+    let buf;
+    try { buf = await actx.decodeAudioData(ab); }
+    catch (e) { throw new Error("could not decode this audio file (" + ((e && e.message) || "decode failed") + ") - the file may be truncated or in an unsupported format (try MP3/WAV/M4A)"); }
+    const pcm = buf.getChannelData(0);
+    spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)...";
+    paintSpLyrics();
+    /* Official +esm build on jsDelivr (esm.sh / @xenova 2.x resolve WASM
+       helpers as file: URLs - the old "URL must be of scheme file" death).
+       Env pinned: remote host, caches, no local FS, CDN WASM, 1 thread. */
+    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm");
+    if (T.env) {
+      T.env.allowLocalModels = false;
+      T.env.allowRemoteModels = true;
+      try { T.env.remoteHost = "https://huggingface.co"; } catch (_) {}
+      try { T.env.useBrowserCache = true; } catch (_) {}
+      try { T.env.useWasmCache = true; } catch (_) {}
+      try { T.env.useFS = false; } catch (_) {}
+      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
+      try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
+    }
+    if (!spWhisperPipe) {
+      spTranscribeStatus = "Loading the transcriber model (first run downloads ~40 MB, then it is cached)...";
+      paintSpLyrics();
+      spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
+    }
+    spTranscribeStatus = "Transcribing vocals...";
+    paintSpLyrics();
+    const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
+    if (typeof keyAtStart !== "undefined" && spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
+    const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
+    if (!chunks.length) throw new Error("no lyrics were detected in this audio - try a clearer vocal recording");
+    spLyrics = chunks.map(c => ({ t: Math.round((c.timestamp && c.timestamp[0] ? Number(c.timestamp[0]) : 0) * 10) / 10, text: String(c.text || "").trim() })).filter(l => l.text);
+    spSortLyrics();
+    spTranscribeStatus = "Draft transcribed from " + sourceLabel + " (" + spLyrics.length + " lines). Edit the lines, run Live sync to fix timestamps, then Save lyrics.";
+    toast("Transcribed draft ready - edit it, then Save lyrics.");
+  } finally {
+    try { actx.close(); } catch (_) {}
+  }
+}
+async function spTranscribeUploadedFile(file) {
+  /* v30.9.11 Musixmatch-style lane: transcribe a LOCAL audio file the
+     Commander picks on their own device. The file is read straight from
+     disk (file.arrayBuffer) - no Storage download, no Cache Storage pieces,
+     no network read of the track at all - so the instant "Failed to fetch"
+     deaths of the ranged-read lane cannot happen here. The draft lands in
+     the editor only; nothing saves until Save lyrics. */
+  if (spTranscribing) return;
+  if (!file) return;
+  const keyAtStart = spLyricKey;
+  spTranscribing = true;
+  spTranscribeStatus = "Reading " + (file.name || "audio file") + " from your device...";
+  paintSpLyrics();
+  try {
+    const ab = await file.arrayBuffer();
+    await spRunWhisperOnBuffer(ab, "your uploaded file" + (file.name ? " " + file.name : ""), keyAtStart);
+  } catch (e) {
+    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Paste or upload lyrics below instead - nothing was changed.";
+    toast("Audio transcription failed - paste or upload lyrics instead.", true);
+  }
+  spTranscribing = false;
+  paintSpLyrics();
+}
 async function spTranscribeAudioFile() {
   if (spTranscribing) return;
   const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
@@ -1752,7 +1831,6 @@ async function spTranscribeAudioFile() {
   spTranscribing = true;
   spTranscribeStatus = "Reading the audio track...";
   paintSpLyrics();
-  let actx = null;
   try {
     const itemNow = spQueue[spIndex] || {};
     const trackUrl = itemNow.src || au.src || "";
@@ -1811,49 +1889,10 @@ async function spTranscribeAudioFile() {
       if (!resp.ok) throw new Error("could not read the track file (HTTP " + resp.status + ")");
       ab = await resp.arrayBuffer();
     }
-    if (!ab || !ab.byteLength) throw new Error("the uploaded audio file came back empty - paste or upload lyrics instead");
-    const AC = window.AudioContext || window.webkitAudioContext;
-    actx = new AC({ sampleRate: 16000 });
-    let buf;
-    try { buf = await actx.decodeAudioData(ab); }
-    catch (e) { throw new Error("could not decode this audio file (" + ((e && e.message) || "decode failed") + ") - the file may be truncated or in an unsupported format"); }
-    const pcm = buf.getChannelData(0);
-    spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)...";
-    paintSpLyrics();
-    /* Official +esm build on jsDelivr (esm.sh / @xenova 2.x resolve WASM
-       helpers as file: URLs - the old "URL must be of scheme file" death).
-       Env pinned: remote host, caches, no local FS, CDN WASM, 1 thread. */
-    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm");
-    if (T.env) {
-      T.env.allowLocalModels = false;
-      T.env.allowRemoteModels = true;
-      try { T.env.remoteHost = "https://huggingface.co"; } catch (_) {}
-      try { T.env.useBrowserCache = true; } catch (_) {}
-      try { T.env.useWasmCache = true; } catch (_) {}
-      try { T.env.useFS = false; } catch (_) {}
-      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
-      try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
-    }
-    if (!spWhisperPipe) {
-      spTranscribeStatus = "Loading the transcriber model (first run downloads ~40 MB, then it is cached)...";
-      paintSpLyrics();
-      spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
-    }
-    spTranscribeStatus = "Transcribing vocals...";
-    paintSpLyrics();
-    const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
-    if (spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
-    const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
-    if (!chunks.length) throw new Error("no lyrics were detected in this track");
-    spLyrics = chunks.map(c => ({ t: Math.round((c.timestamp && c.timestamp[0] ? Number(c.timestamp[0]) : 0) * 10) / 10, text: String(c.text || "").trim() })).filter(l => l.text);
-    spSortLyrics();
-    spTranscribeStatus = "Draft transcribed (" + spLyrics.length + " lines). Edit the lines, run Live sync to fix timestamps, then Save lyrics.";
-    toast("Transcribed draft ready - edit it, then Save lyrics.");
+    await spRunWhisperOnBuffer(ab, "the loaded track", keyAtStart);
   } catch (e) {
-    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Paste or upload lyrics below instead - nothing was changed.";
+    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Try Upload audio to transcribe, or paste or upload lyrics below instead - nothing was changed.";
     toast("Audio transcription failed - paste or upload lyrics instead.", true);
-  } finally {
-    if (actx) { try { actx.close(); } catch (_) {} }
   }
   spTranscribing = false;
   paintSpLyrics();
@@ -1922,7 +1961,7 @@ function paintSpLyrics() {
   let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
     html += `<button type="button" class="small" id="spLyrViewBtn">Done — back to lyrics</button>`;
-    html += `<button type="button" class="small${spTranscribing ? " hot" : ""}" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Transcribe audio file"}</button>`;
+    html += `<button type="button" class="small hot" id="spLyrTranscribeUpload" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Upload audio to transcribe"}</button><button type="button" class="small" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>Transcribe loaded track</button><input type="file" id="spLyrAudioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac" hidden>`;
     html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
     html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
   }
@@ -1933,20 +1972,30 @@ function paintSpLyrics() {
     return;
   }
   if (spTranscribeStatus) html += `<div class="sp-lyr-status">${esc(spTranscribeStatus)}</div>`;
-    html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, or transcribe the audio — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
+    html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, upload audio to transcribe, or transcribe the loaded track — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
   /* v30.9.2: the note next to the paste tools names the save lane for singles. */
     html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
   if (spSyncOn) {
     const cur = spLyrics[spSyncIdx];
         html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line · Enter stamps (Space pauses)</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>⏭ Next line — stamp here</button></div>`;
   }
-  if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Transcribe audio file for a rough draft.</div>`;
+  if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Upload audio to transcribe for a rough draft.</div>`;
     else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
   box.innerHTML = html;
   const viewBtn = box.querySelector("#spLyrViewBtn");
   if (viewBtn) viewBtn.onclick = () => { spLyrOverride = "view"; paintSpLyrics(); };
   const trBtn = box.querySelector("#spLyrTranscribe");
   if (trBtn) trBtn.onclick = () => { void spTranscribeAudioFile(); };
+  const trUpBtn = box.querySelector("#spLyrTranscribeUpload");
+  const trFileEl = box.querySelector("#spLyrAudioFile");
+  if (trUpBtn && trFileEl) trUpBtn.onclick = () => { try { trFileEl.click(); } catch (_) {} };
+  if (trFileEl) trFileEl.onchange = async () => {
+    const f = trFileEl.files && trFileEl.files[0];
+    try { trFileEl.value = ""; } catch (_) {}
+    if (!f) return;
+    if (spTranscribing) { toast("Transcription already running.", true); return; }
+    await spTranscribeUploadedFile(f);
+  };
   const syncBtn = box.querySelector("#spLyrSyncToggle");
   if (syncBtn) syncBtn.onclick = () => {
     spSyncOn = !spSyncOn;
@@ -4958,8 +5007,16 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.10";
+const APP_VERSION = "v30.9.11";
 const WHATS_NEW = [
+{
+    "version": "v30.9.11 — Upload a file to transcribe (Musixmatch-style), and Enter stamps in Live sync",
+    "date": "15 Dec 2026",
+    "items": [
+      "<b>Upload audio to transcribe — pick the file, get the draft.</b> The lyrics editor now leads with an <b>Upload audio to transcribe</b> button: choose the track's audio file from your computer or phone and Song Pool transcribes that exact file into a lyric draft — no downloading the song back out of storage, no re-reading the stream, no “Failed to fetch” before anything even starts. It is the reliable lane, the same way Musixmatch takes your uploaded audio. The file is read on your own device and only the Whisper model (~40 MB, cached after first run) comes from the network; nothing is saved until you tap Save lyrics. The old button is still there as <b>Transcribe loaded track</b> for when you would rather not pick the file again.",
+      "<b>Enter stamps in Live sync.</b> Pressing Enter stamps the highlighted lyric line at the playhead and moves to the next line — same as the big Next-line button — including while a lyric or timestamp box is focused, so you can fix a line and stamp it in one go. Space stays play/pause everywhere, even mid-sync, so pausing never stamps a line by accident."
+    ]
+  },
   {
     "version": "v30.9.10 — Transcribe reads the track again, and Enter stamps in Live sync (Space stays play/pause)",
     "date": "15 Dec 2026",
