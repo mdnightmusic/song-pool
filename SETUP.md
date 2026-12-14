@@ -1,5 +1,10 @@
 # SONG POOL v29 — setup & update
 
+**What's new in v30.9.16 (transcribe buttons tucked away; bottom bar gains shuffle/repeat, volume goes vertical):**
+- The two transcribe buttons (Upload audio to transcribe / Transcribe loaded track) are hidden from the lyrics editor for now while transcription is parked. All transcriber code is untouched underneath — one commented line in the editor renderer brings the buttons back.
+- The compact bottom player bar now carries shuffle and repeat (same state/handlers as the full player). Bar dimensions unchanged: the volume slider sits in a vertical pop-up above the bar (speaker icon toggles it; drag to zero to mute). Full player and inline previews keep their horizontal sliders.
+- Removing a song file (project track file, single, or song post) now evicts it from the player queue too — if it was playing, playback stops/moves to the next track instead of the deleted song playing on from the stale queue entry.
+
 **What's new in v30.9.15 (transcription lands as proper lyric lines):**
 - The v30.9.14 transcriber heard real songs but put one word per line: its word-grouping guard never matched the chunks the model actually returns, so every word fell through as its own line. Grouping now recognises the real chunk shape and breaks only at breaths of a second or more, sentence ends, or after 14 words, merging tiny fragments back. Re-transcribe any song saved as one-word lines on v30.9.14.
 

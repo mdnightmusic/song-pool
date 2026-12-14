@@ -881,6 +881,44 @@ function spLoadItem(item, autoplay) {
     au.play().then(() => { spState.playing = true; paintSpBar(); }).catch(() => { spState.playing = false; paintSpBar(); });
   }
 }
+/* v30.9.16: a song file was removed/deleted (project song, single or post)
+   while it sat in the player queue. The queue item carried the old Storage
+   URL and the <audio> element kept happily streaming it, so the "removed"
+   song played on - and skipping away and back replayed it from the stale
+   queue entry. Purge every queue item for this song: if the removed song
+   is the one loaded, playback stops and the NEXT track takes its place
+   (or the player closes when nothing is left); if it's queued later, it
+   simply leaves the queue. Matches by song identity first, then by src,
+   so both lanes (project song doc id / single+post ids) are covered. */
+function spPurgeQueueForSong(match) {
+  if (!match || !spQueue.length) return;
+  const sameSong = it => (match.songId && it.songId === match.songId)
+    || (match.singleId && it.singleId === match.singleId)
+    || (match.postId && it.postId === match.postId)
+    || (match.src && it.src && it.src === match.src);
+  const hits = spQueue.map((it, i) => sameSong(it) ? i : -1).filter(i => i >= 0);
+  if (!hits.length) return;
+  const wasCurrent = hits.includes(spIndex);
+  const wasPlaying = (() => { const b = $("#spBar"); const a = b && b.querySelector("#spAudio"); return !!(a && !a.paused); })();
+  spQueue = spQueue.filter(it => !sameSong(it));
+  if (!spQueue.length) { hideSpBar(true); return; }
+  if (wasCurrent) {
+    const nextIdx = Math.min(Math.max(spIndex, 0), spQueue.length - 1);
+    spIndex = -1; /* force spLoadItem's src-swap branch */
+    spSetQueue(spQueue.map(it => it.src), spQueue[nextIdx].src);
+    spLoadItem(spQueue[nextIdx], wasPlaying);
+    try { paintSpQueue(); } catch (_) {}
+    return;
+  }
+  /* removed song was elsewhere in the queue: keep the loaded track, fix indices */
+  const curSrc = spQueue.findIndex(it => it.src === spState.src);
+  if (curSrc >= 0) spIndex = curSrc;
+  spPlayOrder = spPlayOrder.filter(pos => !hits.includes(pos)).map(pos => pos - hits.filter(h => h < pos).length);
+  if (spPlayOrder.length !== spQueue.length) spPlayOrder = spQueue.map((_, i) => i);
+  const posOfCur = spPlayOrder.indexOf(spIndex);
+  spOrderPos = posOfCur >= 0 ? posOfCur : spIndex;
+  try { paintSpQueue(); paintSpBar(); } catch (_) {}
+}
 function playSong(src, title, coverUrl) {
   if (!src) return;
     spSetQueue([{ src, title: title || "song", cover: coverUrl || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" }], src);
@@ -899,7 +937,8 @@ function ensureSpBar() {
     <span class="sp-time" id="spTime">0:00 / 0:00</span>
     <span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeek" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsMini"></span><div class="sp-pin-pop" hidden></div></span>
     <button type="button" class="sp-nav" id="spNext" aria-label="Next track">${spIco(SP_NEXT)}</button>
-    <span class="sp-volwrap"><button type="button" class="sp-mute" id="spMute" aria-label="Mute">${spIco(SP_VOL)}</button><span class="sp-volbox"><input type="range" class="sp-vol" id="spVol" min="0" max="100" value="85" step="1" aria-label="Volume"></span></span>
+    <button type="button" class="sp-mode sp-mode-mini" id="spShuffleMini" aria-label="Shuffle" aria-pressed="false">${spIco(SP_SHUFFLE)}</button><button type="button" class="sp-mode sp-mode-mini" id="spRepeatMini" aria-label="Repeat off">${spIco(SP_REPEAT)}</button>
+    <span class="sp-volwrap"><button type="button" class="sp-mute" id="spMute" aria-label="Mute" aria-haspopup="true" aria-expanded="false">${spIco(SP_VOL)}</button><span class="sp-volbox" id="spVolBoxMini" hidden><input type="range" class="sp-vol sp-vol-vert" id="spVol" min="0" max="100" value="85" step="1" aria-label="Volume"></span></span>
     <button type="button" class="sp-expand" id="spExpand" aria-label="Open full player">${spIco(SP_EXPAND)}</button>
     <button type="button" class="sp-close" id="spClose" aria-label="Close player">✕</button>
     <div class="sp-full" id="spFull" hidden>
@@ -1085,12 +1124,21 @@ function wireSpBar(bar) {
     [vol, volF].forEach(v => { if (v && document.activeElement !== v) v.value = String(volPct); if (v) v.style.setProperty("--vfill", volPct + "%"); });
     const sh = bar.querySelector("#spShuffleBtn");
     if (sh) { sh.classList.toggle("on", !!spShuffle); sh.setAttribute("aria-pressed", spShuffle ? "true" : "false"); }
+    const shM = bar.querySelector("#spShuffleMini");
+    if (shM) { shM.classList.toggle("on", !!spShuffle); shM.setAttribute("aria-pressed", spShuffle ? "true" : "false"); }
     const rp = bar.querySelector("#spRepeatBtn");
     if (rp) {
       rp.classList.toggle("on", spRepeat !== "off");
       rp.classList.toggle("one", spRepeat === "one");
       rp.setAttribute("aria-label", spRepeat === "one" ? "Repeat one" : spRepeat === "all" ? "Repeat all" : "Repeat off");
       rp.title = spRepeat === "one" ? "Repeating this track" : spRepeat === "all" ? "Repeat queue" : "Repeat off";
+    }
+    const rpM = bar.querySelector("#spRepeatMini");
+    if (rpM) {
+      rpM.classList.toggle("on", spRepeat !== "off");
+      rpM.classList.toggle("one", spRepeat === "one");
+      rpM.setAttribute("aria-label", spRepeat === "one" ? "Repeat one" : spRepeat === "all" ? "Repeat all" : "Repeat off");
+      rpM.title = spRepeat === "one" ? "Repeating this track" : spRepeat === "all" ? "Repeat queue" : "Repeat off";
     }
     const qbox = bar.querySelector("#spQueue");
     if (qbox) qbox.querySelectorAll("[data-qi]").forEach(row => row.classList.toggle("on", Number(row.dataset.qi) === spIndex));
@@ -1155,20 +1203,48 @@ function wireSpBar(bar) {
   if (n2) n2.onclick = goNext;
   if (p1) p1.onclick = goPrev;
   if (p2) p2.onclick = goPrev;
-  const shBtn = bar.querySelector("#spShuffleBtn");
-  if (shBtn) shBtn.onclick = () => {
+  const toggleShuffle = () => {
     spShuffle = !spShuffle;
     if (spShuffle) spShuffleOrder(spIndex);
     else { spPlayOrder = spQueue.map((_, i) => i); spOrderPos = spIndex; }
     paintSpQueue(); paint();
     toast(spShuffle ? "Shuffle on — the queue plays in a random order." : "Shuffle off — back to tracklist order.");
   };
-  const rpBtn = bar.querySelector("#spRepeatBtn");
-  if (rpBtn) rpBtn.onclick = () => {
+  const shBtn = bar.querySelector("#spShuffleBtn");
+  if (shBtn) shBtn.onclick = toggleShuffle;
+  const shBtnM = bar.querySelector("#spShuffleMini");
+  if (shBtnM) shBtnM.onclick = toggleShuffle;
+  const toggleRepeat = () => {
     spRepeat = spRepeat === "off" ? "all" : spRepeat === "all" ? "one" : "off";
     paintSpQueue(); paint();
     toast(spRepeat === "one" ? "Repeat one — this track loops." : spRepeat === "all" ? "Repeat all — the queue loops." : "Repeat off.");
   };
+  const rpBtn = bar.querySelector("#spRepeatBtn");
+  if (rpBtn) rpBtn.onclick = toggleRepeat;
+  const rpBtnM = bar.querySelector("#spRepeatMini");
+  if (rpBtnM) rpBtnM.onclick = toggleRepeat;
+  /* v30.9.16: compact-bar volume is a vertical pop-up (rises above the bar)
+     so shuffle/repeat fit without widening the bar. The speaker button
+     toggles it; mute itself moves to dragging the slider to zero (the old
+     button click muted). Full player keeps its horizontal slider + mute. */
+  const volWrap = bar.querySelector(".sp-volwrap");
+  const volBoxMini = bar.querySelector("#spVolBoxMini");
+  const setVolPopup = open => {
+    if (!volBoxMini || !muteBtn) return;
+    volBoxMini.hidden = !open;
+    muteBtn.setAttribute("aria-expanded", open ? "true" : "false");
+  };
+  if (muteBtn && volBoxMini) {
+    muteBtn.onclick = ev => {
+      ev.stopPropagation();
+      setVolPopup(volBoxMini.hidden);
+    };
+    volBoxMini.addEventListener("pointerdown", ev => ev.stopPropagation());
+    volBoxMini.addEventListener("click", ev => ev.stopPropagation());
+    bar.addEventListener("pointerdown", ev => {
+      if (!volBoxMini.hidden && volWrap && !volWrap.contains(ev.target)) setVolPopup(false);
+    });
+  }
   if (expandBtn) expandBtn.onclick = () => spOpenFull();
     const resizeBtn = bar.querySelector("#spResizeBtn");
   if (resizeBtn) resizeBtn.onclick = ev => { ev.stopPropagation(); spOpenFull(); }; /* v30.9.2: one resize button toggles full-screen ↔ compact bar */
@@ -2093,7 +2169,11 @@ function paintSpLyrics() {
   let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
     html += `<button type="button" class="small" id="spLyrViewBtn">Done — back to lyrics</button>`;
-    html += `<button type="button" class="small hot" id="spLyrTranscribeUpload" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Upload audio to transcribe"}</button><button type="button" class="small" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>Transcribe loaded track</button><input type="file" id="spLyrAudioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac" hidden>`;
+    /* v30.9.16: transcribe buttons tucked away for now (Commander call -
+       transcription still flaky). ALL the transcriber code below is kept
+       intact; to bring the buttons back, uncomment these two lines and
+       the #spLyrAudioFile input. */
+    // html += `<button type="button" class="small hot" id="spLyrTranscribeUpload" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Upload audio to transcribe"}</button><button type="button" class="small" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>Transcribe loaded track</button><input type="file" id="spLyrAudioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac" hidden>`;
     html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
     html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
   }
@@ -2104,14 +2184,14 @@ function paintSpLyrics() {
     return;
   }
   if (spTranscribeStatus) html += `<div class="sp-lyr-status">${esc(spTranscribeStatus)}</div>`;
-    html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, upload audio to transcribe, or transcribe the loaded track — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
+    html += `<label class="sp-lyr-paste"><span>Paste lyrics or upload a .txt/.lrc — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
   /* v30.9.2: the note next to the paste tools names the save lane for singles. */
     html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
   if (spSyncOn) {
     const cur = spLyrics[spSyncIdx];
         html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line · Enter stamps (Space pauses)</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>⏭ Next line — stamp here</button></div>`;
   }
-  if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Upload audio to transcribe for a rough draft.</div>`;
+  if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above.</div>`;
     else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
   box.innerHTML = html;
   const viewBtn = box.querySelector("#spLyrViewBtn");
@@ -3141,6 +3221,7 @@ function wirePostCards(rootEl, profiles, repaint) {
       await bch.commit();
     } catch (err) { toast(errText(err), true); return; }
     try { await deletePostMedia(gone); } catch (_) {}
+    spPurgeQueueForSong({ postId: id, singleId: (gone && gone.singleId) || "", src: gone ? (gone.audioUrl || gone.dataUrl || "") : "" }); /* v30.9.16: deleting a song post also evicts it from the player queue */
     postRefs.delete(id);
     closePostPopup(); /* v30.3: deleting from inside the popup closes it */
     toast("Post deleted.");
@@ -5121,8 +5202,17 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.15";
+const APP_VERSION = "v30.9.16";
 const WHATS_NEW = [
+{
+"version": "v30.9.16 - Transcribe buttons tucked away for now, shuffle/repeat join the bottom bar (volume goes vertical)",
+"date": "15 Dec 2026",
+"items": [
+"<b>Transcribe buttons are gone from the lyrics editor - for now.</b> Transcription is still flaky, so the two buttons (Upload audio to transcribe, Transcribe loaded track) are hidden while we park that work. Nothing is deleted: the whole transcriber is still in the app untouched underneath, ready to bring back with one small change when it's behaving. Paste, .txt/.lrc upload, Live sync and Save all work exactly as before.",
+"<b>Shuffle and repeat now live in the bottom player bar too.</b> The compact bar gains the same shuffle and repeat buttons the full player has - they drive the same queue, so the state stays in sync everywhere. The bar stays the same size: the volume slider moved into a vertical pop-up above the bar (tap the speaker icon to open it; drag to zero for mute - the full player keeps its sideways slider). Inline preview players are unchanged.",
+"<b>Removing a file now actually removes it from the player.</b> Before, taking a song file off a track (or deleting its single/post) left the player happily playing it - and skipping away and back replayed it too, because the queue still held the old address. Removed songs now leave the queue instantly: if the removed song was playing, playback moves to the next track (or the player closes when nothing is left); if it was queued later, it simply drops out."
+]
+},
 {
 "version": "v30.9.15 - Transcribed lyrics land as lines, not one word per line",
 "date": "15 Dec 2026",
@@ -6174,7 +6264,7 @@ function wireSongStripActions(rootEl, p, canEdit) {
   rootEl.querySelectorAll("[data-song-single]").forEach(b => b.onclick = async () => { await run(b, () => publishSongAsSingle(b.dataset.songSingle)); });
   rootEl.querySelectorAll("[data-song-del]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Remove file?")) return;
-    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); /* v26: Storage file goes too — but only if nothing else (a published single/post) still references it. */ if (gone && gone.storagePath) await deleteStoredPaths([gone.storagePath]); toast("Song file removed."); }
+    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); /* v26: Storage file goes too — but only if nothing else (a published single/post) still references it. */ if (gone && gone.storagePath) await deleteStoredPaths([gone.storagePath]); spPurgeQueueForSong({ songId: b.dataset.songDel, src: gone ? (gone.audioUrl || gone.dataUrl || "") : "" }); /* v30.9.16: a removed file must stop haunting the player queue */ toast("Song file removed."); }
     catch (err) { toast(errText(err), true); }
   });
 }
@@ -7152,6 +7242,7 @@ function wireProfileSections(target, opts = {}) {
     try { await deleteDoc(doc(db, "users", target, "singles", s.id)); } catch (_) {}
     if (s.postId) { try { await deleteDoc(doc(db, "posts", s.postId)); } catch (_) {} }
     await deleteStoredPaths(storagePathsOf([s]));
+    spPurgeQueueForSong({ singleId: s.id, postId: s.postId || "", src: s.audioUrl || s.dataUrl || "" }); /* v30.9.16: stop the player haunting a deleted single */
   };
   const paintSingles = () => {
     if (!singleList) return;

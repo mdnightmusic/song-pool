@@ -1137,6 +1137,42 @@ body.sp-full-open{overflow:hidden}
 .sp-mode.on{color:var(--acc,#d4ff00);border-color:var(--acc,#d4ff00);background:rgba(var(--acc-rgb),.12)}
 .sp-mode.one::after{content:"1";position:absolute;top:-4px;right:-4px;width:15px;height:15px;border-radius:50%;background:var(--acc,#d4ff00);color:#0b0d10;font-size:9.5px;font-weight:800;display:flex;align-items:center;justify-content:center;font-family:var(--mono)}
 .sp-mode:focus-visible{outline:2px solid #fff;outline-offset:2px}
+/* v30.9.16: compact-bar shuffle/repeat at nav size + vertical volume pop-up.
+   Same bar dimensions - the slider now rises above the bar instead of
+   running along it. Scoped to the bottom bar's own wrap so the inline
+   preview players (same .sp-vol class) keep their horizontal slider. */
+.sp-mode-mini{width:32px;height:32px;min-width:32px;min-height:32px}
+.sp-mode-mini svg{width:14px;height:14px}
+.sp-volwrap{position:relative}
+.sp-bar .sp-volbox[hidden]{display:none}
+.sp-bar .sp-volbox{position:absolute;left:50%;bottom:calc(100% + 10px);transform:translateX(-50%);width:34px;height:122px;display:flex;align-items:center;justify-content:center;background:rgba(13,16,23,.96);border:1px solid rgba(var(--acc-rgb),.35);border-radius:999px;box-shadow:0 14px 34px rgba(0,0,0,.5);padding:10px 0;z-index:5}
+.sp-vol-vert{-webkit-appearance:none;appearance:none;writing-mode:vertical-lr;direction:rtl;width:20px;height:100px;background:transparent;border:0!important;box-shadow:none!important;cursor:pointer;margin:0;padding:0!important}
+.sp-vol-vert::-webkit-slider-runnable-track{width:4px;border-radius:99px;background:linear-gradient(to top,var(--acc,#d4ff00) var(--vfill,85%),rgba(255,255,255,.16) var(--vfill,85%))}
+.sp-vol-vert::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:12px;height:12px;border-radius:50%;background:#fff;border:0;margin-top:0;box-shadow:0 1px 5px rgba(0,0,0,.35)}
+.sp-vol-vert::-moz-range-track{width:4px;border-radius:99px;background:rgba(255,255,255,.16)}
+.sp-vol-vert::-moz-range-progress{width:4px;border-radius:99px;background:var(--acc,#d4ff00)}
+.sp-vol-vert::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:0}
+.sp-vol-vert:focus-visible{outline:2px solid var(--acc,#d4ff00);outline-offset:2px;border-radius:99px}
+.sp-bar.is-full .sp-volwrap{display:none}
+/* v30.9.16 phone fit: the compact bar with shuffle/repeat added overflowed
+   narrow screens (speaker/expand/close ran off the right edge - the bar was
+   already tight before). At or below 640px the COMPACT bar becomes two rows:
+   row 1 play/title/close, row 2 seek full-width + transport + modes +
+   volume. Desktop/tablet keep the one-row bar at the same dimensions; the
+   full player is untouched (:not(.is-full)). Proven in proof phone-B. */
+@media (max-width:640px){
+  .sp-bar:not(.is-full){flex-wrap:wrap;row-gap:6px;border-radius:22px}
+  .sp-bar:not(.is-full)>.sp-play{order:1}
+  .sp-bar:not(.is-full)>.sp-bar-meta{order:2;flex:1 1 auto}
+  .sp-bar:not(.is-full)>.sp-close{order:3}
+  .sp-bar:not(.is-full)>.sp-seekwrap{order:4;flex:1 1 100%;min-width:0}
+  .sp-bar:not(.is-full)>.sp-nav{order:5}
+  .sp-bar:not(.is-full)>.sp-time{order:6}
+  .sp-bar:not(.is-full)>.sp-mode{order:7}
+  .sp-bar:not(.is-full)>.sp-volwrap{order:8}
+  .sp-bar:not(.is-full)>.sp-expand{order:9}
+  body.sp-on{padding-bottom:170px}
+}
 .sp-volrow{display:flex;align-items:center;gap:10px;margin-top:12px;max-width:340px}
 .sp-vollabel{font-family:var(--mono);font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);flex:0 0 auto}
 .sp-volfull{flex:1 1 auto}
