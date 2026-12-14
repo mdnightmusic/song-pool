@@ -65,6 +65,9 @@ nav a{color:var(--mute);text-decoration:none;font-family:var(--mono);font-weight
 nav a:hover{color:var(--ink);border-color:var(--line-strong);background:rgba(242,242,233,.05);transform:translateY(-1px)}
 nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
 .navcount{background:var(--cut);color:#fff;font-size:10.5px;font-weight:800;padding:1px 6px;margin-left:5px;border-radius:2px;vertical-align:2px;font-family:var(--mono)}
+/* v30.8 Batch 1: admin badge + team role picker */
+.badge.admin{background:var(--acid);border-color:var(--acid);color:#0a0a0b}
+.team-role-sel{font-family:var(--mono);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;background:var(--card2);color:var(--ink);border:1px solid var(--line-strong);border-radius:2px;padding:5px 6px;cursor:pointer}
 .who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--mute);min-width:0}
 .who span{overflow-wrap:anywhere}
 

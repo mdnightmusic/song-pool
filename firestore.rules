@@ -181,6 +181,32 @@ service cloud.firestore {
       return approved() && exists(/databases/$(database)/documents/projects/$(pid))
         && (proj(pid).owner == me() || me() in proj(pid).get("editors", []));
     }
+    // v30.8 Batch 1: project Admin — Editor powers plus team management
+    // (invite/remove, role changes) and DM send rights for this project.
+    // `admins` is a new array on the project doc; older projects omit it.
+    function isProjectAdmin(pid) {
+      return approved() && exists(/databases/$(database)/documents/projects/$(pid))
+        && (proj(pid).owner == me() || me() in proj(pid).get("admins", []));
+    }
+    // Bounds what a non-owner team update may do (set algebra — Firestore
+    // rules have no loops). `hasAll` proves the RECEIVER contains the
+    // argument, so:
+    //   newAdmins ⊇ oldAdmins  -> no existing admin was removed/demoted
+    //   newMembers ⊇ oldAdmins -> no existing admin lost membership
+    //   newMembers ⊇ newEditors / newAdmins (role holders stay members)
+    // The admin lane adds: only the owner may grow the admin list
+    // (oldAdmins ⊇ newAdmins), written inline in the project match below.
+    function roleSetsBounded(pid) {
+      let newAdmins = request.resource.data.get("admins", []);
+      let oldAdmins = proj(pid).get("admins", []);
+      let newMembers = request.resource.data.get("members", []);
+      let newEditors = request.resource.data.get("editors", []);
+      return newAdmins.hasAll(oldAdmins)
+        && newMembers.hasAll(oldAdmins)
+        && newMembers.hasAll(newEditors)
+        && newMembers.hasAll(newAdmins)
+        && request.resource.data.owner == proj(pid).owner;
+    }
 
     // ---- allowlist/{email} -------------------------------------------------
     match /allowlist/{em} {
@@ -377,13 +403,23 @@ service cloud.firestore {
         && request.resource.data.owner == me()
         && me() in request.resource.data.members;
       // Owner: anything except changing who owns it.
+      // Admin: team management only — members/editors/admins, and may not
+      // strip another admin (owner-only) or grant admin (owner-only).
       // Editor: may update members/editors (team invites, "Send project"),
       // but NOT the owner field or anything else.
       allow update: if (isProjectOwner(pid)
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
-          || (isProjectEditor(pid)
+          || (isProjectAdmin(pid)
+            && !isProjectOwner(pid)
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(["members", "editors"]));
+                 .hasOnly(["members", "editors", "admins"])
+            && proj(pid).get("admins", []).hasAll(request.resource.data.get("admins", []))
+            && roleSetsBounded(pid))
+          || (isProjectEditor(pid)
+            && !isProjectAdmin(pid)
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(["members", "editors"])
+            && roleSetsBounded(pid));
       allow delete: if isProjectOwner(pid);
 
       // Live tracklist — only the owner writes directly.
@@ -428,15 +464,31 @@ service cloud.firestore {
       // conversation list. The participants check is the real boundary;
       // single-doc reads and message reads still require inDm().
       allow list: if approved() && me() in resource.data.participants;
+      // Batch 1: two DISTINCT participants — a self-thread (same email
+      // twice) can never be created, so it can never open anywhere.
       allow create, update: if approved() && inDm(dmId)
         && me() in request.resource.data.participants
-        && request.resource.data.participants.size() == 2;
+        && request.resource.data.participants.size() == 2
+        && request.resource.data.participants[0] != request.resource.data.participants[1];
       allow delete: if false;
 
+      // Batch 1: only project owners/admins may send a project card, and
+      // only note owners may send a note card (read inline here — a nested
+      // get() helper inside this match broke the deployed rules once).
+      function dmSendAllowed() {
+        let t = request.resource.data.get("type", "text");
+        return t == "text" || t == "file"
+          || (t == "project" && exists(/databases/$(database)/documents/projects/$(request.resource.data.projectId))
+              && (proj(request.resource.data.projectId).owner == me()
+                  || me() in proj(request.resource.data.projectId).get("admins", [])))
+          || (t == "note" && exists(/databases/$(database)/documents/notes/$(request.resource.data.noteId))
+              && get(/databases/$(database)/documents/notes/$(request.resource.data.noteId)).data.ownerEmail.lower() == me().lower());
+      }
       match /messages/{mid} {
         allow read: if approved() && inDm(dmId);
         allow create: if approved() && inDm(dmId)
-          && request.resource.data.from == me();
+          && request.resource.data.from == me()
+          && dmSendAllowed();
         allow update, delete: if false;
       }
     }

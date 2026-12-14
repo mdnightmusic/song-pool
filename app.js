@@ -112,15 +112,30 @@ function subLabel(em, profiles = {}) {
   const name = displayLabel(em, profiles);
   return name && name !== em ? em : "";
 }
-/* v30.8: what shows under a display name on profile heads. Owner pref
-   sprefs.showEmailLine: false (default) -> @handle; true -> the email.
-   Defined here (before DEFAULT_SPREFS) as a plain read of the stored
-   sprefs map so it works even before mySprefs exists. */
+/* v30.8 Batch 1: what shows under a display name on profile heads is
+   ALWAYS the @handle now. The old "Show email under my name" toggle
+   (sprefs.showEmailLine) is removed — emails stay private. */
 function headSubline(em, pr) {
-  const showEmail = !!(pr && pr.sprefs && pr.sprefs.showEmailLine === true);
-  if (showEmail) return em;
   const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : handleOf(em, pr ? { [em]: pr } : {});
   return h || em;
+}
+/* v30.8 Batch 1: self-DM is blocked entirely. A thread with yourself can
+   never be created or opened (the mobile self-thread bug), and the composer
+   never suggests you. Guards live on every entry point below. */
+const isSelfDm = em => !!(em && String(em).toLowerCase() === String(email || "").toLowerCase());
+/* Resolve a typed @handle (or pasted email, legacy) to a profile email
+   using the loaded directory. Returns "" when nobody matches. */
+function emailForHandle(raw, profiles = {}) {
+  const q = String(raw || "").trim().toLowerCase().replace(/^@/, "");
+  if (!q) return "";
+  if (/^\S+@\S+\.\S+$/.test(q)) return q;
+  for (const [em, u] of Object.entries(profiles || {})) {
+    const h = normHandle((u && u.handle) || "");
+    if (h && h === q) return String(u.email || em).toLowerCase();
+    const eff = effectiveHandle(u, em);
+    if (eff && eff === q) return String(u.email || em).toLowerCase();
+  }
+  return "";
 }
 /* Main link: accept a full URL or a bare domain ("instagram.com/@you").
    v8 only rendered values starting with https://, so bare domains typed into
@@ -1609,14 +1624,24 @@ function splitsFor(r) {
 /* Per-project split rules (stored on the project doc as splitRules).
    Defaults reproduce the original math: artist 50 solo / 25 with a feature,
    feature 25, producers take whatever is left. */
-const DEFAULT_SPLIT_RULES = { artist: "mdnight", artistPct: 50, artistFeatPct: 25, featPct: 25 };
+/* v30.8 Batch 1: the default artist is the project creator's @handle
+   (without the @), not a hardcoded name. splitRulesFor falls back to this
+   so existing projects keep working; new projects store the creator's
+   handle explicitly and it stays editable in Split rules. */
+const DEFAULT_SPLIT_RULES = { artist: "", artistPct: 50, artistFeatPct: 25, featPct: 25 };
+function defaultArtistFor(p) {
+  if (p && p.splitRules && String(p.splitRules.artist || "").trim()) return String(p.splitRules.artist).trim();
+  const pr = (p && p.owner && p.owner === email && myProfile) ? myProfile : null;
+  const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? String(pr.handle).toLowerCase() : normHandle(handleOf(p && p.owner ? p.owner : email).replace(/^@/, ""));
+  return h || "artist";
+}
 function rulePct(v, dflt) {
   const n = parseFloat(v);
   return (isFinite(n) && n >= 0 && n <= 100) ? n : dflt;
 }
 function splitRulesFor(p) {
   const r = (p && p.splitRules && typeof p.splitRules === "object") ? p.splitRules : {};
-  const artist = String(r.artist || "").trim() || DEFAULT_SPLIT_RULES.artist;
+  const artist = String(r.artist || "").trim() || defaultArtistFor(p);
   const artistPct = rulePct(r.artistPct, DEFAULT_SPLIT_RULES.artistPct);
   const artistFeatPct = rulePct(r.artistFeatPct, DEFAULT_SPLIT_RULES.artistFeatPct);
   const featPct = rulePct(r.featPct, DEFAULT_SPLIT_RULES.featPct);
@@ -1721,14 +1746,13 @@ const FONTS = [
   { key: "syne", label: "Syne", stack: '"Syne",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' }
 ];
 const fontOf = k => FONTS.find(f => f.key === k) || FONTS[0];
-const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, hideEmails: false, showEmailLine: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
+const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, hideEmails: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
 function sprefsOf(p) {
   const src = (p && (p.sprefs || p)) || {};
   return {
     reduceMotion: src.reduceMotion === true,
     compactPosts: src.compactPosts === true,
     hideEmails: src.hideEmails === true,
-    showEmailLine: src.showEmailLine === true,
     confirmDeletes: src.confirmDeletes !== false,
     defaultTab: ["posts", "singles", "notes"].includes(src.defaultTab) ? src.defaultTab : "posts",
     font: FONTS.some(f => f.key === src.font) ? src.font : "grotesk"
@@ -2975,7 +2999,6 @@ function openSettingsPop() {
       ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
       ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
       ${tgl("hideEmails", "Hide emails on posts", "Bylines show @handle names instead of raw email addresses.", sp.hideEmails)}
-      ${tgl("showEmailLine", "Show email under my name", "Off (default): your @handle sits under your display name on profiles. On: your email shows there instead — your choice, per account.", sp.showEmailLine)}
       ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
@@ -3075,13 +3098,12 @@ function openSettingsPop() {
       const next = { ...mySprefs(), [key]: on };
       applySprefs(next);
       await persist({ sprefs: next });
-      /* v30.6: the settings popup must never re-route — it opened over
-         the current page, and a route() would rebuild that page behind
-         it mid-tap. The toggle already painted itself + applied the
-         pref live; the page underneath picks the change up on its next
-         natural paint. (The old guard checked #/settings, which this
-         popup no longer sets.) */
-      if ((key === "hideEmails" || key === "showEmailLine") && !document.getElementById("settingsPop")) { try { route(); } catch (_) {} }
+      /* v30.6 (kept): the settings popup must never re-route — it opened
+         over the current page, and a route() would rebuild that page
+         behind it mid-tap. The toggle already painted itself + applied
+         the pref live; the page underneath picks the change up on its
+         next natural paint. No re-route on ANY toggle, hideEmails
+         included (v30.8 removed the special case). */
     }
   });
   pop.querySelectorAll("[data-setfont]").forEach(b => b.onclick = async () => {
@@ -3111,7 +3133,7 @@ const WHATS_NEW = [
       "<b>Display names can repeat now.</b> Only the <b>@handle</b> is unique — like Instagram and X, two members can share a display name and their @handles tell them apart. The old \u201cname already taken\u201d block on Save profile is gone (the empty-name, too-long and no-@ guards stay).",
       "<b>Banner crop + resizer.</b> Edit profile → Banner now has a <b>Frame</b> slider and a draggable preview: drag to move the picture in the frame, slide to zoom/resize it. Your framing saves with your profile and shows the same on your own and your public profile — tune your CURRENT banner without re-uploading. (And the stray uniqueness helper line under Display name is gone too — names can repeat, @handles can't.)",
       "<b>Banners come out crisp now.</b> Banner uploads were being shrunk to 1200px on the long side and re-saved at lower quality, so on wide screens the browser had to stretch that small file back up — the pixelated look. Banners now upload at up to 2560px at higher quality, so the browser downscales a sharp image instead of upscaling a soft one. Re-upload your banner once to get the sharper version; your current banner stays as it is until you replace it.",
-      "<b>New profile-subtitle toggle.</b> Settings → <b>Show email under my name</b>: off by default, so your <b>@handle</b> sits under your display name on profile heads; turn it on and your email shows there instead. Your choice, per account — other people see whichever you picked.",
+      "<b>Profiles always show your @handle.</b> The old “Show email under my name” setting is gone — your @handle sits under your display name for everyone, and your email stays private.",
       "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged."
     ]
   },
@@ -3394,7 +3416,7 @@ function renderLayout() {
       <nav>
         <a href="#/" data-nav="home">Projects</a>
         <a href="#/friends" data-nav="friends">Friends<span class="navcount" id="navFriends" style="display:none">0</span></a>
-        <a href="#/messages" data-nav="messages">Messages</a>
+        <a href="#/messages" data-nav="messages">Messages<span class="navcount" id="navMessages" style="display:none">0</span></a>
         <a href="#/notes" data-nav="notes">Notes</a>
         ${access === "admin" ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}
       </nav>
@@ -3418,6 +3440,7 @@ function renderLayout() {
     pill.setAttribute("aria-expanded", wasOpen ? "false" : "true");
   };
   wireBellBadge();
+  wireDmBadge();
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
     el.style.display = snap.empty ? "none" : ""; el.textContent = snap.size;
@@ -3434,6 +3457,51 @@ function paintBellBadge() {
 function wireBellBadge() {
   const stop = onSnapshot(query(collection(db, "users", email, "notifications"), where("read", "==", false)), snap => {
     bellUnread = snap.size; paintBellBadge();
+  }, () => {});
+  navUnsub.push(stop);
+}
+/* ---------- v30.8 Batch 1: live unread count on the MESSAGES tab ----------
+   Unread = messages in your threads from the other person that arrived
+   after you last opened that thread. Tracked per-thread in localStorage
+   (last-read timestamp per partner) so opening a chat clears just that
+   thread. The dms listener is already live on the Messages page; this
+   nav listener keeps the badge current from anywhere on the site. */
+let dmUnread = 0;
+function dmReadMap() {
+  try { return JSON.parse(localStorage.getItem(`sp_dmread_${email || "anon"}`) || "{}") || {}; } catch (_) { return {}; }
+}
+function markDmRead(other) {
+  if (!other || isSelfDm(other)) return;
+  try {
+    const m = dmReadMap();
+    m[String(other).toLowerCase()] = Date.now();
+    localStorage.setItem(`sp_dmread_${email || "anon"}`, JSON.stringify(m));
+  } catch (_) {}
+  paintDmBadge();
+}
+function paintDmBadge() {
+  const el = $("#navMessages"); if (el) {
+    el.style.display = dmUnread > 0 ? "" : "none";
+    el.textContent = dmUnread > 99 ? "99+" : String(dmUnread);
+  }
+  const tEl = $("#dmUnreadTotal"); if (tEl) tEl.textContent = dmUnread > 0 ? `(${dmUnread > 99 ? "99+" : dmUnread} unread)` : "";
+}
+function wireDmBadge() {
+  const stop = onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
+    const read = dmReadMap();
+    let n = 0;
+    snap.docs.forEach(d => {
+      const t = d.data();
+      const other = (t.participants || []).find(x => x !== email);
+      if (!other || isSelfDm(other)) return;
+      const updated = t.updatedAt && t.updatedAt.toMillis ? t.updatedAt.toMillis() : (t.updatedAt && t.updatedAt.seconds ? t.updatedAt.seconds * 1000 : 0);
+      const seen = Number(read[String(other).toLowerCase()]) || 0;
+      /* Opening the thread you're looking at counts as read. */
+      const onThisChat = location.hash.startsWith("#/messages/" + encodeURIComponent(other));
+      if (updated > seen && !onThisChat) n++;
+    });
+    dmUnread = n;
+    paintDmBadge();
   }, () => {});
   navUnsub.push(stop);
 }
@@ -3576,8 +3644,20 @@ function onProjects(mode = "full") {
   }
   else if (p[0] !== "admin") paintProjectList();
 }
-const roleOf = (p, em = email) => p.owner === em ? "owner" : (p.editors || []).includes(em) ? "editor" : "viewer";
+/* v30.8 Batch 1: roles are owner > admin > editor > viewer.
+   `admins` is a new array on the project doc; ids match editors/viewers. */
+const roleOf = (p, em = email) => p.owner === em ? "owner" : (p.admins || []).includes(em) ? "admin" : (p.editors || []).includes(em) ? "editor" : "viewer";
 const isMember = (p, em = email) => (p.members || []).includes(em) || p.owner === em;
+/* Editor-level powers (edit content, propose changes, send projects/notes
+   in DMs) are held by owner, admin and editor. */
+const hasEditRole = (p, em = email) => ["owner", "admin", "editor"].includes(roleOf(p, em));
+/* Team-management powers (invite/remove, change roles) are held by owner
+   and admins only. */
+const hasManageRole = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
+/* DM-share rights: only projects you own or admin may be sent as a card. */
+const canShareInDm = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
+/* Notes you may send in a DM: only your own notes. */
+const canShareNoteInDm = (n, em = email) => !!n && String(n.ownerEmail || "").toLowerCase() === String(em || "").toLowerCase();
 
 /* ---------- home ---------- */
 function renderHome() {
@@ -3594,7 +3674,8 @@ function renderHome() {
   $("#np").onsubmit = ev => { ev.preventDefault(); run($("#np button"), async () => {
     const name = $("#pname").value.trim(); if (!name) return;
     try {
-      const ref = await addDoc(collection(db, "projects"), { name, owner: email, members: [email], editors: [email], createdAt: serverTimestamp() });
+      const artist = defaultArtistFor({ owner: email });
+      const ref = await addDoc(collection(db, "projects"), { name, owner: email, members: [email], editors: [email], admins: [], splitRules: { artist, artistPct: 50, artistFeatPct: 25, featPct: 25 }, createdAt: serverTimestamp() });
       location.hash = "#/p/" + ref.id;
     } catch (err) { toast(errText(err), true); }
   }); };
@@ -3638,7 +3719,7 @@ function renderProject(id) {
        so wireTarget(p, r) at the bottom threw ReferenceError every paint and the
        ✎ edit button was never wired — the real reason it "did nothing"). */
     var r = roleOf(p);
-    const canEdit = r === "owner" || r === "editor";
+    const canEdit = r === "owner" || r === "admin" || r === "editor";
     view.innerHTML = `
       <a class="back" href="#/">← All projects</a>
       <div class="pj-head">
@@ -3859,7 +3940,7 @@ function wireSongStripActions(rootEl, p, canEdit) {
 function paintProjectSongs() {
   const slot = $("#projectSongsSlot"); if (!slot) return;
   const p = curProject(); if (!p) return;
-  const r = roleOf(p), canEdit = r === "owner" || r === "editor";
+  const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const orphans = pj.songs.filter(s => !s.trackId || !trackById(s.trackId));
   /* v20: ONE dropdown drives the whole card (the Commander's screenshot: the
      pick said INTRO while the block underneath showed OFF THE METER).
@@ -3903,7 +3984,7 @@ function paintProjectSongs() {
       const { _file, ...cleanPrep } = prepared; const docData = { ...cleanPrep, title, trackId: trackId || null, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() };
       /* v20: keep the picker exactly where the upload landed. */
       pj.songPick = trackId || "__none";
-      if (roleOf(p) === "owner" || roleOf(p) === "editor") {
+      if (hasEditRole(p)) {
         await addDoc(collection(db, "projects", p.id, "songs"), docData);
         toast(track ? `Attached to "${track.t}".` : "Song file added.");
       } else {
@@ -3916,7 +3997,7 @@ function paintProjectSongs() {
 function paintProjectCover() {
   const slot = $("#projCoverSlot"); if (!slot) return;
   const p = curProject(); if (!p) return;
-  const canEdit = roleOf(p) === "owner" || roleOf(p) === "editor";
+  const canEdit = hasEditRole(p);
   slot.innerHTML = `<div class="projcover-edit">${coverHTML(p)}
     <div class="grow" style="min-width:200px"><b>Project cover</b><div class="note" style="margin:2px 0 0">One cover for the whole project — shown here and in your project list.</div></div>
     ${canEdit ? `<input type="text" id="projCoverUrl" placeholder="Cover image URL…" value="${esc(p.coverURL || "")}" style="flex:1;min-width:180px" aria-label="Project cover URL">
@@ -3945,7 +4026,7 @@ function paintProjectCover() {
   const saveCoverUrl = async url => {
     const clean = safeUrl(String(url || "").trim());
     if (!clean) { toast("Paste an image URL (https://…) or use Upload image — your current cover is unchanged.", true); return false; }
-    if (roleOf(p) === "editor") {
+    if (roleOf(p) === "editor" || roleOf(p) === "admin") {
       await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: clean }, summary: "Set project cover" });
       return true;
     }
@@ -4003,7 +4084,7 @@ function downloadText(name, type, text) {
 function paintTracks() {
   const tb = $("#rows"); if (!tb) return;
   const p = curProject(); if (!p) return;
-  const r = roleOf(p), canEdit = r === "owner" || r === "editor";
+  const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const pendingIds = new Set(pj.proposals.filter(x => x.trackId).map(x => x.trackId));
   if (!pj.tracks.length) {
     tb.innerHTML = `<tr><td colspan="11"><div class="empty">${p.owner === email && String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Loading the original PEREGRINE pool…" : "Pool is empty."}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
@@ -4054,7 +4135,7 @@ async function saveTrackField(p, row, key, value) {
   if (r === "owner") {
     try { await updateDoc(doc(db, "projects", p.id, "tracks", row.id), { ...data, updatedBy: email, updatedAt: serverTimestamp() }); }
     catch (err) { toast(errText(err), true); }
-  } else if (r === "editor") {
+  } else if (r === "editor" || r === "admin") {
     await submitProposal(p, { type: "edit", trackId: row.id, data: { t: row.t||"", p: row.p||"", f: row.f||"", bpm: row.bpm||"", k: row.k||"", len: row.len||"", s: row.s||"", pick: row.pick||"Maybe" }, summary: `Edit “${row.t || "track"}” — ${key} → “${value || "—"}”` });
   }
 }
@@ -4209,14 +4290,14 @@ async function saveChecklist(p, next, opts = {}) {
   if (r === "owner") {
     try { await updateDoc(doc(db, "projects", p.id), { checklist: clean, checklistTitle: title }); toast("Checklist saved."); }
     catch (err) { toast(errText(err), true); }
-  } else if (r === "editor") {
+  } else if (r === "editor" || r === "admin") {
     await submitProposal(p, { type: "checklist", trackId: null, data: { checklist: clean, checklistTitle: title }, summary });
   }
 }
 function paintSplitRules() {
   const view = $("#splitRulesView"); if (!view) return;
   const p = curProject(); if (!p) return;
-  const r = roleOf(p), canEdit = r === "owner" || r === "editor";
+  const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const R = splitRulesFor(p);
   view.innerHTML = `
     <div><b>1 producer</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} · producer ${+R.prodPct.toFixed(1)}</span></div>
@@ -4267,14 +4348,14 @@ async function saveSplitRules(p, rules) {
   if (r === "owner") {
     try { await updateDoc(doc(db, "projects", p.id), { splitRules: rules }); toast("Split rules saved."); }
     catch (err) { toast(errText(err), true); }
-  } else if (r === "editor") {
+  } else if (r === "editor" || r === "admin") {
     await submitProposal(p, { type: "splitRules", trackId: null, data: { splitRules: rules }, summary: `Split rules → ${rules.artist} ${rules.artistPct}% solo, ${rules.artistFeatPct}% + feature ${rules.featPct}%` });
   }
 }
 function paintChecklist() {
   const el = $("#checklist"); if (!el) return;
   const p = curProject(); if (!p) return;
-  const r = roleOf(p), canEdit = r === "owner" || r === "editor";
+  const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const items = currentChecklist(p);
   const titleEl = $("#checkTitle"); if (titleEl) titleEl.textContent = checklistTitleFor(p);
   const scopeEl = $("#checkScope");
@@ -4377,7 +4458,7 @@ async function decideProposal(p, propId, approve) {
       else if (pr.type === "edit" && pr.trackId) await updateDoc(doc(db, "projects", p.id, "tracks", pr.trackId), { ...pr.data, updatedBy: pr.by, updatedAt: serverTimestamp() });
       else if (pr.type === "delete" && pr.trackId) await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId));
       else if (pr.type === "checklist") await updateDoc(doc(db, "projects", p.id), { checklist: pr.data.checklist || [], checklistTitle: pr.data.checklistTitle || checklistTitleFor(p) });
-      else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || DEFAULT_SPLIT_RULES });
+      else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || { artist: defaultArtistFor(p), artistPct: 50, artistFeatPct: 25, featPct: 25 } });
       else if (pr.type === "songfile") await addDoc(collection(db, "projects", p.id, "songs"), { ...pr.data, trackId: pr.trackId || null, createdAt: serverTimestamp() });
       else if (pr.type === "cover") await updateDoc(doc(db, "projects", p.id), { coverURL: pr.data.coverURL || "" });
       else if (pr.type === "target") await updateDoc(doc(db, "projects", p.id), { targetMin: pr.targetMin, targetMax: pr.targetMax, updatedBy: pr.byEmail, updatedAt: serverTimestamp() });
@@ -4402,11 +4483,21 @@ function paintTeam(id) {
     teamProfilesFor = loadKey;
     teamProfilesPromise = loadProfiles().then(m => { teamProfiles = m; if ($("#teamCard") && $("#view") && $("#view").dataset.pid === id) paintTeam(id); }).catch(() => { teamProfilesPromise = null; });
   }
+  const canManage = hasManageRole(p);
   const rows = (p.members || []).map(m => {
     const mr = roleOf(p, m), self = m === email;
     const nm = displayLabel(m, teamProfiles);
-    return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div><span class="badge ${mr}">${mr}</span>
-      ${r === "owner" && m !== p.owner ? `<button class="small" data-role="${esc(m)}">${mr === "editor" ? "Make viewer" : "Make editor"}</button><button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
+    /* Admins manage the team too, but only the owner can demote an admin. */
+    const canTouch = canManage && m !== p.owner && !(mr === "admin" && r !== "owner");
+    const roleCtl = canTouch
+      ? `<select class="team-role-sel" data-rolesel="${esc(m)}" aria-label="Role for ${esc(nm)}">
+          <option value="admin"${mr === "admin" ? " selected" : ""}>Admin</option>
+          <option value="editor"${mr === "editor" ? " selected" : ""}>Editor</option>
+          <option value="viewer"${mr === "viewer" ? " selected" : ""}>Viewer</option>
+        </select>`
+      : `<span class="badge ${mr}">${mr}</span>`;
+    return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div>${roleCtl}
+      ${canTouch ? `<button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
   }).join("");
   /* v24: preserve anything typed/picked if this card is repainted mid-edit
      (e.g. a realtime projects snapshot). Without this, even a single repaint
@@ -4414,25 +4505,36 @@ function paintTeam(id) {
   const keepEmail = $("#inviteEmail") ? $("#inviteEmail").value : "";
   const keepRole = $("#inviteRole") ? $("#inviteRole").value : "";
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
-    ${r === "owner" ? `<form id="inviteF" class="inline">
+    ${canManage ? `<form id="inviteF" class="inline">
       <input id="inviteEmail" type="email" required placeholder="Teammate’s email (must be approved on the site)" aria-label="Invite by email">
-      <select id="inviteRole" style="flex:0 1 160px;min-width:130px" aria-label="Role"><option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
+      <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role"><option value="admin">Admin — editor + team + send in Messages</option><option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
       <button class="hot">Invite</button></form>
-      <p class="note">Editors add/edit songs in the pool, but every change waits in your <b>approval tray</b> at the top of this page. You can also send this project from <b>Messages</b>.</p>`
-    : `<p class="note">Only the owner (${esc(p.owner)}) can invite people here. Ask them by email, or message them from Messages.</p>`}`;
+      <p class="note">Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
+    : `<p class="note">Only the owner or an admin can manage this team. Message them from Messages to ask for access.</p>`}`;
   if (keepEmail) { const ie = $("#inviteEmail"); if (ie) ie.value = keepEmail; }
   if (keepRole) { const ir = $("#inviteRole"); if (ir) ir.value = keepRole; }
-  card.querySelectorAll("[data-role]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
-    const m = b.dataset.role; const editors = new Set(p.editors || []);
-    const edited = roleOf(p, m) === "editor"; edited ? editors.delete(m) : editors.add(m);
-    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors] }); toast(`${m} is now ${edited ? "a viewer" : "an editor"}.`); }
+  card.querySelectorAll("[data-rolesel]").forEach(sel => sel.onchange = () => run(sel, async () => {
+    const m = sel.dataset.rolesel;
+    const want = sel.value;
+    const editors = new Set(p.editors || []);
+    const admins = new Set(p.admins || []);
+    admins.delete(m); editors.delete(m);
+    if (want === "admin") { admins.add(m); editors.add(m); }
+    else if (want === "editor") { editors.add(m); }
+    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${m} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
     catch (err) { toast(errText(err), true); }
   }));
   card.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Remove?")) return;
     const m = b.dataset.remove;
     try {
-      await updateDoc(doc(db, "projects", p.id), { members: (p.members||[]).filter(x => x !== m), editors: (p.editors||[]).filter(x => x !== m) });
+      if (hasManageRole(p)) {
+        await updateDoc(doc(db, "projects", p.id), { members: (p.members||[]).filter(x => x !== m), editors: (p.editors||[]).filter(x => x !== m), admins: (p.admins||[]).filter(x => x !== m) });
+      } else {
+        /* Editors may only remove themselves (members/editors lane — the
+           rules forbid an editor writing the admins list). */
+        await updateDoc(doc(db, "projects", p.id), { members: (p.members||[]).filter(x => x !== m), editors: (p.editors||[]).filter(x => x !== m) });
+      }
       toast(`${m} removed from this project.`);
     } catch (err) { toast(errText(err), true); }
   });
@@ -4442,8 +4544,10 @@ function paintTeam(id) {
     if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
     if ((p.members||[]).includes(em)) return toast("Already on this team.");
     const members = [...(p.members||[]), em];
-    const editors = $("#inviteRole").value === "editor" ? [...(p.editors||[]), em] : (p.editors||[]);
-    try { await updateDoc(doc(db, "projects", p.id), { members, editors }); toast(`${em} added to ${p.name}.`); f.reset(); }
+    const wantRole = $("#inviteRole").value;
+    const editors = (wantRole === "editor" || wantRole === "admin") ? [...new Set([...(p.editors||[]), em])] : (p.editors||[]);
+    const admins = wantRole === "admin" ? [...new Set([...(p.admins||[]), em])] : (p.admins||[]);
+    try { await updateDoc(doc(db, "projects", p.id), { members, editors, admins }); toast(`${em} added to ${p.name} as ${wantRole}.`); f.reset(); }
     catch (err) { toast(errText(err), true); }
   }); };
 }
@@ -4926,21 +5030,22 @@ function renderMessages(openWith = null) {
     <h2>Messages</h2><p class="sub">Direct messages · use <b>Share</b> in a chat to send a project or a note</p>
     <div class="dmgrid">
       <div>
-        <div class="card flush"><h3>Conversations</h3><div id="threads"><div class="empty">Loading…</div></div></div>
+        <div class="card flush"><h3>Conversations <small id="dmUnreadTotal"></small></h3><div id="threads"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Start a chat</h3>
-          <form id="newDm" class="inline" style="margin-top:0"><input id="newEmail" type="email" required placeholder="Person’s email" aria-label="Email to message"><button class="hot">Open</button></form>
-          <p class="note">Or add them as a friend in <a href="#/friends">Friends</a> first.</p></div>
+          <form id="newDm" class="inline" style="margin-top:0"><input id="newHandle" type="text" required placeholder="@handle" aria-label="Handle to message" autocomplete="off" spellcheck="false"><button class="hot">Open</button></form>
+          <div id="dmSuggest" class="suggest" style="display:none"></div>
+          <p class="note">Message by <b>@handle</b> — no email needed. Or add them as a friend in <a href="#/friends">Friends</a> first.</p></div>
       </div>
       <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
     </div>`;
-  let threads = [], active = openWith ? String(openWith).toLowerCase() : null, profiles = {};
+  let threads = [], active = openWith && !isSelfDm(openWith) ? String(openWith).toLowerCase() : null, profiles = {};
   loadProfiles().then(m => profiles = m);
   const paintThreads = () => {
     const el = $("#threads"); if (!el) return;
     el.innerHTML = threads.length ? threads.map(t => {
       const other = t.participants.find(x => x !== email) || "";
       const nm = displayLabel(other, profiles);
-      const sub = (nm !== other ? other : "") + (t.lastMessage ? (nm !== other ? " · " : "") + String(t.lastMessage).slice(0, 40) : "");
+      const sub = handleOf(other, profiles) + (t.lastMessage ? " · " + String(t.lastMessage).slice(0, 40) : "");
       /* v10: chat button opens the thread; the small avatar+name link beside
          it opens their public profile (a link can't nest inside a button). */
       return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}"><span class="grow"><b>${displayNameHTML(other, profiles)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && other !== email ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}</div>`;
@@ -4953,19 +5058,54 @@ function renderMessages(openWith = null) {
     paintThreads();
     if (active) paintChat(false);
   }, err => { const el = $("#threads"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; }));
+  /* v30.8 Batch 1: message people by @handle (email no longer the lookup).
+     Suggestions come from the loaded directory and exclude yourself. */
+  const hInp = $("#newHandle"), hSug = $("#dmSuggest");
+  let hDeb = null;
+  const renderHandleSuggest = () => {
+    if (!hInp || !hSug) return;
+    const q = hInp.value.trim().toLowerCase().replace(/^@/, "");
+    if (!q) { hSug.style.display = "none"; hSug.innerHTML = ""; return; }
+    /* A full email still resolves (legacy links/bookmarks), but the
+       suggestion list itself is handle-based and never offers yourself. */
+    const hits = Object.entries(profiles)
+      .filter(([em]) => em.toLowerCase() !== String(email || "").toLowerCase())
+      .filter(([em, u]) => {
+        const h = effectiveHandle(u, em);
+        return h.startsWith(q) || (u.displayName || "").toLowerCase().includes(q) || em.includes(q);
+      })
+      .slice(0, 8);
+    if (!hits.length) { hSug.style.display = "none"; hSug.innerHTML = ""; return; }
+    hSug.innerHTML = hits.map(([em, u]) => `<button type="button" class="s-row" data-dmhandle="${esc(em.toLowerCase())}">${avatarHTML(u, u.displayName || em, "sm")}<span style="min-width:0"><b>${esc(u.displayName || em)}</b><small>${esc(handleOf(em.toLowerCase(), profiles))}</small></span></button>`).join("");
+    hSug.style.display = "";
+    hSug.querySelectorAll("[data-dmhandle]").forEach(b => b.onclick = () => {
+      const target = b.dataset.dmhandle;
+      if (isSelfDm(target)) return toast("You can't message yourself.", true);
+      active = target; if (hInp) hInp.value = ""; hSug.style.display = "none";
+      location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(true);
+    });
+  };
+  if (hInp) {
+    hInp.addEventListener("input", () => { clearTimeout(hDeb); hDeb = setTimeout(renderHandleSuggest, 150); });
+    hInp.addEventListener("blur", () => setTimeout(() => { if (hSug) hSug.style.display = "none"; }, 200));
+  }
   $("#newDm").onsubmit = ev => { ev.preventDefault();
-    const em = $("#newEmail").value.trim().toLowerCase();
-    if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
-    if (em === email) return toast("That's you.", true);
+    const raw = $("#newHandle").value.trim();
+    const em = emailForHandle(raw, profiles);
+    if (!em) return toast("No one with that @handle yet — check the spelling, or find them in Friends.", true);
+    if (isSelfDm(em)) return toast("You can't message yourself.", true);
     active = em; location.hash = "#/messages/" + encodeURIComponent(em); paintThreads(); paintChat(true);
   };
   function paintChat() {
     const box = $("#chatbox"); if (!box || !active) return;
+    if (isSelfDm(active)) { box.innerHTML = '<div class="empty" style="padding:24px">You can\'t message yourself.</div>'; return; }
+    markDmRead(active);
     const id = dmId(email, active);
-    const mine = projects.filter(p => isMember(p));
+    /* Batch 1: only projects you own or admin can be sent in DMs. */
+    const mine = projects.filter(p => canShareInDm(p));
     const otherName = displayLabel(active, profiles);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b>${subLabel(active, profiles) ? ` <small style="color:var(--mute);font-family:var(--mono)">${esc(subLabel(active, profiles))}</small>` : ""}</div><a class="small" href="${esc(profileHref(active))}" style="margin-left:auto;text-decoration:none"><button class="small" type="button">Profile</button></a></div>
+      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small></div><a class="small" href="${esc(profileHref(active))}" style="margin-left:auto;text-decoration:none"><button class="small" type="button">Profile</button></a></div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <div class="chatform chatbar-share">
         <div class="sharedd" id="shareDd">
@@ -4977,7 +5117,7 @@ function renderMessages(openWith = null) {
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
         <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)">📎</button>
         <span id="attachName" class="attach-name"></span>
-        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(active.split("@")[0])}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
+        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(handleOf(active, profiles))}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
       </form>`;
     if (chatUnsub) { chatUnsub(); chatUnsub = null; }
     chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
@@ -5017,9 +5157,10 @@ function renderMessages(openWith = null) {
       parts.push(`<div class="sharedd-group">📁 Projects</div>`);
       if (mine.length) mine.forEach(p => {
         const member = isMember(p, active);
-        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>📁</span><span class="grow"><b>${esc(p.name)}</b><small>${roleOf(p) === "owner" ? "yours" : "shared with you"}${member ? ` · ${active.split("@")[0]} already has access` : ` · sends as editor`}</small></span></button>`);
+        const mineRole = roleOf(p);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>📁</span><span class="grow"><b>${esc(p.name)}</b><small>${mineRole === "owner" ? "yours — owner" : "yours — admin"}${member ? ` · ${handleOf(active, profiles)} already has access` : ` · sends as editor`}</small></span></button>`);
       });
-      else parts.push(`<div class="sharedd-empty">No projects yet — create one from Projects first.</div>`);
+      else parts.push(`<div class="sharedd-empty">No projects you own or admin yet — create one from Projects first.</div>`);
       parts.push(`<div class="sharedd-group">📝 Notes</div>`);
       if (shareNotes === null) parts.push(`<div class="sharedd-empty">Loading your notes…</div>`);
       else if (!shareNotes.length) parts.push(`<div class="sharedd-empty">No notes yet — write one in Notes first.</div>`);
@@ -5038,7 +5179,8 @@ function renderMessages(openWith = null) {
     const wireShareMenu = () => {
       shareMenu.querySelectorAll("[data-share-proj]").forEach(b => b.onclick = () => run(b, async () => {
         const proj = projects.find(p => p.id === b.dataset.shareProj); if (!proj) return;
-        if (!isMember(proj, active) && (roleOf(proj) === "owner" || roleOf(proj) === "editor")) {
+        if (!canShareInDm(proj)) { toast("You can only send projects you own or admin.", true); return; }
+        if (!isMember(proj, active) && canShareInDm(proj)) {
           const members = [...(proj.members || []), active];
           const editors = [...new Set([...(proj.editors || []), active])];
           await updateDoc(doc(db, "projects", proj.id), { members, editors });
@@ -5049,6 +5191,7 @@ function renderMessages(openWith = null) {
       }));
       shareMenu.querySelectorAll("[data-share-note]").forEach(b => b.onclick = () => run(b, async () => {
         const n = (shareNotes || []).find(x => x.id === b.dataset.shareNote); if (!n) return;
+        if (!canShareNoteInDm(n)) { toast("You can only send notes you own.", true); return; }
         /* Sending a note flips it to shared-with-them (the DM card links to
            #/notes/<id>, which only opens for owner/public/sharedWith) —
            drafts get published as shared, matching the Notes share panel. */
@@ -5069,7 +5212,8 @@ function renderMessages(openWith = null) {
         const pubQs = await getDocs(query(collection(db, "notes"), where("visibility", "==", "public")));
         pubQs.docs.forEach(d => { if (!byIdNotes.has(d.id)) byIdNotes.set(d.id, { id: d.id, ...d.data() }); });
       } catch (err) { console.warn("share notes", err); }
-      shareNotes = [...byIdNotes.values()].sort((a, b2) => tsOf(b2) - tsOf(a)).slice(0, 30);
+      /* Batch 1: only your own notes are sendable in DMs. */
+      shareNotes = [...byIdNotes.values()].filter(n => canShareNoteInDm(n)).sort((a, b2) => tsOf(b2) - tsOf(a)).slice(0, 30);
       if (shareOpen) { renderShareMenu(); wireShareMenu(); }
     };
     if (shareBtn) shareBtn.onclick = () => { const opening = !shareOpen; setShareOpen(opening); if (opening) { wireShareMenu(); loadShareNotes(); } };
@@ -5100,6 +5244,7 @@ function renderMessages(openWith = null) {
     }); };
   }
   async function sendDm(id, msg) {
+    if (isSelfDm(active)) { toast("You can't message yourself.", true); throw new Error("self-dm blocked"); }
     const dmRef = doc(db, "dms", id);
     const batch = writeBatch(db);
     const last = msg.type === "project" ? "📁 " + msg.projectName
@@ -5491,8 +5636,9 @@ function renderNotes(openId = null) {
     const msgBtn = panel.querySelector("[data-share-msg]");
     if (msgBtn) msgBtn.onclick = () => {
       const target = (n.visibility === "shared" && n.sharedWith) ? n.sharedWith : qEl.value.trim().toLowerCase();
+      if (target && isSelfDm(target)) { setMsg("You can't message yourself."); return; }
       if (/^\S+@\S+\.\S+$/.test(target)) { location.hash = "#/messages/" + encodeURIComponent(target); }
-      else setMsg("Search or type an email first, then open Messages.");
+      else setMsg("Pick a person first, then open Messages.");
     };
     /* v7.1 FIX: this used to re-call renderSharePanel from inside its own
        .then() — every render queued another render, rebuilding the panel
