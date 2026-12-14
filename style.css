@@ -802,6 +802,7 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .sp-seek{flex:1 1 auto;width:100%;-webkit-appearance:none;appearance:none;height:22px;background:transparent;border:0 !important;box-shadow:none !important;cursor:pointer;margin:0;padding:0 !important}
 .sp-seek::-webkit-slider-runnable-track{height:4px;border-radius:99px;background:linear-gradient(90deg,var(--acc,#d4ff00) var(--fill,0%),rgba(255,255,255,.16) var(--fill,0%))}
 .sp-seek::-webkit-slider-thumb{-webkit-appearance:none;appearance:none;width:13px;height:13px;border-radius:50%;background:#fff;border:0;margin-top:-4.5px;box-shadow:0 1px 5px rgba(0,0,0,.35)}
+.sp-seek::-webkit-slider-thumb{margin-top:-4.5px}
 .sp-seek::-moz-range-track{height:4px;border-radius:99px;background:rgba(255,255,255,.16)}
 .sp-seek::-moz-range-progress{height:4px;border-radius:99px;background:var(--acc,#d4ff00)}
 .sp-seek::-moz-range-thumb{width:13px;height:13px;border-radius:50%;background:#fff;border:0}
@@ -1239,3 +1240,30 @@ body.sp-full-open{overflow:hidden}
   .sp-bar{gap:7px}
 }
 
+
+/* v30.9.3: one player UI in full-screen, anchored resize/X, toast above the
+   player, scrubber ball reaches the end, cleaner lyric editor, single-line
+   feedback rows. Appended last so these rules win the cascade. */
+.sp-bar.is-full>.sp-play,.sp-bar.is-full>.sp-bar-meta,.sp-bar.is-full>.sp-nav,.sp-bar.is-full>.sp-time,.sp-bar.is-full>.sp-seekwrap,.sp-bar.is-full>.sp-volwrap,.sp-bar.is-full>.sp-expand,.sp-bar.is-full>.sp-close{display:none!important}
+.sp-bar.is-full{padding-top:64px}
+.sp-bar.is-full .sp-full-head{position:relative;padding-right:96px}
+.sp-bar.is-full #spResizeBtn,.sp-bar.is-full #spFullCloseBtn{position:absolute;top:0;margin:0}
+.sp-bar.is-full #spResizeBtn{right:48px}
+.sp-bar.is-full #spFullCloseBtn{right:0}
+#toast{z-index:400!important;bottom:118px}
+body.sp-full-open #toast{bottom:26px}
+.sp-seek{overflow:visible}
+.sp-seek::-webkit-slider-thumb{width:15px;height:15px;margin-top:-5px}
+.sp-seek::-moz-range-thumb{width:15px;height:15px}
+.sp-lyr-rowitem{flex-wrap:nowrap}
+.sp-lyr-text{min-width:0}
+.sp-lyr-synctext{white-space:normal;overflow-wrap:anywhere}
+.sp-lyr-paste textarea{box-sizing:border-box}
+.sp-lyr-edittools #spLyrViewBtn{margin-left:auto}
+.sp-fb-row{align-items:center}
+.sp-fb-ava{width:26px;height:26px;flex:0 0 auto;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;color:#0b0d10;background:var(--pin,var(--acc,#d4ff00));border:1.5px solid rgba(0,0,0,.35)}
+.sp-fb-body{display:flex;align-items:center;gap:8px;flex-wrap:nowrap;overflow:hidden}
+.sp-fb-who{white-space:nowrap;flex:0 0 auto}
+.sp-fb-time{margin-top:0;flex:0 0 auto}
+.sp-fb-inline{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp-fb-when{flex:0 0 auto;white-space:nowrap;color:var(--mute);font-size:11px}

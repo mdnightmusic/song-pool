@@ -1098,7 +1098,7 @@ function wireSpBar(bar) {
   const goNext = () => {
     const item = spStep(1);
     if (item) spLoadItem(item, true);
-    else { try { au.pause(); } catch (_) {} spState.playing = false; paint(); toast(spQueue.length > 1 ? "End of queue — repeat is off, so playback stopped." : ""); }
+    else { try { au.pause(); } catch (_) {} spState.playing = false; paint(); /* v30.9.3: no queue-end toast — skipping past the last track just resets to 0:00 paused */ }
   };
   const goPrev = () => {
     if (au.currentTime > 3) { au.currentTime = 0; paint(); return; }
@@ -1438,10 +1438,14 @@ async function spTranscribeAudioFile() {
   spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)…";
   paintSpLyrics();
   try {
-    const T = await import("https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js");
+    /* v30.9.3: the bare .min.js import failed to fetch — load the ESM build
+       via esm.sh (it resolves the package's module entry + WASM paths) and
+       point Transformers.js at the same CDN layout it expects. */
+    const T = await import("https://esm.sh/@xenova/transformers@2.17.2");
     if (T.env) {
       T.env.allowLocalModels = false;
-      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/"; } catch (_) {}
+      T.env.allowRemoteModels = true;
+      try { T.env.backends.onnx.wasm.wasmPaths = "https://esm.sh/@xenova/transformers@2.17.2/dist/"; } catch (_) {}
     }
     if (!spWhisperPipe) {
       spTranscribeStatus = "Transcribing this track in your browser — this can take a minute on a long song…";
@@ -1476,7 +1480,11 @@ async function spTranscribeAudioFile() {
   paintSpLyrics();
 }
 function spParsePlainLines(text) {
-  return String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(txt => ({ t: null, text: txt }));
+  /* v30.9.3 (Musixmatch shape): a blank intro line always sits on top for
+     the instrumental — Live sync stamps it first, then stamps each real
+     line on the tap that closes it. */
+  const body = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  return [{ t: null, text: "" }].concat(body.map(txt => ({ t: null, text: txt })));
 }
 function spLyricsLinesFromText(text) {
   const raw = String(text || "");
@@ -1515,8 +1523,15 @@ function paintSpLyrics() {
     let html = "";
     if (!has) html += `<div class="sp-lyr-empty">Play a song to read its synced lyrics here.</div>`;
     else if (!spLyrics.length) html += `<div class="sp-lyr-empty">No synced lyrics on this track yet.</div>`;
-    else html += `<div class="sp-lyr-view">` + spLyrics.map((l, i) => `<button type="button" class="sp-lyr-vline" data-lyridx="${i}" data-lyrseek="${i}"><span class="sp-lyr-vtext">${esc(l.text || "")}</span></button>`).join("") + `</div>`;
-    if (canEd && has) html += `<div class="sp-lyr-viewfoot"><button type="button" class="sp-lyr-editlink" id="spLyrEditBtn">Edit</button></div>`;
+    else {
+      /* v30.9.3: the viewer shows synced lines only — unstamped draft lines
+         never leak into the reading view. */
+      const synced = spLyrics.map((l, i) => ({ l, i })).filter(x => typeof x.l.t === "number");
+      html += synced.length
+        ? `<div class="sp-lyr-view">` + synced.map(x => `<button type="button" class="sp-lyr-vline" data-lyridx="${x.i}" data-lyrseek="${x.i}"><span class="sp-lyr-vtext">${esc(x.l.text || "")}</span></button>`).join("") + `</div>`
+        : `<div class="sp-lyr-empty">No synced lyrics on this track yet.</div>`;
+    }
+    if (canEd && has) html += `<div class="sp-lyr-viewfoot"><button type="button" class="sp-lyr-editlink" id="spLyrEditBtn">Edit lyrics</button></div>`;
     box.innerHTML = html;
     box.querySelectorAll("[data-lyrseek]").forEach(el => { el.onclick = () => seekTo(Number(el.dataset.lyrseek)); });
     const eb = box.querySelector("#spLyrEditBtn");
@@ -1527,7 +1542,7 @@ function paintSpLyrics() {
   /* editor */
   let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
-    html += `<button type="button" class="small" id="spLyrViewBtn">Viewer</button>`;
+    html += `<button type="button" class="small" id="spLyrViewBtn">Done — back to lyrics</button>`;
     html += `<button type="button" class="small${spTranscribing ? " hot" : ""}" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Transcribe audio file"}</button>`;
     html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
     html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
@@ -1560,7 +1575,20 @@ function paintSpLyrics() {
     paintSpLyrics();
   };
   const saveBtn = box.querySelector("#spLyrSave");
-  if (saveBtn) saveBtn.onclick = () => { void spSaveLyrics(); };
+  if (saveBtn) saveBtn.onclick = async () => {
+    /* v30.9.3: Save is the explicit commit — nothing auto-saves on tab
+       switches. The button confirms in place: "Saved ✓" for 2.5s. */
+    const prev = saveBtn.textContent;
+    saveBtn.disabled = true; saveBtn.textContent = "Saving…";
+    try {
+      const before = (spLyrics || []).length;
+      await spSaveLyrics();
+      const kept = (spLyrics || []).length;
+      saveBtn.textContent = "Saved ✓";
+      if (kept < before) toast((before - kept) + " unstamped line(s) were left out — stamp them with Live sync, then Save again.");
+      setTimeout(() => { if (saveBtn.isConnected) { saveBtn.textContent = prev; saveBtn.disabled = false; } }, 2500);
+    } catch (_) { saveBtn.textContent = prev; saveBtn.disabled = false; }
+  };
   const applyBtn = box.querySelector("#spLyrApplyPaste"); const pasteEl = box.querySelector("#spLyrPaste");
   if (applyBtn && pasteEl) applyBtn.onclick = () => {
     const lines = spLyricsLinesFromText(pasteEl.value);
@@ -1583,7 +1611,7 @@ function paintSpLyrics() {
   if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); };
   box.querySelectorAll("[data-lyrtext]").forEach(inp => { inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (spLyrics[i]) spLyrics[i].text = inp.value; }; });
   box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
-    box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(d{1,2}):(d{2})(?:.(d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? fmtClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
+    box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? fmtClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
   box.querySelectorAll("[data-lyrtime]").forEach(b => {
     b.onclick = ev => {
       ev.preventDefault();
@@ -1635,7 +1663,7 @@ function paintSpFeedback() {
     html += items.map(f => {
       const mine = f.by === email;
             const pc = spAvatarColor(f.by);
-      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><div class="sp-fb-body"><div class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-fb-text">${esc(f.text || "")}</div></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
+      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava" style="--pin:${pc}" aria-hidden="true">${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
     }).join("");
   }
   box.innerHTML = html;
@@ -1657,7 +1685,11 @@ function paintSpFeedback() {
   const txt = box.querySelector("#spFbText");
   const postBtn = box.querySelector("#spFbPost");
   if (atBtn && txt) atBtn.onclick = () => { const t2 = au && isFinite(au.currentTime) ? au.currentTime : 0; txt.dataset.at = String(Math.round(t2)); txt.focus(); atBtn.textContent = "Pin at " + fmtClock(t2); };
-  if (txt && !txt.dataset.at) txt.dataset.at = String(Math.round(curT));
+  /* v30.9.3: refresh the pin timestamp from the playhead every time the
+     Feedback tab paints (opening the tab, seeking, after posting), so the
+     "Pin at" button never shows a stale time. */
+  if (txt) txt.dataset.at = String(Math.round(curT));
+  if (atBtn) atBtn.textContent = "Pin at " + fmtClock(curT);
   if (postBtn && txt) postBtn.onclick = async () => {
     const text = txt.value.trim();
         if (!text) { toast("Write the note first.", true); txt.focus(); return; }
