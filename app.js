@@ -5895,7 +5895,7 @@ function renderProject(id) {
       <div class="pj-head">
         <div><h1>${esc(p.name.toUpperCase())}</h1>
         <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} · song pool &amp; tracklist picker · target <span id="targetWrap">${targetHTML(p, r)}</span> · <span class="badge ${r}">${r}</span></div></div>
-        <div class="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "falcon" : "pj-icon"}" aria-hidden="true" title="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Peregrine" : "Music"}">${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "🦅" : "🎵"}</div> /* v30.9.14 easter egg: the falcon only shows on a project actually named PEREGRINE - every other project wears a music note */
+        <div class="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "falcon" : "pj-icon"}" aria-hidden="true" title="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Peregrine" : "Music"}">${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "🦅" : "🎵"}</div>
         <div class="stamp" id="pjStamp">LOADING</div>
       </div>
 
