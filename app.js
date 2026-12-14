@@ -3175,7 +3175,7 @@ const WHATS_NEW = [
   {
     version: "v30.8.12 — Messages tidy-up", date: "15 Dec 2026",
     items: [
-      "<b>Delete a conversation.</b> Every conversation row and every open chat now has a Delete button — it removes the chat from your list and clears its badge. The other person keeps their copy, and if they message you again the chat comes back. This also clears out the old message-to-yourself thread: tap Delete on it once and it is gone for good.",
+      "<b>Delete a conversation.</b> Every conversation row and every open chat now has a Delete button — it removes the chat from <i>your</i> list and clears its badge (per-user, on this browser). The other person keeps their copy, and if they message you again the chat comes back. Your old message-to-yourself thread shows as \u201cYou (old self-chat)\u201d — tap × Delete on it once and it clears.",
       "<b>The Messages badge clears properly now.</b> Opening a chat marks it read against the message's own timestamp, so the count drops straight away instead of sticking after you have read everything.",
       "<b>Real profile pictures and names in Messages.</b> Conversation rows lead with the person's photo (initials only when they have none) and their display name with @handle underneath — no more raw emails, and no mystery initial bubbles while profiles are still loading.",
       "<b>Verified tick sits closer.</b> The blue check now hugs the display name instead of floating off to its right."
@@ -5110,22 +5110,24 @@ function renderMessages(openWith = null) {
   const paintThreads = () => {
     const el = $("#threads"); if (!el) return;
     el.innerHTML = threads.length ? threads.map(t => {
-      const other = t.participants.find(x => x !== email) || "";
+      const parts = t.participants || [];
+      const other = parts.find(x => dmKey(x) !== dmKey(email)) || parts[0] || "";
+      const isSelfRow = dmKey(other) === dmKey(email);
       const pr = profOf(other, profiles);
-      const title = dmTitle(other, profiles);
-      const sub = handleOf(other, profiles) + (t.lastMessage ? " · " + String(t.lastMessage).slice(0, 40) : "");
+      const title = isSelfRow ? "You (old self-chat)" : dmTitle(other, profiles);
+      const sub = (isSelfRow ? "Delete this to clear it" : handleOf(other, profiles)) + (t.lastMessage ? " · " + String(t.lastMessage).slice(0, 40) : "");
       /* v10: chat button opens the thread; the small avatar+name link beside
          it opens their public profile (a link can't nest inside a button). */
       /* v30.8.12: photo + display name lead the row; @handle and the last
          message sit underneath; Delete lives at the row end. */
-      return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && other !== email ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
+      return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
   };
   // v4 fix retained: no orderBy (which needed a composite index nobody created) — sort in browser.
   routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
-    threads = snap.docs.map(d => d.data()).filter(t => { const o = (t.participants || []).find(x => x !== email); return o && !dmIsHidden(o, t); }).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
+    threads = snap.docs.map(d => d.data()).filter(t => { const ps = t.participants || []; const o = ps.find(x => dmKey(x) !== dmKey(email)) || ps[0]; return o && !dmIsHidden(o, t); }).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
     paintThreads();
     recountDmBadge();
     if (active) paintChat(false);
@@ -5330,18 +5332,15 @@ function renderMessages(openWith = null) {
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
     await batch.commit();
   }
-  /* v30.8.12: delete a conversation for me only. The thread is hidden
-     locally at once (works even before the updated rules are published),
-     its unread clears, and deleting the thread doc is attempted too —
-     the published v30.8.12 rules let participants delete it. The other
-     person keeps their copy; a new message from them resurrects the
-     thread here (see dmIsHidden). */
+  /* v30.8.12: delete a conversation for ME only — per-user hide in
+     localStorage, no shared-doc delete. The other person keeps their
+     copy; a new message from them (updatedAt after the hide time)
+     resurrects the thread here (see dmIsHidden). */
   async function deleteDmThread(other) {
     const t = other || active;
     if (!t) return;
     hideDm(t);
-    const title = dmTitle(t, profiles);
-    try { await deleteDoc(doc(db, "dms", dmId(email, t))); } catch (_) { /* hidden locally either way */ }
+    const title = dmKey(t) === dmKey(email) ? "You (old self-chat)" : dmTitle(t, profiles);
     threads = threads.filter(x => !(x.participants || []).some(p => dmKey(p) === dmKey(t)));
     if (active === t) {
       active = null;
