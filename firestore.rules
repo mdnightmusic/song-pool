@@ -479,6 +479,22 @@ service cloud.firestore {
         allow create: if isProjectEditor(pid)
           && request.resource.data.uploadedBy == me();
         allow update, delete: if isProjectEditor(pid);
+        // Module 2 (v30.9.0): timestamped feedback pinned to exact
+        // timecodes on this song file. Any project member may pin a
+        // note (by == me, numeric at); only its author or the project
+        // owner may delete it. Timed lyrics ride on the song doc
+        // itself (lyrics/lyricsText) under the editor lane above;
+        // owners save directly, editors propose via /proposals.
+        match /feedback/{fid} {
+          allow read: if isProjectMember(pid);
+          allow create: if isProjectMember(pid)
+            && request.resource.data.by == me()
+            && request.resource.data.at is number
+            && request.resource.data.at >= 0;
+          allow update: if false;
+          allow delete: if isProjectMember(pid)
+            && (resource.data.by == me() || isProjectOwner(pid));
+        }
       }
     }
 
