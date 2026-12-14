@@ -2529,6 +2529,25 @@ function avatarHTMLSwatch(pr, label, cls = "") {
    <img> bubbles keep their photo and are skipped (the colour only shows
    behind initials anyway). My locked pick paints inline; following the
    app accent inherits --acid, so the inline colour clears instead. */
+/* v30.8.17: bind the MAIN profile page head avatar to the same live state
+   the header pill paints from. paintWho() fully RE-RENDERS the pill on
+   every repaint, so the top-right dropdown always updates; the profile
+   head bubble is rendered once inline by renderMyProfilePage and only
+   the in-place marker pass touched it afterwards — a bubble that missed
+   its data-myav marker (or whose initials drifted) stayed frozen on the
+   old colour until a refresh re-rendered the page: exactly the reported
+   "dropdown updates, main profile view does not" symptom. This pass
+   replaces the head bubble outright from live myProfile on every accent
+   repaint, so the profile view moves in the same tick as the pill. */
+function paintProfileHeadAvatar() {
+  try {
+    const pp = parts();
+    if (!pp || pp[0] !== "profile" || pp[1]) return;
+    const viewEl = $("#view"); if (!viewEl) return;
+    const head = viewEl.querySelector(".pf-head .pf-avatar"); if (!head) return;
+    head.outerHTML = avatarHTMLSwatch(myProfile, myName || email, "lg");
+  } catch (_) {}
+}
 function repaintMyAvatarBubbles(epoch) {
   /* v30.8.15 THE DELAY FIX: the old epoch early-returns skipped any bubble
      whose inline style already matched the target state — but a FOLLOWING
@@ -2577,6 +2596,8 @@ function repaintMyAvatarBubbles(epoch) {
      place; pill + home stats re-render from live myProfile only. Home/DM
      lists re-render on their own snapshots and read myProfile via profOf. */
   paintWho();
+  /* v30.8.17: profile page head moves with the pill, same tick. */
+  paintProfileHeadAvatar();
   try { const hs = $("#homeStats"); if (hs && projectsLoaded) { const lbl = myName || email; hs.querySelectorAll(".pf-avatar").forEach(el => { if (!el.querySelector("img")) el.outerHTML = avatarHTMLSwatch(myProfile, lbl); }); } } catch (_) {}
 }
 /* v30.8.15: ONE entry point for every avatar-accent change. Sets the local
@@ -2810,7 +2831,7 @@ function profileEditorHTML() {
   const p = myProfile || {};
   const comp = profileCompleteness(p);
   return `${bannerHTML(p, "pfBannerPrev") /* v30.9: preview shows the saved crop */}
-    <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}
+    <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}
       <div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p)}</div></div>
     ${((p && p.profileCompleteDismissed === true) || comp.pct >= 100) ? "" : `<div class="pf-strip">
       <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
@@ -5105,7 +5126,7 @@ function renderMyProfilePage() {
     <h2>Profile</h2><p class="sub">What other members see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       ${bannerHTML(p)}
-      <div class="pf-head">${avatarHTMLSwatch(p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
+      <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
