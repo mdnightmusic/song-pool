@@ -2548,6 +2548,32 @@ function paintProfileHeadAvatar() {
     head.outerHTML = avatarHTMLSwatch(myProfile, myName || email, "lg");
   } catch (_) {}
 }
+/* v30.8.19: the BACKGROUND profile page gets the same live bind the modal
+   preview has. While the Edit profile modal is open, draft picks repaint
+   the big bubble on the profile page sitting behind it (and the top-right
+   pill) from the draft object the preview itself paints with — the modal
+   header and the page behind it can never disagree. myProfile (the SAVED
+   state) is untouched until Save, and closing without saving repaints
+   from saved state via discardDraftAccent(), so an unsaved pick still
+   can't fake a save. The editor's own preview bubbles are #profilePop
+   descendants; the paint targets only #view's head, so nothing stomps
+   the preview itself. Returns how many bubbles got the draft. */
+function paintBackgroundAvatars(draftPr) {
+  let n = 0;
+  try {
+    const pp = parts();
+    if (pp && pp[0] === "profile" && !pp[1]) {
+      const viewEl = $("#view");
+      const head = viewEl && viewEl.querySelector(".pf-head .pf-avatar");
+      if (head) { head.outerHTML = avatarHTMLSwatch(draftPr, myName || email, "lg"); n++; }
+    }
+    /* the pill is my bubble everywhere — it previews the draft too while
+       the modal is open, then discardDraftAccent() restores it on close. */
+    const pill = $("#whoPill .pf-avatar");
+    if (pill) { pill.outerHTML = avatarHTMLSwatch(draftPr, myName || email, "own-pill"); n++; }
+  } catch (_) {}
+  return n;
+}
 function repaintMyAvatarBubbles(epoch) {
   /* v30.8.15 THE DELAY FIX: the old epoch early-returns skipped any bubble
      whose inline style already matched the target state — but a FOLLOWING
@@ -2914,6 +2940,21 @@ function openProfileEditor() {
      On close-without-save the draft is discarded and my bubbles repaint
      from the saved state; on save the write promotes the draft. */
   let accentSaved = false;
+  /* v30.8.19: ONE draft object feeds both surfaces. The modal preview
+     (paintEditorPreview) and the background profile page + pill
+     (paintBackgroundAvatars) both render avatarHTMLSwatch from this same
+     {accent, pfaccentfollow, _preview, _mine} object, so a pick moves the
+     modal header and the page behind it in the same tick, from the same
+     state. It's a draft — myProfile stays the saved truth until Save. */
+  const draftAvatarPr = { photoURL: "", accent: "", _preview: true, pfaccentfollow: true, _mine: true };
+  const paintDraftEverywhere = () => {
+    draftAvatarPr.accent = pickedAccent; draftAvatarPr.pfaccentfollow = pickedFollow;
+    draftAvatarPr.photoURL = $("#pfPhoto") ? $("#pfPhoto").value.trim() : "";
+    paintEditorPreview();
+    /* the editor preview elements already painted above; this pass only
+       touches #view's head + the pill, so the modal can't stomp itself. */
+    paintBackgroundAvatars(draftAvatarPr);
+  };
   const discardDraftAccent = () => {
     /* Re-assert the SAVED accent everywhere: myProfile was never touched by
        draft picks, so one repaint restores the truth (pill, popovers,
@@ -2958,7 +2999,13 @@ function openProfileEditor() {
   let pickedAccent = (myProfile && myProfile.accent !== undefined && myProfile.accent !== null) ? myProfile.accent : myAppAccent();
   let pickedFollow = !(myProfile && myProfile.pfaccentfollow === false);
   wrap._pickedAccent = pickedAccent; wrap._pickedFollow = pickedFollow;
+  /* v30.8.19: seed the shared draft object from the saved pick at open. */
+  draftAvatarPr.accent = pickedAccent; draftAvatarPr.pfaccentfollow = pickedFollow;
   const paintEditorPreview = () => {
+    /* v30.8.19: keep the shared draft's photoURL in step with the field, so
+       the modal preview and the background bubble agree even when this
+       repaint was triggered by typing a photo URL rather than a swatch. */
+    const pfPhotoEl = $("#pfPhoto"); if (pfPhotoEl) draftAvatarPr.photoURL = pfPhotoEl.value.trim();
     const readSocials = () => {
       const o = {};
       SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) o[d.key] = el.value; });
@@ -2970,9 +3017,9 @@ function openProfileEditor() {
     /* v11: preview shrinks to a compact mini row — small avatar, name +
      email on ONE line each (email truncated), social icons only (no
      handles). The v10 full-size pill spilled past the strip. */
-    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow, _mine: true }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
-    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow, _mine: true }, nm, "lg");
+    if (headAv) headAv.outerHTML = avatarHTMLSwatch(draftAvatarPr, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
     /* v10: Main link shows ONLY in the profile facts line ("the one spot at
        the bottom") — removed from under the email here and on the profile
@@ -2997,7 +3044,7 @@ function openProfileEditor() {
       const val = wrap.querySelector(".pf-strip-val");
       if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
       const prev = $("#pfPrevPill");
-      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow, _mine: true }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     }
   };
   $("#pfPhoto").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
@@ -3036,42 +3083,45 @@ function openProfileEditor() {
        to "" — pickedFollow stays true so the follow button reads honestly,
        and the preview paints the neutral bubble via accent === "". */
     /* v30.8.14: shared markup carries data-setswatch="avatar:<hex|none>". */
-    /* v30.8.18: DRAFT ONLY. The tap writes the editor-local pick + ring
-       state and repaints the in-editor preview in the same tick — but it
-       must NOT touch myProfile (the saved state) or repaint the pill /
-       profile head / lists. Those move only when Save profile promotes
-       the draft. Closing without saving discards it (see close()). */
+    /* v30.8.19: the tap writes the draft + ring state, then paints BOTH
+       surfaces from the same draft object in the same tick — the modal's
+       preview header AND the profile page sitting behind it (plus the
+       pill). myProfile (the saved state) is still untouched: the draft
+       stays preview-only until Save profile promotes it, and closing
+       without saving restores the saved colour (see close()). */
     if (b.dataset.setswatch === "avatar:none") {
       pickedAccent = ""; wrap._pickedAccent = pickedAccent;
       pickedFollow = true; wrap._pickedFollow = true;
       syncAccentRing(wrap, "avatar", "", false);
-      paintEditorPreview();
+      paintDraftEverywhere();
       return;
     }
     pickedAccent = b.dataset.setswatch.slice("avatar:".length); wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     syncAccentRing(wrap, "avatar", pickedAccent, true);
-    paintEditorPreview();
+    paintDraftEverywhere();
   });
   /* v30.8.10: the FULL colour picker inside Edit profile too (hue ring,
      144 presets, hex box, More colours…) — tapping one locks the accent
      like the quick swatches and previews live; saves with the profile. */
   wireColourPicker(wrap, "avatar", h => {
-    /* v30.8.18: draft state first, ring from state, preview same tick —
-       saved state (myProfile) untouched until Save. */
+    /* v30.8.19: draft state first, ring from state, then BOTH the modal
+       preview and the background profile page paint from the same draft
+       in the same tick — saved state (myProfile) untouched until Save. */
     pickedAccent = h; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     syncAccentRing(wrap, "avatar", h, true);
-    paintEditorPreview();
+    paintDraftEverywhere();
   });
   const pfFollowBtn = $("#pfFollowBtn");
   if (pfFollowBtn) pfFollowBtn.onclick = () => {
-    /* v30.8.18: draft only — ring + editor preview move now; the saved
-       accent follows only after Save profile. */
+    /* v30.8.19: draft only — ring, modal preview AND background profile
+       move now from the same draft; the saved accent follows only after
+       Save profile. */
     pickedFollow = true; wrap._pickedFollow = true;
     pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
     syncAccentRing(wrap, "avatar", pickedAccent, false);
-    paintEditorPreview();
+    paintDraftEverywhere();
   };
   const bannerClearBtn = $("#pfBannerClear");
   if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerCrop = { x: 50, y: 50, z: 1 }; bannerPrev(); paintEditorPreview(); };
@@ -3469,8 +3519,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.8.18";
+const APP_VERSION = "v30.8.19";
 const WHATS_NEW = [
+  {
+    version: "v30.8.19 — Edit profile preview syncs with the page behind it", date: "15 Dec 2026",
+    items: [
+      "<b>Your pick moves both bubbles at once.</b> In Edit profile, choosing an avatar colour now updates the preview at the top of the editor AND the big bubble on your profile page behind it in the same tap — the two can never disagree while you&rsquo;re choosing. It&rsquo;s still a preview: nothing is saved until you tap Save profile, and closing without saving puts your saved colour straight back (no refresh needed).",
+      "<b>Save still does the saving.</b> Tap Save and the colour you picked becomes your real avatar accent everywhere; the editor closes on the saved colour and the draft is gone."
+    ]
+  },
   {
     version: "v30.8.18 — Unsaved accent picks no longer fake-save", date: "15 Dec 2026",
     items: [
