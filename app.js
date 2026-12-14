@@ -607,8 +607,9 @@ const coverOf = d => (d && safeUrl(d.coverURL)) || "";
    a small play button; clicking it loads the bar and plays. The bar is
    created once OUTSIDE #view/#app re-renders, so playback never dies when
    a realtime paint rebuilds the page. */
-/* ---------- Module 2 (v30.9.0): full player, queue, volume, timed lyrics,
-   timestamped feedback, mic transcriber ----------
+/* ---------- Module 2 (v30.9.1): unified player engine, queue, volume,
+   timed lyrics (clean synced viewer + authoring editor with audio-file
+   transcriber and live-sync stamping), interactive timestamped feedback ----------
    The slim bottom bar stays the home surface. Clicking the cover/title (or
    the expand button) opens the full view: big transport, volume, and three
    tabs — Queue, Lyrics, Feedback. Playing any project song queues the whole
@@ -627,7 +628,10 @@ let spLyrics = [];       // [{t (seconds), text}]
 let spLyricKey = null;   // "projectId/songId" whose lyrics are loaded
 let spFeedback = [];     // [{id, at, text, by, byName, createdAt}]
 let spFeedbackKey = null;
-let spRec = null;        // active SpeechRecognition instance, if any
+let spLyrMode = "view";  // "view" | "edit" (v30.9.1 viewer/editor split)
+let spLyrOverride = null;
+let spSyncOn = false;
+let spSyncIdx = -1;
 function fmtClock(sec) {
   if (!isFinite(sec)) return "0:00";
   sec = Math.max(0, Math.floor(sec));
@@ -674,44 +678,70 @@ function playerHTML(d, opts = {}) {
   if (!src) return "";
   return spPlayBtnHTML(src, title);
 }
-function spProjectQueue(p) {
+function spProjectQueue(p, tracksList, songsList) {
   if (!p) return [];
+  const onOpen = typeof pj !== "undefined" && pj && pj.id === p.id;
+  const trks = Array.isArray(tracksList) ? tracksList : (onOpen ? (pj.tracks || []) : []);
+  const sngs = Array.isArray(songsList) ? songsList : (onOpen ? (pj.songs || []) : []);
+  const trkMap = {}; trks.forEach(t => { trkMap[t.id] = t; });
   const out = [];
   const name = p.name || "";
   const cover = p.coverURL ? safeUrl(p.coverURL) : "";
-  (pj.tracks || []).forEach((t, ti) => {
-    (pj.songs || []).filter(s => s.trackId === t.id).forEach(s => {
+  const sortedTracks = trks.slice().sort((a, b) => (a.order ?? 999) - (b.order ?? 999));
+  sortedTracks.forEach((t, ti) => {
+    sngs.filter(s => s.trackId === t.id).forEach(s => {
       const src = audioSrcOf(s);
       if (!src) return;
       out.push({ src, title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: t.id, label: name + " · Track " + (ti + 1) });
     });
   });
-  (pj.songs || []).forEach(s => {
-    if (s.trackId && trackById(s.trackId)) return;
+  sngs.forEach(s => {
+    if (s.trackId && trkMap[s.trackId]) return;
     const src = audioSrcOf(s);
     if (!src) return;
     out.push({ src, title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: s.trackId || null, label: name + " · Unlinked file" });
   });
   return out;
 }
-function spSetQueue(list, startSrc) {
+function spSetQueue(list, startSrc, startSongId) {
   spQueue = Array.isArray(list) ? list.slice() : [];
   spIndex = -1;
   spPlayOrder = spQueue.map((_, i) => i);
   spOrderPos = -1;
-  if (startSrc) {
-    const idx = spQueue.findIndex(q => q.src === startSrc);
+  if (startSrc || startSongId) {
+    let idx = -1;
+    if (startSongId) idx = spQueue.findIndex(q => q.songId === startSongId);
+    if (idx < 0 && startSrc) idx = spQueue.findIndex(q => q.src === startSrc);
     if (idx >= 0) { spIndex = idx; spOrderPos = idx; }
   }
+  if (spShuffle && spQueue.length) spShuffleOrder(spIndex);
 }
 function spShuffleOrder(startIdx) {
   const n = spQueue.length;
   if (!n) { spPlayOrder = []; spOrderPos = -1; return; }
   const order = spQueue.map((_, i) => i);
   for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); const t = order[i]; order[i] = order[j]; order[j] = t; }
+  if (startIdx >= 0 && startIdx < n) {
+    const at = order.indexOf(startIdx);
+    if (at > 0) { order.splice(at, 1); order.unshift(startIdx); }
+  }
   spPlayOrder = order;
-  spOrderPos = startIdx >= 0 ? order.indexOf(startIdx) : 0;
-  if (spOrderPos < 0) spOrderPos = 0;
+  spOrderPos = 0;
+}
+function spWrapRepeat(dir) {
+  /* v30.9.1: repeat-all always cycles the project's SORTED track order
+     from the top — never back to wherever the session happened to start.
+     With shuffle on, each repeat pass is a fresh shuffle anchored at the
+     sorted first track. Going backwards wraps to the end of the order. */
+  if (dir > 0) {
+    if (spShuffle) spShuffleOrder(0);
+    else { spPlayOrder = spQueue.map((_, i) => i); spOrderPos = 0; }
+  } else {
+    if (!(spShuffle && spPlayOrder.length === spQueue.length)) spPlayOrder = spQueue.map((_, i) => i);
+    spOrderPos = spPlayOrder.length - 1;
+  }
+  spIndex = spPlayOrder[spOrderPos];
+  return spQueue[spIndex];
 }
 function spStep(dir) {
   if (!spQueue.length) return null;
@@ -723,36 +753,53 @@ function spStep(dir) {
   }
   const nextPos = spOrderPos + dir;
   if (nextPos < 0 || nextPos >= spPlayOrder.length) {
-    if (spRepeat === "all" && spPlayOrder.length) {
-      spOrderPos = dir > 0 ? 0 : spPlayOrder.length - 1;
-      spIndex = spPlayOrder[spOrderPos];
-      return spQueue[spIndex];
-    }
+    if (spRepeat === "all" && spPlayOrder.length) return spWrapRepeat(dir);
     return null;
   }
   spOrderPos = nextPos;
   spIndex = spPlayOrder[spOrderPos];
   return spQueue[spIndex];
 }
-function spItemFromBtn(btn) {
+async function spResolveItem(btn) {
+  /* v30.9.1 unified engine: one resolver for every play button. Project
+     buttons queue the whole project in sorted track order from ANY start
+     point (fast path on the open project page, otherwise tracks+songs are
+     fetched for that project). Singles/posts carry no project meta and
+     play as a one-track queue on the same engine. */
   const src = btn && btn.dataset ? btn.dataset.src : "";
   if (!src) return null;
   const meta = spParseMeta(btn);
   const title = (btn.dataset.title || "song");
   const base = { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "" };
-  if (meta && meta.q === "project" && meta.pid) {
-    const p = (Array.isArray(projects) ? projects.find(x => x.id === meta.pid) : null);
-    if (p && pj.id === p.id) {
-      const q = spProjectQueue(p);
-      const hit = q.find(x => x.src === src || x.songId === meta.sid);
-      if (hit) { spSetQueue(q, src); return hit; }
+  if (meta && meta.q === "project") {
+    let pid = meta.pid || "";
+    if (!pid && typeof curProject === "function") { try { const cp = curProject(); if (cp && cp.id) pid = cp.id; } catch (_) {} }
+    const sid = meta.sid || "";
+    if (pid) {
+      const p = Array.isArray(projects) ? projects.find(x => x.id === pid) : null;
+      base.projectId = pid; base.songId = sid; base.label = p ? (p.name || "") : "";
+      if (p && p.coverURL) base.cover = base.cover || safeUrl(p.coverURL);
+      try {
+        let trks = null, sngs = null;
+        if (p && typeof pj !== "undefined" && pj && pj.id === pid && (pj.tracks || []).length && (pj.songs || []).length) { trks = pj.tracks; sngs = pj.songs; }
+        else {
+          const [tSnap, sSnap] = await Promise.all([
+            getDocs(query(collection(db, "projects", pid, "tracks"), orderBy("order"))),
+            getDocs(query(collection(db, "projects", pid, "songs"), orderBy("createdAt", "asc")))
+          ]);
+          trks = tSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+          sngs = sSnap.docs.map(d => ({ id: d.id, ...d.data() }));
+        }
+        const q = spProjectQueue(p || { id: pid }, trks, sngs);
+        const hit = q.find(x => (sid && x.songId === sid) || x.src === src);
+        if (hit) { spSetQueue(q, src, sid); return hit; }
+      } catch (_) { /* fall through to the single-track base */ }
     }
-    base.projectId = meta.pid; base.songId = meta.sid || ""; base.label = p ? (p.name || "") : "";
-    if (p && p.coverURL) base.cover = base.cover || safeUrl(p.coverURL);
   }
   spSetQueue([base], src);
   return base;
 }
+function spItemFromBtn(btn) { return spResolveItem(btn); }
 function spLoadItem(item, autoplay) {
   if (!item || !item.src) return;
   const bar = ensureSpBar();
@@ -807,7 +854,7 @@ function ensureSpBar() {
     <div class="sp-bar-meta" id="spBarMetaTap" role="button" tabindex="0" aria-label="Open full player"><span class="sp-bar-cover" id="spBarCover"></span><span class="sp-bar-title" id="spBarTitle"></span></div>
     <button type="button" class="sp-nav" id="spPrev" aria-label="Previous track">${spIco(SP_PREV)}</button>
     <span class="sp-time" id="spTime">0:00 / 0:00</span>
-    <span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeek" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsMini"></span></span>
+    <span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeek" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsMini"></span><div class="sp-pin-pop" hidden></div></span>
     <button type="button" class="sp-nav" id="spNext" aria-label="Next track">${spIco(SP_NEXT)}</button>
     <span class="sp-volwrap"><button type="button" class="sp-mute" id="spMute" aria-label="Mute">${spIco(SP_VOL)}</button><span class="sp-volbox"><input type="range" class="sp-vol" id="spVol" min="0" max="100" value="85" step="1" aria-label="Volume"></span></span>
     <button type="button" class="sp-expand" id="spExpand" aria-label="Open full player">${spIco(SP_EXPAND)}</button>
@@ -816,9 +863,9 @@ function ensureSpBar() {
       <div class="sp-full-head">
         <div class="sp-full-cover" id="spFvCover"><span class="emptycover">♪</span></div>
         <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div></div>
-        <button type="button" class="sp-close" id="spFullClose" aria-label="Close full player">✕</button>
+        <button type="button" class="sp-close" id="spResizeBtn" aria-label="Back to compact player">⤢</button>
       </div>
-      <div class="sp-seekrow"><span class="sp-time" id="spTimeFull">0:00 / 0:00</span><span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeekFull" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsFull"></span></span></div>
+      <div class="sp-seekrow"><span class="sp-time" id="spTimeFull">0:00 / 0:00</span><span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeekFull" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsFull"></span><div class="sp-pin-pop" hidden></div></span></div>
       <div class="sp-full-transport">
         <button type="button" class="sp-mode" id="spShuffleBtn" aria-label="Shuffle" aria-pressed="false">${spIco(SP_SHUFFLE)}</button>
         <button type="button" class="sp-navbig" id="spPrevFull" aria-label="Previous track">${spIco(SP_PREV)}</button>
@@ -846,6 +893,13 @@ function spOpenFull(open) {
   document.body.classList.toggle("sp-full-open", want);
   if (want) { paintSpBar(); paintSpQueue(); paintSpLyrics(); paintSpFeedback(); }
 }
+function spLyricsBoxKeydown(ev) {
+  const box = $("#spLyrics");
+  if (!box || box.hidden || !spSyncOn || spSyncIdx < 0) return;
+  const tag = (ev.target && ev.target.tagName) || "";
+  const typing = tag === "INPUT" || tag === "TEXTAREA" || (ev.target && ev.target.isContentEditable);
+  if (!typing && (ev.key === " " || ev.code === "Space")) { ev.preventDefault(); spStampAtPlayhead(spSyncIdx); }
+}
 function spSetTab(tab) {
   const bar = $("#spBar"); if (!bar) return;
   bar.querySelectorAll("[data-sptab]").forEach(b => b.classList.toggle("on", b.dataset.sptab === tab));
@@ -857,20 +911,74 @@ function spSetTab(tab) {
   if (tab === "lyrics") paintSpLyrics();
   if (tab === "feedback") paintSpFeedback();
 }
-function spPaintPins(bar) {
+function spPinKey() {
+  const bar0 = $("#spBar"); const au0 = bar0 ? bar0.querySelector("#spAudio") : null;
+  const dur0 = au0 && isFinite(au0.duration) ? Math.round(au0.duration) : 0;
+  return dur0 + "|" + (spFeedback || []).map(f => f.id).join(",");
+}
+function spHidePinPops(bar) {
+  (bar || $("#spBar") || document).querySelectorAll(".sp-pin-pop").forEach(p => { p.hidden = true; p.innerHTML = ""; });
+}
+function spShowPinPop(bar, wrap, f) {
+  const pop = wrap ? wrap.querySelector(".sp-pin-pop") : null;
+  if (!pop || !f) return;
   const au = bar.querySelector("#spAudio");
+  const p = spLyricProject();
+  const canDel = f.by === email || (p && p.owner === email);
+  pop.innerHTML = `<div class="sp-pin-pop-time">${esc(fmtClock(Number(f.at) || 0))}</div><div class="sp-pin-pop-body"><div class="sp-fb-who">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-pin-pop-text">${esc(f.text || "")}</div></div><div class="sp-pin-pop-btns"><button type="button" class="small hot" data-pinpopjump>Jump here</button>${canDel ? `<button type="button" class="small danger" data-pinpopdel>Delete</button>` : ""}</div>`;
+  pop.hidden = false;
+  const at = Number(f.at) || 0;
+  const dur = au && isFinite(au.duration) ? au.duration : 0;
+  let left = dur ? (at / dur) * 100 : 50;
+  pop.style.left = Math.max(14, Math.min(86, left)) + "%";
+  const jump = pop.querySelector("[data-pinpopjump]");
+  if (jump) jump.onclick = () => { if (au) { au.currentTime = at; paintSpBar(); } spHidePinPops(bar); };
+  const del = pop.querySelector("[data-pinpopdel]");
+  if (del) del.onclick = async () => {
+    if (!spLyricKey || !confirmClick(del, "Delete this note?")) return;
+    const parts = spLyricKey.split("/"); const fid = f.id;
+    try {
+      await deleteDoc(doc(db, "projects", parts[0], "songs", parts[1], "feedback", fid));
+      spFeedback = spFeedback.filter(x => x.id !== fid);
+      spHidePinPops(bar); paintSpFeedback(); paintSpBar();
+      toast("Note deleted.");
+    } catch (e) { toast(errText(e), true); }
+  };
+}
+function spPaintPins(bar) {
+  /* v30.9.1: pins are interactive markers. Hover/focus/click opens a
+     bubble with the full note (Jump here seeks, Delete for author/owner).
+     Rebuilt only when the feedback set or duration changes — paint() runs
+     every timeupdate tick and must not wipe a bubble mid-hover. */
+  const au = bar.querySelector("#spAudio");
+  const key = spPinKey();
+  if (bar._pinKey === key) return;
+  bar._pinKey = key;
   const dur = au && isFinite(au.duration) ? au.duration : 0;
   ["#spPinsMini", "#spPinsFull"].forEach(sel => {
     const pins = bar.querySelector(sel);
     if (!pins) return;
+    const wrap = pins.closest(".sp-seekwrap");
     pins.innerHTML = (spFeedback || []).map(f => {
       const at = Number(f.at) || 0;
       if (!dur) return "";
       const left = Math.max(0, Math.min(100, (at / dur) * 100));
-      return `<button type="button" class="sp-fb-pin" style="left:${left}%" data-fbpin="${at}" aria-label="Feedback at ${esc(fmtClock(at))}" title="${esc(fmtClock(at))} — ${esc((f.text || "").slice(0, 80))}"></button>`;
+      return `<button type="button" class="sp-fb-pin" style="left:${left}%" data-fbpin="${esc(f.id || "")}" data-fbat="${at}" aria-label="Feedback at ${esc(fmtClock(at))}: ${esc((f.text || "").slice(0, 60))}"></button>`;
     }).join("");
     pins.querySelectorAll("[data-fbpin]").forEach(b => {
-      b.onclick = ev => { ev.stopPropagation(); const t = Number(b.dataset.fbpin); if (isFinite(t) && au) { au.currentTime = t; paintSpBar(); } };
+      const f = (spFeedback || []).find(x => x.id === b.dataset.fbpin) || { at: Number(b.dataset.fbat) || 0, text: "", by: "", id: b.dataset.fbpin };
+      let hideTimer = null;
+      const show = () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } spHidePinPops(bar); spShowPinPop(bar, wrap, f); };
+      b.onmouseenter = show;
+      b.onfocus = show;
+      b.onmouseleave = () => { hideTimer = setTimeout(() => spHidePinPops(bar), 350); };
+      b.onblur = () => { hideTimer = setTimeout(() => spHidePinPops(bar), 350); };
+      b.onclick = ev => { ev.stopPropagation(); show(); const t = Number(b.dataset.fbat); if (isFinite(t) && au) { au.currentTime = t; paintSpBar(); } };
+      const pop = wrap ? wrap.querySelector(".sp-pin-pop") : null;
+      if (pop) {
+        pop.onmouseenter = () => { if (hideTimer) { clearTimeout(hideTimer); hideTimer = null; } };
+        pop.onmouseleave = () => { hideTimer = setTimeout(() => spHidePinPops(bar), 250); };
+      }
     });
   });
 }
@@ -973,14 +1081,20 @@ function wireSpBar(bar) {
     paintSpQueue(); paint();
     toast(spRepeat === "one" ? "Repeat one — this track loops." : spRepeat === "all" ? "Repeat all — the queue loops." : "Repeat off.");
   };
-  if (expandBtn) expandBtn.onclick = () => spOpenFull(true);
-  const fullClose = bar.querySelector("#spFullClose");
-  if (fullClose) fullClose.onclick = () => spOpenFull(false);
+  if (expandBtn) expandBtn.onclick = () => spOpenFull();
+  const resizeBtn = bar.querySelector("#spResizeBtn");
+  if (resizeBtn) resizeBtn.onclick = ev => { ev.stopPropagation(); spOpenFull(false); };
+  bar.addEventListener("pointerdown", ev => {
+    const pop = bar.querySelector(".sp-seekwrap .sp-pin-pop:not([hidden])");
+    if (pop && !pop.contains(ev.target) && !ev.target.closest("[data-fbpin]")) spHidePinPops(bar);
+  });
   if (metaTap) {
     metaTap.onclick = () => spOpenFull(true);
     metaTap.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); spOpenFull(true); } };
   }
   bar.querySelectorAll("[data-sptab]").forEach(b => { b.onclick = () => spSetTab(b.dataset.sptab); });
+  const lyrBox = bar.querySelector("#spLyrics");
+  if (lyrBox) lyrBox.addEventListener("keydown", spLyricsBoxKeydown);
   if (closeBtn) closeBtn.onclick = () => hideSpBar(true);
   au.addEventListener("loadedmetadata", paint);
   au.addEventListener("timeupdate", paint);
@@ -1000,7 +1114,7 @@ function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
   const au = bar.querySelector("#spAudio");
   if (stop && au) { try { au.pause(); } catch (_) {} }
-  if (spRec) { try { spRec.stop(); } catch (_) {} spRec = null; }
+  spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spHidePinPops(bar);
   bar.hidden = true;
   bar.classList.remove("is-full");
   const full = bar.querySelector("#spFull");
@@ -1014,7 +1128,16 @@ function hideSpBar(stop) {
 }
 /* ---- timed lyrics ---- */
 function spSortLyrics() {
-  spLyrics = (spLyrics || []).filter(l => l && typeof l.t === "number" && isFinite(l.t)).map(l => ({ t: Math.max(0, Number(l.t)), text: String(l.text || "") })).sort((a, b) => a.t - b.t);
+  /* v30.9.1: editor lines may be unstamped (t:null) until Live sync stamps
+     them — keep them, sorting stamped lines by time and leaving unstamped
+     lines in place after the last stamp. */
+  const clean = (spLyrics || []).filter(l => l && (typeof l.text === "string" || l.text != null)).map(l => {
+    const hasT = typeof l.t === "number" && isFinite(l.t);
+    return hasT ? { t: Math.max(0, Number(l.t)), text: String(l.text || "") } : { t: null, text: String(l.text || "") };
+  });
+  const stamped = clean.filter(l => l.t === null ? false : true).sort((a, b) => a.t - b.t);
+  const plain = clean.filter(l => l.t === null);
+  spLyrics = stamped.concat(plain);
 }
 function spLyricsToText() {
   return (spLyrics || []).map(l => "[" + fmtClock(l.t) + "] " + (l.text || "")).join("\n");
@@ -1073,6 +1196,7 @@ async function spSaveLyrics() {
   const p = spLyricProject();
   if (!p) { toast("Project not found.", true); return; }
   if (!spCanEditLyrics()) { toast("Only project editors can save lyrics.", true); return; }
+  spLyrics = spLyrics.filter(l => typeof l.t === "number" && isFinite(l.t));
   spSortLyrics();
   const payload = { lyrics: spLyrics.map(l => ({ t: Number(l.t), text: String(l.text || "") })), lyricsText: spLyricsToText(), lyricsUpdatedAt: serverTimestamp(), lyricsUpdatedBy: email };
   try {
@@ -1092,126 +1216,190 @@ function spLyricsHighlight() {
   if (!au || !box || box.hidden) return;
   const t = isFinite(au.currentTime) ? au.currentTime : 0;
   let active = -1;
-  spLyrics.forEach((l, i) => { if (l.t <= t) active = i; });
+  spLyrics.forEach((l, i) => { if (typeof l.t === "number" && l.t <= t) active = i; });
   box.querySelectorAll("[data-lyridx]").forEach(row => {
     const on = Number(row.dataset.lyridx) === active;
     if (row.classList.contains("on") !== on) {
       row.classList.toggle("on", on);
-      if (on && row.scrollIntoView) { try { row.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (_) {} }
+      /* v30.9.1 viewer: keep the active line centred (Musixmatch focus). */
+      if (on && spLyrMode === "view") {
+        const br = box.getBoundingClientRect(), rr = row.getBoundingClientRect();
+        box.scrollTop += (rr.top - br.top) - (box.clientHeight / 2 - rr.height / 2);
+      }
     }
   });
+  if (spSyncOn) {
+    box.querySelectorAll("[data-lyrsync]").forEach(row => row.classList.toggle("sync", Number(row.dataset.lyrsync) === spSyncIdx));
+  }
 }
-function spStartTranscribe() {
-  const SR = (typeof window !== "undefined") ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
-  if (!SR) { toast("Mic transcriber needs Chrome or Edge — paste lyrics instead (timestamps still work).", true); return; }
-  if (spRec) { try { spRec.stop(); } catch (_) {} spRec = null; paintSpLyrics(); return; }
+/* ---- audio-file transcriber (v30.9.1, replaces the 30.9.0 mic helper) ----
+   Runs Transformers.js Whisper (tiny.en) in the browser on the track that
+   is loaded in the player: decodes it to 16kHz PCM and produces timestamped
+   chunks as a rough lyric draft. First run downloads the model (~40 MB)
+   from Hugging Face and caches it; later runs reuse it. The draft lands in
+   the EDITOR only — nothing is saved until Save lyrics. */
+let spWhisperPipe = null;
+let spTranscribing = false;
+let spTranscribeStatus = "";
+async function spTranscribeAudioFile() {
+  if (spTranscribing) return;
   const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
-  let rec;
-  try { rec = new SR(); } catch (_) { toast("Could not start the transcriber.", true); return; }
-  rec.lang = navigator.language || "en-US";
-  rec.interimResults = false;
-  rec.continuous = true;
-  spRec = rec;
+  if (!au || !au.src) { toast("Play a project song first, then transcribe it.", true); return; }
+  const keyAtStart = spLyricKey;
+  spTranscribing = true;
+  spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)…";
   paintSpLyrics();
-  rec.onresult = ev => {
-    let txt = "";
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      if (ev.results[i] && ev.results[i].isFinal) txt += ev.results[i][0].transcript;
+  try {
+    const T = await import("https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/transformers.min.js");
+    if (T.env) {
+      T.env.allowLocalModels = false;
+      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2/dist/"; } catch (_) {}
     }
-    txt = txt.trim();
-    if (!txt) return;
-    const t = au && isFinite(au.currentTime) ? au.currentTime : 0;
-    spLyrics.push({ t: Math.round(t * 10) / 10, text: txt });
+    if (!spWhisperPipe) {
+      spTranscribeStatus = "Transcribing this track in your browser — this can take a minute on a long song…";
+      paintSpLyrics();
+      spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-tiny.en", { chunk_length_s: 30, stride_length_s: 5 });
+    }
+    spTranscribeStatus = "Reading the audio track…";
+    paintSpLyrics();
+    const resp = await fetch(au.src);
+    if (!resp.ok) throw new Error("could not read the audio file (HTTP " + resp.status + ")");
+    const ab = await resp.arrayBuffer();
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const actx = new AC({ sampleRate: 16000 });
+    let buf;
+    try { buf = await actx.decodeAudioData(ab); } finally { try { actx.close(); } catch (_) {} }
+    const pcm = buf.getChannelData(0);
+    spTranscribeStatus = "Transcribing vocals…";
+    paintSpLyrics();
+    const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 });
+    if (spLyricKey !== keyAtStart) throw new Error("track changed while transcribing — nothing was applied");
+    const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
+    if (!chunks.length) throw new Error("no lyrics were detected in this track");
+    spLyrics = chunks.map(c => ({ t: Math.round((c.timestamp && c.timestamp[0] ? Number(c.timestamp[0]) : 0) * 10) / 10, text: String(c.text || "").trim() })).filter(l => l.text);
     spSortLyrics();
-    paintSpLyrics();
-  };
-  rec.onerror = ev => {
-    if (spRec === rec) spRec = null;
-    paintSpLyrics();
-    if (ev && ev.error && ev.error !== "aborted" && ev.error !== "no-speech") toast("Transcriber stopped (" + ev.error + "). Paste lyrics instead if this keeps happening.", true);
-  };
-  rec.onend = () => { if (spRec === rec) { try { rec.start(); } catch (_) { spRec = null; paintSpLyrics(); } } };
-  try { rec.start(); }
-  catch (_) { spRec = null; paintSpLyrics(); toast("Microphone blocked — allow mic access, or paste lyrics instead.", true); }
+    spTranscribeStatus = "Draft transcribed (" + spLyrics.length + " lines). Edit the lines, run Live sync to fix timestamps, then Save lyrics.";
+    toast("Transcribed draft ready — edit it, then Save lyrics.");
+  } catch (e) {
+    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Paste or upload lyrics below instead — nothing was changed.";
+    toast("Audio transcription failed — paste or upload lyrics instead.", true);
+  }
+  spTranscribing = false;
+  paintSpLyrics();
 }
+function spParsePlainLines(text) {
+  return String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean).map(txt => ({ t: null, text: txt }));
+}
+function spLyricsLinesFromText(text) {
+  const raw = String(text || "");
+  if (/^\s*\[\d{1,2}:\d{1,2}/m.test(raw)) return spParsePastedLyrics(raw);
+  return spParsePlainLines(raw);
+}
+function spNextUnstamped() {
+  return spLyrics.findIndex(l => typeof l.t !== "number");
+}
+function spStampAtPlayhead(idx) {
+  const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
+  if (!au || !spLyrics[idx]) return;
+  spLyrics[idx].t = Math.round((isFinite(au.currentTime) ? au.currentTime : 0) * 10) / 10;
+  spSortLyrics();
+  spSyncIdx = spNextUnstamped();
+  paintSpLyrics();
+}
+/* ---- Lyrics tab: clean synced viewer vs authoring editor (v30.9.1) ----
+   Viewer (default for non-editors, toggleable for editors): synced lines
+   only, active line centred and bright, neighbours dimmed — no tools.
+   Editor: paste/upload/transcribe a draft, edit lines, then Live-sync
+   stamps each line at the playhead as the track plays. */
 function paintSpLyrics() {
   const bar = $("#spBar"); const box = bar ? bar.querySelector("#spLyrics") : null;
   if (!box) return;
   const au = bar.querySelector("#spAudio");
   const canEd = spCanEditLyrics();
   const has = !!spLyricKey;
-  const SR = (typeof window !== "undefined") ? (window.SpeechRecognition || window.webkitSpeechRecognition) : null;
-  let html = `<div class="sp-lyr-tools">`;
-  if (has) {
-    html += `<span class="sp-lyr-meta">${spLyrics.length} timed line${spLyrics.length === 1 ? "" : "s"}</span>`;
-    if (canEd) {
-      html += `<button type="button" class="small" id="spLyrStamp">Stamp line at playhead</button>`;
-      html += `<button type="button" class="small${spRec ? " hot" : ""}" id="spLyrTranscribe">${spRec ? "Listening… tap to stop" : (SR ? "Transcribe with mic" : "Mic needs Chrome/Edge")}</button>`;
-      html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
-    } else {
-      html += `<span class="note">View only — editors save timed lyrics.</span>`;
-    }
-  } else {
-    html += `<span class="note">Timed lyrics live on project songs. Play a song from a project to load its lyrics here; they highlight in time as it plays.</span>`;
-  }
-  html += `</div>`;
-  if (canEd) {
-    html += `<label class="sp-lyr-paste"><span>Paste lyrics — [m:ss] stamps win, plain lines keep the last stamp</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;0:24 third line"></textarea></label>`;
-    html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use pasted lyrics</button><span class="note">Then tap Save lyrics. Owners save live; editors' lyrics go to the owner for approval.</span></div>`;
-  }
-  if (!has) {
-    html += `<div class="sp-lyr-empty">No project song loaded.</div>`;
-  } else if (!spLyrics.length) {
-    html += `<div class="sp-lyr-empty">No timed lyrics yet.${canEd ? " Paste some above, stamp lines as it plays, or tap Transcribe and perform along — each phrase stamps itself at the playhead." : ""}</div>`;
-  } else {
-    html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => {
-      if (canEd) {
-        return `<div class="sp-lyr-rowitem" data-lyridx="${i}"><button type="button" class="sp-lyr-time" data-lyrseek="${i}" aria-label="Seek to ${esc(fmtClock(l.t))}">${esc(fmtClock(l.t))}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`;
-      }
-      return `<div class="sp-lyr-rowitem ro" data-lyridx="${i}" data-lyrseek="${i}" role="button" tabindex="0" aria-label="Seek to ${esc(fmtClock(l.t))}"><span class="sp-lyr-time">${esc(fmtClock(l.t))}</span><span class="sp-lyr-textro">${esc(l.text || "")}</span></div>`;
-    }).join("") + `</div>`;
-  }
-  box.innerHTML = html;
-  const seekTo = i => { if (spLyrics[i] && au) { au.currentTime = spLyrics[i].t; paintSpBar(); } };
-  if (!canEd) {
-    box.querySelectorAll("[data-lyrseek]").forEach(el => {
-      el.onclick = () => seekTo(Number(el.dataset.lyrseek));
-      el.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); seekTo(Number(el.dataset.lyrseek)); } };
-    });
+  spLyrMode = spLyrOverride || (canEd ? "edit" : "view");
+  const seekTo = i => { if (spLyrics[i] && typeof spLyrics[i].t === "number" && au) { au.currentTime = spLyrics[i].t; paintSpBar(); } };
+  if (spLyrMode === "view") {
+    let html = `<div class="sp-lyr-tools"><span class="sp-lyr-meta">${spLyrics.length} timed line${spLyrics.length === 1 ? "" : "s"}</span>`;
+    if (canEd && has) html += `<button type="button" class="small" id="spLyrEditBtn">Edit lyrics</button>`;
+    html += `</div>`;
+    if (!has) html += `<div class="sp-lyr-empty">Timed lyrics live on project songs. Play a song from a project to read its synced lyrics here.</div>`;
+    else if (!spLyrics.length) html += `<div class="sp-lyr-empty">No synced lyrics on this track yet.${canEd ? " Flip to Edit lyrics to paste, transcribe or live-sync them." : ""}</div>`;
+    else html += `<div class="sp-lyr-view">` + spLyrics.map((l, i) => `<button type="button" class="sp-lyr-vline" data-lyridx="${i}" data-lyrseek="${i}"><span class="sp-lyr-vtime">${esc(fmtClock(l.t))}</span><span class="sp-lyr-vtext">${esc(l.text || "")}</span></button>`).join("") + `</div>`;
+    box.innerHTML = html;
+    box.querySelectorAll("[data-lyrseek]").forEach(el => { el.onclick = () => seekTo(Number(el.dataset.lyrseek)); });
+    const eb = box.querySelector("#spLyrEditBtn");
+    if (eb) eb.onclick = () => { spLyrOverride = "edit"; paintSpLyrics(); };
+    spLyricsHighlight();
     return;
   }
-  box.querySelectorAll("[data-lyrtext]").forEach(inp => {
-    inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (spLyrics[i]) spLyrics[i].text = inp.value; };
-  });
-  box.querySelectorAll("[data-lyrdel]").forEach(b => {
-    b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); paintSpLyrics(); };
-  });
-  box.querySelectorAll("[data-lyrseek]").forEach(b => {
-    b.onclick = ev => { ev.preventDefault(); seekTo(Number(b.dataset.lyrseek)); };
-  });
-  const stampBtn = box.querySelector("#spLyrStamp");
-  if (stampBtn) stampBtn.onclick = () => {
-    const t = au && isFinite(au.currentTime) ? au.currentTime : 0;
-    const stamp = Math.round(t * 10) / 10;
-    spLyrics.push({ t: stamp, text: "" });
-    spSortLyrics();
+  /* editor */
+  let html = `<div class="sp-lyr-tools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`;
+  if (has) {
+    html += `<button type="button" class="small" id="spLyrViewBtn">Viewer</button>`;
+    html += `<button type="button" class="small${spTranscribing ? " hot" : ""}" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Transcribe audio file"}</button>`;
+    html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
+    html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
+  }
+  html += `</div>`;
+  if (!has) {
+    html += `<div class="sp-lyr-empty">Timed lyrics live on project songs. Play a song from a project to edit its lyrics here.</div>`;
+    box.innerHTML = html;
+    return;
+  }
+  if (spTranscribeStatus) html += `<div class="sp-lyr-status">${esc(spTranscribeStatus)}</div>`;
+  html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, or transcribe the audio — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
+  html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. Owners save live; editors' lyrics go to the owner for approval.</span></div>`;
+  if (spSyncOn) {
+    const cur = spLyrics[spSyncIdx];
+    html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>Stamp at playhead</button></div>`;
+  }
+  if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Transcribe audio file for a rough draft.</div>`;
+  else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
+  box.innerHTML = html;
+  const viewBtn = box.querySelector("#spLyrViewBtn");
+  if (viewBtn) viewBtn.onclick = () => { spLyrOverride = "view"; paintSpLyrics(); };
+  const trBtn = box.querySelector("#spLyrTranscribe");
+  if (trBtn) trBtn.onclick = () => { void spTranscribeAudioFile(); };
+  const syncBtn = box.querySelector("#spLyrSyncToggle");
+  if (syncBtn) syncBtn.onclick = () => {
+    spSyncOn = !spSyncOn;
+    if (spSyncOn) { spSyncIdx = spNextUnstamped(); if (spSyncIdx < 0) spSyncIdx = 0; toast("Live sync on — play the track and tap Stamp at playhead (or press Space) on each line."); }
     paintSpLyrics();
-    const idx = spLyrics.findIndex(l => Math.abs(l.t - stamp) < 0.05 && !l.text);
-    const inp = box.querySelector(`[data-lyrtext="${idx >= 0 ? idx : spLyrics.length - 1}"]`);
-    if (inp) { inp.focus(); inp.select(); }
   };
   const saveBtn = box.querySelector("#spLyrSave");
   if (saveBtn) saveBtn.onclick = () => { void spSaveLyrics(); };
-  const applyBtn = box.querySelector("#spLyrApplyPaste");
-  const pasteEl = box.querySelector("#spLyrPaste");
+  const applyBtn = box.querySelector("#spLyrApplyPaste"); const pasteEl = box.querySelector("#spLyrPaste");
   if (applyBtn && pasteEl) applyBtn.onclick = () => {
-    const parsed = spParsePastedLyrics(pasteEl.value);
-    if (!parsed.length) { toast("Paste some lyrics first.", true); return; }
-    spLyrics = parsed; spSortLyrics(); paintSpLyrics();
-    toast("Lyrics loaded — tap Save lyrics to store them.");
+    const lines = spLyricsLinesFromText(pasteEl.value);
+    if (!lines.length) { toast("Paste some lyrics first.", true); return; }
+    spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
+    toast("Lines loaded — stamp them with Live sync, then Save lyrics.");
   };
-  const trBtn = box.querySelector("#spLyrTranscribe");
-  if (trBtn) trBtn.onclick = () => spStartTranscribe();
+  const fileEl = box.querySelector("#spLyrFile");
+  if (fileEl) fileEl.onchange = async () => {
+    const f = fileEl.files && fileEl.files[0]; if (!f) return;
+    try {
+      const txt = await f.text();
+      const lines = spLyricsLinesFromText(txt);
+      if (!lines.length) { toast("That file has no lyric lines.", true); return; }
+      spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
+      toast("Loaded " + lines.length + " lines from " + f.name + ".");
+    } catch (_) { toast("Could not read that file.", true); }
+  };
+  const stampNext = box.querySelector("#spLyrStampNext");
+  if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); };
+  box.querySelectorAll("[data-lyrtext]").forEach(inp => { inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (spLyrics[i]) spLyrics[i].text = inp.value; }; });
+  box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
+  box.querySelectorAll("[data-lyrtime]").forEach(b => {
+    b.onclick = ev => {
+      ev.preventDefault();
+      const i = Number(b.dataset.lyrtime);
+      if (spSyncOn) spStampAtPlayhead(i);
+      else seekTo(i);
+    };
+  });
+  spLyricsHighlight();
 }
 /* ---- timestamped feedback (projects/{pid}/songs/{sid}/feedback) ---- */
 async function spLoadFeedback(projectId, songId) {
@@ -1235,6 +1423,8 @@ function paintSpFeedback() {
   if (!box) return;
   const au = bar.querySelector("#spAudio");
   const curT = au && isFinite(au.currentTime) ? au.currentTime : 0;
+  /* v30.9.1: don't rebuild the notes list while a pin bubble is open (it would close it). */
+  if (bar.querySelector(".sp-pin-pop:not([hidden])")) return;
   const canPost = spFeedbackCanPost();
   const items = (spFeedback || []).slice().sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
   let html = `<div class="sp-fb-head"><span class="sp-lyr-meta">${items.length} pinned note${items.length === 1 ? "" : "s"}</span><span class="note">Tap a timecode to jump there. Pins also sit on the seek bar.</span></div>`;
@@ -1303,7 +1493,7 @@ function paintSpQueue() {
     return;
   }
   const order = (spShuffle && spPlayOrder.length === spQueue.length) ? spPlayOrder.slice() : spQueue.map((_, i) => i);
-  box.innerHTML = `<div class="spq-head"><span>${spQueue.length} track${spQueue.length === 1 ? "" : "s"}</span><span class="note">${spShuffle ? "Shuffled" : "In order"} · repeat ${spRepeat === "one" ? "one" : spRepeat}</span></div>` + order.map(i => spQueueRowHTML(spQueue[i], i)).join("");
+  box.innerHTML = `<div class="spq-head"><span class="spq-count">${spQueue.length} track${spQueue.length === 1 ? "" : "s"}</span><span class="spq-status">${spShuffle ? "Shuffled" : "In order"} · repeat ${spRepeat === "one" ? "one" : spRepeat}</span></div>` + order.map(i => spQueueRowHTML(spQueue[i], i)).join("");
   box.querySelectorAll("[data-qi]").forEach(row => {
     const go = () => {
       const idx = Number(row.dataset.qi);
@@ -1341,12 +1531,12 @@ function wirePlayer(rootEl) {
      carry queue metadata (see spItemFromBtn) so the whole project queues. */
   (rootEl || document).querySelectorAll("[data-playbtn]").forEach(b => {
     if (b.dataset.wired) return; b.dataset.wired = "1";
-    b.onclick = () => {
+    b.onclick = async () => {
       const src = b.dataset.src, title = b.dataset.title || "song";
       if (!src) return;
       const bar = $("#spBar"), au = bar && bar.querySelector("#spAudio");
       if (spState.src === src && au && !au.paused) { au.pause(); paintSpBar(); return; }
-      const item = spItemFromBtn(b);
+      const item = await spItemFromBtn(b);
       if (item) spLoadItem(item, true);
       else playSong(src, title, b.dataset.cover || "");
     };
@@ -1384,6 +1574,8 @@ function wirePlayer(rootEl) {
     };
     if (playBtn) playBtn.onclick = async () => {
       if (au.paused) {
+        const sbar = $("#spBar"), sau = sbar && sbar.querySelector("#spAudio");
+        if (sau && !sau.paused) { try { sau.pause(); } catch (_) {} }
         document.querySelectorAll("[data-player] audio").forEach(o => { if (o !== au && !o.paused) o.pause(); });
         try { await au.play(); } catch (_) {}
       } else au.pause();
