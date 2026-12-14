@@ -1835,13 +1835,45 @@ async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
     }
     spTranscribeStatus = "Transcribing vocals...";
     paintSpLyrics();
-    const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 }); /* v30.9.13: no language/task - English-only models (whisper-base.en) reject them as multilingual config */
+    /* v30.9.14 ROOT CAUSE (proven by re-running the shipped code in a real
+       browser on song-shaped files): return_timestamps:true returns ZERO
+       chunks on any audio shaped like a song - intro, music bed, vocals
+       starting mid-file - even when the identical call WITHOUT timestamps
+       hears every word. Clean short speech was the only shape that ever
+       worked, which is why "no lyrics were detected" hit every real song
+       (3 different files, same error) while tests passed. Fix: word-level
+       timestamps (proven to return chunks on the same audio), grouped
+       into lyric lines; the plain-text call is the guaranteed fallback. */
+    const outWords = await spWhisperPipe(pcm, { return_timestamps: "word", chunk_length_s: 30, stride_length_s: 5 });
+    const out = (outWords && Array.isArray(outWords.chunks) && outWords.chunks.length) ? outWords : await spWhisperPipe(pcm, { chunk_length_s: 30, stride_length_s: 5 }); /* v30.9.13 note kept: no language/task - English-only models (whisper-base.en) reject them as multilingual config */
     if (typeof keyAtStart !== "undefined" && spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
     const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
     const diag = Math.round((prep.duration || 0)) + "s at " + prep.srcRate + " Hz, " + prep.channels + " ch tracked, peak " + prep.peak.toFixed(3);
-    if (chunks.length) {
-      spLyrics = chunks.map(c => ({ t: Math.round((c.timestamp && c.timestamp[0] ? Number(c.timestamp[0]) : 0) * 10) / 10, text: String(c.text || "").trim() })).filter(l => l.text);
-    } else if (out && out.text && String(out.text).trim()) {
+    /* v30.9.14: word chunks ("word" timestamps) group into lyric lines -
+       a new line at each pause, else every ~8 words. Segment chunks (the
+       old shape) map straight through. Music tags like "(upbeat music)"
+       are Whisper describing the backing track, not lyrics - dropped. */
+    const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+    const isMusicTag = s => { const slug = slugOf(s); return !slug || /^(music|upbeat music|instrumental|music playing|song playing|background music|intro|outro|interlude|beat|drums?|guitar|piano|verse|chorus|hook|bridge|breakdown|applause|cheering|laughter|singing|humming|whistling|beat drops?|music fades?)/.test(slug) || slug.split(" ").length <= 3 && /music|instrumental|beat|melody|song/.test(slug); };
+    const grouped = [];
+    if (chunks.length && chunks[0] && chunks[0].timestamp && (chunks[0].timestamp[0] == null || "word" in chunks[0])) {
+      let cur = null;
+      chunks.forEach(wc => {
+        const wtxt = String(wc.text || "").trim();
+        if (!wtxt) return;
+        const wt = wc.timestamp && wc.timestamp[0] != null ? Number(wc.timestamp[0]) : null;
+        if (!cur) { cur = { t: wt, text: wtxt, lastEnd: wc.timestamp && wc.timestamp[1] != null ? Number(wc.timestamp[1]) : wt, n: 1 }; return; }
+        const gap = wt != null && cur.lastEnd != null ? wt - cur.lastEnd : 0;
+        if (gap > 0.9 || cur.n >= 8) { grouped.push(cur); cur = { t: wt, text: wtxt, lastEnd: wc.timestamp && wc.timestamp[1] != null ? Number(wc.timestamp[1]) : wt, n: 1 }; }
+        else { cur.text += " " + wtxt; cur.lastEnd = wc.timestamp && wc.timestamp[1] != null ? Number(wc.timestamp[1]) : cur.lastEnd; cur.n++; }
+      });
+      if (cur) grouped.push(cur);
+    }
+    if (grouped.length) {
+      spLyrics = grouped.map(g => ({ t: g.t == null ? null : Math.round(g.t * 10) / 10, text: g.text })).filter(l => l.text && !isMusicTag(l.text));
+    } else if (chunks.length) {
+      spLyrics = chunks.map(c => ({ t: (c.timestamp && c.timestamp[0] != null) ? Math.round(Number(c.timestamp[0]) * 10) / 10 : null, text: String(c.text || "").trim() })).filter(l => l.text && !isMusicTag(l.text));
+    } else if (out && out.text && String(out.text).trim() && !isMusicTag(String(out.text))) {
       /* v30.9.12 fallback: the model heard words but returned no usable
          timestamps. Keep the words as unstamped lines for Live Sync
          instead of throwing the whole draft away. */
@@ -3271,27 +3303,9 @@ function splitRulesFor(p) {
     prodFeatPct: Math.max(0, 100 - artistFeatPct - featPct)
   };
 }
-const PEREGRINE_SEED = [
-  {t:'INTRO',p:'SlayingIbis',f:'',bpm:'',k:'',len:'',s:'Being made',pick:'Keep'},
-  {t:"DON'T CRASH",p:'Chrismarek x SlayingIbis',f:'',bpm:'145',k:'G min',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'HONESTLY',p:'SlayingIbis',f:'',bpm:'',k:'',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'IF U WANT',p:'SlayingIbis',f:'',bpm:'150',k:'F# min',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'ANOTHERONE',p:'Chrismarek x SlayingIbis',f:'',bpm:'155',k:'G min',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'CONNECTION',p:'SlayingIbis',f:'',bpm:'154',k:'C major',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'DUCK',p:'Chrismarek x SlayingIbis',f:'',bpm:'159',k:'Db min',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'LONG TIME',p:'SlayingIbis',f:'',bpm:'150',k:'F min',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'OUTTA CONTROL !',p:'Chrismarek x SlayingIbis',f:'',bpm:'153',k:'Db min',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:"I DON'T UNDERSTAND",p:'Henny',f:'',bpm:'',k:'',len:'',s:'Demo: needs mix/master',pick:'Maybe'},
-  {t:'OFF THE METER',p:'Henny',f:'',bpm:'',k:'',len:'',s:'Not uploaded',pick:'Maybe'},
-  {t:'NEW SONG (VANNI*)',p:'TBC',f:'Vanni*',bpm:'',k:'',len:'',s:'Not made',pick:'Keep'}
-];
-const PEREGRINE_CHECKLIST = [
-  'Intro: SlayingIbis is making it','Upload OFF THE METER (other untitled account)',
-  'Vanni* track: new song, or OFF THE METER as the backup','Phi11a: maybe, still to decide',
-  'Make the rest of the pool (about 10 more songs)','Cut down to 10–12, then sign split sheets',
-  'Final mix & master in the studio in Australia (bringing laptop + setup)',
-  'After signing: DistroKid splits + APRA AMCOS registration'
-];
+/* v30.9.14: the PEREGRINE starter-pool/checklist data was removed. Naming a
+   project PEREGRINE creates a normal blank project; the falcon header icon is
+   the only PEREGRINE easter egg. Existing saved projects are untouched. */
 /* EXAMPLE demo project — created by naming a project "EXAMPLE". 20 fictional
    tracks, 12 picked Keep, so new users see the meters, splits, checklist and
    editor flow working before touching real songs. */
@@ -5062,8 +5076,18 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.11";
+const APP_VERSION = "v30.9.14";
 const WHATS_NEW = [
+{
+"version": "v30.9.14 - Transcription hears real songs at last, and the Peregrine falcon is an easter egg now",
+"date": "15 Dec 2026",
+"items": [
+"<b>Upload audio to transcribe works on real songs now.</b> The transcriber asked Whisper for timestamped chunks, and on any audio shaped like a song (intro, music underneath, vocals starting partway in) that exact request came back empty - every time, on every song - even though the model could hear the words fine without timestamps. It failed on 3 different songs identically, so it was never your files. The transcriber now asks for word-level timestamps (proven on song-shaped audio) and groups them into lyric lines, with the plain-text read as a guaranteed fallback. Lines that are just Whisper describing the music ((upbeat music)) no longer count as lyrics.",
+"<b>Naming a project PEREGRINE starts it blank.</b> The hidden starter pool (12 tracks + checklist) that auto-loaded under the name PEREGRINE is gone - a new project called Peregrine opens empty, like any other. The falcon is still there as an easter egg: a project actually named Peregrine wears the 🦅, and every other project now wears a 🎵 music note instead. Rename a project to Peregrine and watch the icon swap live.",
+"<b>Long project names sit properly on the project cards now.</b> A very long name used to run underneath the card OPEN tag; it now shortens neatly inside its own space instead.",
+"<b>Your existing Peregrine project is untouched.</b> Tracks, checklist and splits you already have stay exactly as they are - only brand-new projects named Peregrine start blank now."
+]
+},
 {
     "version": "v30.9.11 — Upload a file to transcribe (Musixmatch-style), and Enter stamps in Live sync",
     "date": "15 Dec 2026",
@@ -5871,7 +5895,7 @@ function renderProject(id) {
       <div class="pj-head">
         <div><h1>${esc(p.name.toUpperCase())}</h1>
         <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} · song pool &amp; tracklist picker · target <span id="targetWrap">${targetHTML(p, r)}</span> · <span class="badge ${r}">${r}</span></div></div>
-        <div class="falcon" aria-hidden="true">🦅</div>
+        <div class="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "falcon" : "pj-icon"}" aria-hidden="true" title="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Peregrine" : "Music"}">${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "🦅" : "🎵"}</div> /* v30.9.14 easter egg: the falcon only shows on a project actually named PEREGRINE - every other project wears a music note */
         <div class="stamp" id="pjStamp">LOADING</div>
       </div>
 
@@ -6024,12 +6048,12 @@ async function maybeSeed(id) {
   if (pj.tracks.length || p.tracksSeeded) { pj.seeded = true; return; }
   if (p.owner !== email) { pj.seeded = true; return; }
   const pname = String(p.name).trim().toUpperCase();
-  const isExample = pname === "EXAMPLE", isPeregrine = pname === "PEREGRINE";
-  if (!isExample && !isPeregrine) { pj.seeded = true; return; }
+  const isExample = pname === "EXAMPLE"; /* v30.9.14: naming a project PEREGRINE no longer seeds anything - it starts blank like any other project; the falcon is only an icon easter egg (see renderProject) */
+  if (!isExample) { pj.seeded = true; return; }
   pj.seeded = true;
   try {
-    const seed = isExample ? EXAMPLE_SEED : PEREGRINE_SEED;
-    const checklist = isExample ? EXAMPLE_CHECKLIST : PEREGRINE_CHECKLIST;
+    const seed = EXAMPLE_SEED;
+    const checklist = EXAMPLE_CHECKLIST;
     const b = writeBatch(db);
     seed.forEach((row, i) => {
       const ref = doc(collection(db, "projects", id, "tracks"));
@@ -6038,11 +6062,10 @@ async function maybeSeed(id) {
     b.update(doc(db, "projects", id), {
       tracksSeeded: true,
       checklist: checklist.map(text => ({ text, done: false })),
-      checklistTitle: isExample ? "Launch checklist" : "Before the Gold Coast move"
+      checklistTitle: "Launch checklist"
     });
     await b.commit();
-    toast(isExample ? "EXAMPLE loaded — 20 demo tracks, 12 chosen, mock checklist included."
-      : "PEREGRINE pool loaded — 12 tracks from your original tracker.");
+    toast("EXAMPLE loaded — 20 demo tracks, 12 chosen, mock checklist included.");
   } catch (e) { console.warn("seed", e); }
 }
 /* ---------- v11: project song files + covers ----------
@@ -6253,7 +6276,7 @@ function paintTracks() {
   const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const pendingIds = new Set(pj.proposals.filter(x => x.trackId).map(x => x.trackId));
   if (!pj.tracks.length) {
-    tb.innerHTML = `<tr><td colspan="11"><div class="empty">${p.owner === email && String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Loading the original PEREGRINE pool…" : "Pool is empty."}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
+    tb.innerHTML = `<tr><td colspan="11"><div class="empty">${"Pool is empty." /* v30.9.14: the PEREGRINE seed is gone, so there is no "loading the original pool" state anymore */}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
   } else {
     tb.innerHTML = "";
     pj.tracks.forEach((row, i) => {
@@ -6438,13 +6461,13 @@ function checklistTitleFor(p) {
   if (p.checklistTitle && String(p.checklistTitle).trim()) return String(p.checklistTitle).trim();
   const n = String(p.name || "").trim().toUpperCase();
   if (n === "EXAMPLE") return "Launch checklist";
-  if (n === "PEREGRINE") return "Before the Gold Coast move";
+  if (n === "PEREGRINE") return "Checklist"; /* v30.9.14: PEREGRINE is just a name now - no special checklist title */
   return "Project checklist";
 }
 function currentChecklist(p) {
   if (Array.isArray(p.checklist) && p.checklist.length) return p.checklist;
   const n = String(p.name || "").trim().toUpperCase();
-  if (n === "PEREGRINE") return PEREGRINE_CHECKLIST.map(text => ({ text, done: false }));
+  if (n === "PEREGRINE") return []; /* v30.9.14: a project named PEREGRINE starts with a blank checklist, like any other new project */
   if (n === "EXAMPLE") return EXAMPLE_CHECKLIST.map(text => ({ text, done: false }));
   return [];
 }

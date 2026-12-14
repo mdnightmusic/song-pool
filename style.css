@@ -286,6 +286,7 @@ label input,label select,label textarea{margin-top:5px;text-transform:none;lette
 .pj-head h1 span{color:var(--acid);text-shadow:0 0 34px rgba(var(--acc-rgb),.4)}
 .pj-head .sub{text-transform:none;letter-spacing:0;font-size:13.5px;font-family:var(--sans)}
 .falcon{font-size:58px;line-height:1;transform:rotate(-10deg);filter:drop-shadow(0 8px 16px rgba(0,0,0,.6)) saturate(1.4)}
+.pj-icon{font-size:54px;line-height:1;filter:drop-shadow(0 8px 16px rgba(0,0,0,.6))}
 .stamp{position:absolute;right:96px;top:8px;border:2px solid var(--acid);color:var(--acid);border-radius:2px;font-family:var(--mono);
   font-weight:700;padding:5px 12px;font-size:13px;letter-spacing:1px;transform:rotate(5deg);background:rgba(10,10,11,.85);text-transform:uppercase}
 .meters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:22px 0}
@@ -775,10 +776,10 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .upbar-x:hover{color:#fff;border-color:var(--acc,#d4ff00)}
 
 /* project list: cover thumb beside the name (Commander request) */
-.pcard-row{display:flex;gap:12px;align-items:center}
+.pcard-row{display:flex;gap:12px;align-items:center;min-width:0;padding-right:64px /* v30.9.14: room for the OPEN tag so long names ellipsize before reaching it */}
 .pcard-row .pcard-cover{width:52px;height:52px;border-radius:4px;object-fit:cover;flex:0 0 auto;border:2px solid var(--line);background:#0c0e11}
 .pcard-row .emptycover{display:flex;align-items:center;justify-content:center;color:var(--acc,#d4ff00);font-size:20px}
-.pcard-meta{display:flex;flex-direction:column;gap:3px;min-width:0}
+.pcard-meta{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 auto}
 .pcard-meta .pn{font-weight:800;font-family:var(--display);font-size:17px;letter-spacing:.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* v20: slim Song-files rows — title · ▶ · file · actions, NO cover thumb.
    (The old .songcard block forced an 88px cover column tall enough to

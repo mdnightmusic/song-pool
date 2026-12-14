@@ -1,5 +1,10 @@
 # SONG POOL v29 — setup & update
 
+**What's new in v30.9.14 (real-song transcription + Peregrine is just a name now):**
+- **Upload audio to transcribe now hears real songs.** v30.9.13's timestamped Whisper call (`return_timestamps: true`) returned zero chunks on song-shaped audio (intro/music bed/vocals starting mid-file) even when the same model heard every word without timestamps — that is why three different songs all failed with "no lyrics were detected". The editor now uses word-level timestamps grouped into lyric lines, falls back to plain text, and discards music-only tags such as "(upbeat music)".
+- **Naming a project PEREGRINE starts it blank.** The hidden starter pool/checklist is gone; existing saved PEREGRINE projects are untouched. A project actually named Peregrine shows the 🦅 header icon; every other project shows 🎵.
+- **Very long project names no longer run under the card OPEN tag.** The card name row now ellipsizes inside its own space.
+
 **What's new in v29 (test-account uploads finally work):**
 - **Non-admin uploads fixed — all four kinds (pfp, banner, song, cover art).** Your main (site-owner) account uploaded fine, but khaylym condon (approved, non-admin) got `storage/unauthorized` on every upload. Root cause: Firebase's Storage rules need the `firestore.` prefix for cross-database lookups (`firestore.get()` / `firestore.exists()` — see firebase.google.com/docs/storage/security/rules-conditions). Every version since v13 used the bare Firestore-rules form `get()`/`exists()`, which can never succeed in Storage rules, so the allowlist and project checks failed closed for everyone except the owner — and the owner shortcut needs no lookup, which is exactly why main never saw it. v29's `storage.rules` uses the documented syntax throughout, and in addition a signed-in user's writes to their OWN paths (singles audio, avatar/banner, post audio/covers) no longer depend on an allowlist lookup at all, so those can never be denied by a lookup hiccup again. Project writes still check membership via the (now-working) lookups, as before.
 - **What to do — this one NEEDS a Firebase publish (unlike v26–v28):** (1) Firebase console → **Build → Storage → Rules tab** (the TOP tabs — Files just lists objects) → select all → paste the whole v29 `storage.rules` → **Publish**. (2) **Accept the prompt** Firebase shows offering Storage access to Firestore — if you dismiss it, the lookups still fail and non-owner uploads stay denied (the exact symptom above). If the prompt never appears or was dismissed earlier: publish again (click at the very end of the editor text, add a blank line so Publish enables) and watch for the prompt. (3) GitHub: upload all 7 files from `song-pool-v29\`, hard-refresh Ctrl+Shift+R. **`firestore.rules` is unchanged — no Firestore publish needed.**
@@ -266,8 +271,9 @@ You need: a Google account, a GitHub account, and these 6 files:
 - **EXAMPLE demo project** — name a project `EXAMPLE` (or hit "Load EXAMPLE demo" on
   the Projects page) and it seeds a 20-track demo pool with 12 tracks chosen (Keep),
   6 Maybe, 2 Cut, plus a mock "Launch checklist". The old Projects tip no longer
-  pushes you to name things PEREGRINE. (PEREGRINE still seeds your real 12 tracks
-  silently if you create one — existing PEREGRINE projects are untouched.)
+  pushes you to name things PEREGRINE. (Since v30.9.14, naming a project **PEREGRINE** no longer seeds anything — it
+  starts blank like any other project, with only the falcon header icon as an
+  easter egg. Existing PEREGRINE projects in Firestore are untouched.)
 - **Editable checklists** — every project page now has an Edit checklist button:
   retitle the checklist, add/edit/delete items. Title + progress (n/m done) show at
   the top of the card. Owners save live; editors' edits land in the approval tray.
@@ -386,8 +392,8 @@ which numbered test step fails.
    a 20-track demo pool (12 chosen), a mock checklist, and live meters/splits.
    Try **Edit checklist** (retitle it, add an item) and **Edit split rules**
    (change the artist % — watch every Splits cell update). Then delete the EXAMPLE
-   project when you're done looking. (Creating **PEREGRINE** still seeds your real
-   12 tracks + checklist.) Edit a title, flip Keep/Maybe/Cut — watch the acid
+   project when you're done looking. (Since v30.9.14, creating **PEREGRINE** starts a blank project like any other name —
+   only the 🦅 header icon marks it.) Edit a title, flip Keep/Maybe/Cut — watch the acid
    `SAVED n/n` stamp. Drag a column edge to resize it; double-click resets.
 4. **The add-a-person test:** in a private/incognito window sign in with a second
    email → "Request access". As owner, **Admin → Approve**. Refresh the other window; they should get in.
@@ -441,7 +447,7 @@ and hard-refresh.
 - Email sign-ups must click a verification link before they can do anything. Google sign-ins are already verified.
 - Verification emails can land in spam the first time.
 - Firebase's free plan (Spark) is plenty for a team this size. No card needed.
-- Creating a project named **EXAMPLE** (any casing) seeds a 20-track demo pool (12 chosen) + mock checklist exactly once. Creating **PEREGRINE** seeds your real 12 tracks + checklist exactly once. Other projects start empty.
+- Creating a project named **EXAMPLE** (any casing) seeds a 20-track demo pool (12 chosen) + mock checklist exactly once. Creating **PEREGRINE** (any casing) starts a blank project like any other name — no starter tracks, no checklist — and its header simply shows the 🦅 falcon instead of the 🎵 music note. Other projects start empty.
 - Viewers can read the pool, checklist and team. Only editors propose changes; only the owner applies them.
 - **Player (Module 2, v30.9.0):** tap the cover/title on the bottom bar (or the expand button) to open the full player — queue, lyrics and feedback tabs, shuffle/repeat, and a real volume slider that remembers its level per browser. Playing any project song queues the whole project in tracklist order and stops at the last track unless repeat is on. Timed lyrics and timestamped feedback live on the project song files (`projects/{id}/songs/{sid}` — `lyrics`/`lyricsText` fields, plus a `feedback` subcollection). **Publish the updated `firestore.rules` in the Firebase console** or feedback pins/lyric saves will be denied — the player degrades gracefully (queue/volume/lyrics still work locally) until you do. Owners save lyrics directly; editors send them through the approval tray like other edits.
 - **Player (v30.9.13):** fixed the v30.9.12 save faults — app.js text repaired from double-encoded UTF-8 (the mojibake across the UI) and the transcriber no longer passes `language`/`task` to the English-only whisper-base.en model, which rejected them and killed transcription before it started.
