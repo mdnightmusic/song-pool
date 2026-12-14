@@ -1,4 +1,4 @@
-// SONG POOL v12 Â· sign-in, allowlist, projects, live tracklist with owner approvals,
+// SONG POOL v12 · sign-in, allowlist, projects, live tracklist with owner approvals,
 // team invites, Friends (search + avatars), top-right Profile (avatar/banner/bio/socials), Messages, Notes + comments.
 // v9 = profile polish: thin divider under email, real brand-logo social icons,
 // live repaint after saving (no refresh), Main link accepts bare domains,
@@ -37,7 +37,7 @@ function toast(msg, bad = false) {
   const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ""), 4200);
 }
-/* v30.8.13: toast WITH an Undo button â€” message + button show together for
+/* v30.8.13: toast WITH an Undo button — message + button show together for
    ~5s, then both vanish. opts.onUndo runs on click; opts.ms overrides the
    lifetime (default 5000). Any plain toast() call clears a pending Undo. */
 function toastUndo(msg, opts = {}) {
@@ -62,7 +62,7 @@ async function run(btn, fn) {
   try { await fn(); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
 }
 function confirmClick(btn, label = "Sure?") {
-  /* v30: the two-tap "Sure?" arm is itself a settings toggle â€” users who
+  /* v30: the two-tap "Sure?" arm is itself a settings toggle — users who
      switched confirmDeletes OFF get instant deletes. */
   if (typeof confirmArmed === "function" && !confirmArmed()) return true;
   if (btn.dataset.arm) return true;
@@ -81,11 +81,11 @@ const AUTH_MSG = {
   "auth/cancelled-popup-request": "The Google window was closed before finishing.",
   "auth/network-request-failed": "Network problem. Check your connection.",
   "auth/user-disabled": "This account has been disabled.",
-  "auth/unauthorized-domain": "This site's address isn't added in Firebase yet (Authentication â†’ Settings â†’ Authorized domains)."
+  "auth/unauthorized-domain": "This site's address isn't added in Firebase yet (Authentication → Settings → Authorized domains)."
 };
 const authErr = e => AUTH_MSG[e.code] || e.message || "Something went wrong.";
 const errText = e => e && e.code === "permission-denied"
-  ? "Not allowed. Publish the firestore.rules file from this download in Firebase (Firestore â†’ Rules â†’ Publish), then try again."
+  ? "Not allowed. Publish the firestore.rules file from this download in Firebase (Firestore → Rules → Publish), then try again."
   : (e && e.message) || String(e);
 const secs = v => { v = String(v || "").trim(); if (!v) return null; const m = v.match(/^(\d+):(\d{1,2})$/); if (m) return +m[1]*60 + +m[2]; const n = parseFloat(v); return isNaN(n) ? null : Math.round(n*60); };
 const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
@@ -93,7 +93,7 @@ const initials = s => String(s || "?").trim().split(/\s+/).map(w => w[0]).join("
 const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : (d && d._t) || (d && d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0);
 const safeUrl = u => { const s = String(u || "").trim(); return /^https?:\/\//i.test(s) || s.startsWith("data:image/") ? s : ""; };
 
-/* v30.9: banner framing â€” focal point + zoom, stored as bannerCrop
+/* v30.9: banner framing — focal point + zoom, stored as bannerCrop
    {x, y (0..100 focal %), z (>=1 zoom)} on the profile doc and applied
    everywhere the banner shows, so adjusting it needs no re-upload.
    Old/foreign shapes normalise to centre-cover. */
@@ -112,9 +112,9 @@ function bannerHTML(p, id) {
 }
 function avatarHTML(pr, label, cls = "", myAv = false) {
   const url = pr && safeUrl(pr.photoURL);
-  /* v30.8.13: "None" â€” no avatar accent at all (accent cleared). The bubble
+  /* v30.8.13: "None" — no avatar accent at all (accent cleared). The bubble
      renders neutral dark; initials stay readable. Detected by an explicitly
-     cleared accent (accent === "") â€” never on a legacy profile that simply
+     cleared accent (accent === "") — never on a legacy profile that simply
      has no field, which keeps the old follow-the-app behaviour. */
   const noneCls = (pr && pr.accent === "") ? " pf-av-none" : "";
   /* v30: other people's bubbles use their stored accent only when they
@@ -130,7 +130,7 @@ function avatarFor(em, profiles = {}, cls = "") {
   const pr = profOf(em, profiles);
   const label = (pr && pr.displayName) || (dmKey(em) === dmKey(email) ? myName : "") || String(em || "").split("@")[0] || em;
   /* v30.8.15: my own bubble (friends rows, DM rows, team, post cards)
-     carries the repaint marker â€” pr comes from myProfile via profOf. */
+     carries the repaint marker — pr comes from myProfile via profOf. */
   return avatarHTML(pr, label, cls, !!(pr && pr === myProfile));
 }
 function subLabel(em, profiles = {}) {
@@ -139,7 +139,7 @@ function subLabel(em, profiles = {}) {
 }
 /* v30.8 Batch 1: what shows under a display name on profile heads is
    ALWAYS the @handle now. The old "Show email under my name" toggle
-   (sprefs.showEmailLine) is removed â€” emails stay private. */
+   (sprefs.showEmailLine) is removed — emails stay private. */
 function headSubline(em, pr) {
   const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : handleOf(em, pr ? { [em]: pr } : {});
   return h || em;
@@ -201,7 +201,7 @@ function dmTitle(em, profiles = {}) {
 function emailForHandle(raw, profiles = {}) {
   const q = String(raw || "").trim().toLowerCase().replace(/^@/, "");
   if (!q) return "";
-  /* v30.8.15: a pasted email no longer resolves â€” lookups are @handle
+  /* v30.8.15: a pasted email no longer resolves — lookups are @handle
      only (DM composer, invites). Legacy #/messages/<email> deep links
      still work because they carry the email as the route param directly,
      they never pass through here. */
@@ -225,7 +225,7 @@ const linkHref = u => {
 };
 /* ---------- v9: socials (handles -> real brand-logo links) ---------- */
 /* Inline SVG brand marks (simple-icons style paths, currentColor fill).
-   No external requests â€” the logos always render, even offline. */
+   No external requests — the logos always render, even offline. */
 const SOCIAL_SVG = {
   instagram: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 2.2c3.2 0 3.6 0 4.9.07 1.2.05 1.8.25 2.2.41.6.23 1 .5 1.4.9.4.4.7.8.9 1.4.16.4.36 1 .41 2.2.06 1.3.07 1.7.07 4.9s0 3.6-.07 4.9c-.05 1.2-.25 1.8-.41 2.2-.23.6-.5 1-.9 1.4-.4.4-.8.7-1.4.9-.4.16-1 .36-2.2.4-1.3.07-1.7.07-4.9.07s-3.6 0-4.9-.07c-1.2-.05-1.8-.25-2.2-.41-.6-.23-1-.5-1.4-.9-.4-.4-.7-.8-.9-1.4-.16-.4-.36-1-.41-2.2C2.2 15.6 2.2 15.2 2.2 12s0-3.6.07-4.9c.05-1.2.25-1.8.41-2.2.23-.6.5-1 .9-1.4.4-.4.8-.7 1.4-.9.4-.16 1-.36 2.2-.41C8.4 2.2 8.8 2.2 12 2.2M12 0C8.7 0 8.3 0 7.1.06 5.9.12 5.1.31 4.3.6c-.8.3-1.4.7-2.1 1.3C1.5 2.6 1.1 3.2.8 4 .5 4.8.3 5.6.24 6.9 0 8.1 0 8.5 0 12s0 3.9.06 5.1c.06 1.2.25 2 .55 2.8.3.8.7 1.4 1.3 2.1.7.7 1.3 1.1 2.1 1.4.8.3 1.6.5 2.8.55C8.3 24 8.7 24 12 24s3.7 0 4.9-.06c1.2-.06 2-.25 2.8-.55.8-.3 1.4-.7 2.1-1.4.6-.7 1-1.3 1.3-2.1.3-.8.5-1.6.55-2.8C24 15.9 24 15.5 24 12s0-3.9-.06-5.1c-.06-1.2-.25-2-.55-2.8-.3-.8-.7-1.4-1.3-2.1-.7-.7-1.3-1.1-2.1-1.4-.8-.3-1.6-.5-2.8-.55C15.7 0 15.3 0 12 0zm0 5.9A6.1 6.1 0 1 0 18.1 12 6.1 6.1 0 0 0 12 5.9zm0 10.1A4 4 0 1 1 16 12a4 4 0 0 1-4 4zm7.8-10.4a1.4 1.4 0 1 1-1.4-1.4 1.4 1.4 0 0 1 1.4 1.4z"/></svg>',
   tiktok: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M19.6 5.8a4.8 4.8 0 0 1-3.5-4.6H12.6v13.9a2.9 2.9 0 1 1-2-2.7V8.9a6.3 6.3 0 1 0 5.5 6.3V8.6a8.3 8.3 0 0 0 4.7 1.4V6.5c-.4 0-.8-.2-1.2-.7z"/></svg>',
@@ -242,7 +242,7 @@ const SOCIAL_DEFS = [
   { key: "youtube", label: "YouTube", base: "https://youtube.com/@", icon: "YT", svg: SOCIAL_SVG.youtube },
   { key: "soundcloud", label: "SoundCloud", base: "https://soundcloud.com/", icon: "SC", svg: SOCIAL_SVG.soundcloud },
   { key: "spotify", label: "Spotify", base: "https://open.spotify.com/", icon: "SP", svg: SOCIAL_SVG.spotify },
-  { key: "website", label: "Website", base: "", icon: "â†—", svg: SOCIAL_SVG.website }
+  { key: "website", label: "Website", base: "", icon: "↗", svg: SOCIAL_SVG.website }
 ];
 function socialsOf(p) {
   const s = (p && p.socials && typeof p.socials === "object") ? p.socials : {};
@@ -264,7 +264,7 @@ function socialsHTML(p, withHandle = false) {
   const list = socialsOf(p);
   if (!list.length) return "";
   return `<span class="pf-socials">${list.map(s =>
-    `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${esc(s.label)}${withHandle ? " â€” " + esc(s.handle) : ""}" aria-label="${esc(s.label + ": " + s.handle)}"><span class="pf-social-ic" aria-hidden="true">${s.svg || ""}</span>${withHandle ? `<span class="pf-social-h">${esc(s.handle)}</span>` : ""}</a>`
+    `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${esc(s.label)}${withHandle ? " — " + esc(s.handle) : ""}" aria-label="${esc(s.label + ": " + s.handle)}"><span class="pf-social-ic" aria-hidden="true">${s.svg || ""}</span>${withHandle ? `<span class="pf-social-h">${esc(s.handle)}</span>` : ""}</a>`
   ).join("")}</span>`;
 }
 function mainLinkHTML(p) {
@@ -307,7 +307,7 @@ function fileToDataUrlRaw(file) {
 /* ---------- v12: Firebase Storage ----------
    New files upload to Storage (resumable, with progress); the Firestore
    doc then stores only the download URL + small metadata. Docs written
-   before v12 kept a dataUrl inside the doc â€” playback code reads
+   before v12 kept a dataUrl inside the doc — playback code reads
    audioUrl || dataUrl, so those still play untouched.
    Path scheme mirrors the Firestore boundaries in storage.rules:
      projects/{pid}/songs/{fileId}        project members read, editors write
@@ -336,18 +336,18 @@ function storageErrText(e) {
   if (c === "storage/unauthenticated")
     return "Storage: you're not signed in (" + c + "). Sign in again, then retry.";
   if (c === "storage/unauthorized")
-    return "Storage rules said no (" + c + "). v29 fix: Firebase console â†’ Build â†’ Storage â†’ Rules tab (the TOP tabs, NOT Files) â†’ select all â†’ paste the included storage.rules â†’ Publish, and ACCEPT the prompt that offers Storage access to Firestore (dismissing it leaves every non-owner upload denied). If Publish stays greyed out, click at the very end of the text and add a blank line, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
+    return "Storage rules said no (" + c + "). v29 fix: Firebase console → Build → Storage → Rules tab (the TOP tabs, NOT Files) → select all → paste the included storage.rules → Publish, and ACCEPT the prompt that offers Storage access to Firestore (dismissing it leaves every non-owner upload denied). If Publish stays greyed out, click at the very end of the text and add a blank line, then Publish. Also confirm you're signed in as an approved account. Detail: " + raw;
   if (c === "storage/bucket-not-found" || c === "storage/object-not-found")
-    return "No Storage bucket yet (" + c + "). Firebase console â†’ Build â†’ Storage â†’ Get started â†’ Production mode â†’ location us-central1 (creates song-pool.firebasestorage.app), then publish storage.rules and retry.";
+    return "No Storage bucket yet (" + c + "). Firebase console → Build → Storage → Get started → Production mode → location us-central1 (creates song-pool.firebasestorage.app), then publish storage.rules and retry.";
   if (c === "storage/quota-exceeded" || c === "storage/retry-limit-exceeded" || c === "storage/maximum-file-size-exceeded")
-    return "That upload is over the free-plan storage limit, or the file is too big (" + c + "). Try a smaller file, or check Firebase â†’ Usage and billing. Detail: " + raw;
+    return "That upload is over the free-plan storage limit, or the file is too big (" + c + "). Try a smaller file, or check Firebase → Usage and billing. Detail: " + raw;
   if (c === "storage/canceled" || c === "storage/unknown")
     return "Upload didn't finish (" + (c || "unknown") + "). Detail: " + raw;
   return raw;
 }
 function uploadTo(path, file, onProg) {
   return new Promise((resolve, reject) => {
-    if (!storage) { showUploadError(new Error("Storage isn't wired up yet â€” check firebase-config.js (storageBucket) and reload.")); return reject(new Error("Storage isn't wired up yet â€” check firebase-config.js (storageBucket) and reload.")); }
+    if (!storage) { showUploadError(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload.")); return reject(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload.")); }
     const task = uploadBytesResumable(sref(storage, path), file, { contentType: file.type || "application/octet-stream" });
     /* v14: paint 0% immediately so small cover uploads never sit invisible,
        ALWAYS resolve the bar (done or error), and let the download-URL
@@ -364,8 +364,8 @@ function uploadTo(path, file, onProg) {
 }
 function showUploadError(err) { endGlobalUpload(err); }
 function showUploadDone() { endGlobalUpload(null); }
-/* v20: dismissing the bar means HIDE it (the old âœ• called endGlobalUpload()
-   with no error, which re-armed the "done âœ“" state and reset the 1.6s timer â€”
+/* v20: dismissing the bar means HIDE it (the old ✕ called endGlobalUpload()
+   with no error, which re-armed the "done ✓" state and reset the 1.6s timer —
    the bar appeared to ignore the click). Tokens let a re-render never revive
    a bar after a newer upload already started. */
 function hideGlobalUpload() {
@@ -382,7 +382,7 @@ async function deleteStored(urlOrPath) {
     if (r) await deleteObject(r);
   } catch (_) {}
 }
-/* v26: the STORAGE side of "delete this" â€” deleting a single/post or replacing
+/* v26: the STORAGE side of "delete this" — deleting a single/post or replacing
    or removing a profile pic/banner deletes the actual file too, not just the
    Firestore doc that pointed at it. Every call is ref-checked first: a file
    still referenced by any live doc (a reshare snapshot, a single + its linked
@@ -398,7 +398,7 @@ function bucketPathOf(urlOrPath) {
   if (s.startsWith("data:") || /^javascript:/i.test(s)) return "";
   const m = s.match(/\/v0\/b\/([^/]+)\/o\/(.+?)(?:\?|$)/);
   if (m) { if (!OUR_BUCKET || m[1] === OUR_BUCKET) { try { return decodeURIComponent(m[2]); } catch (_) { return m[2]; } } return ""; }
-  if (/^https:\/\//i.test(s)) return ""; /* external URL â€” not ours to delete */
+  if (/^https:\/\//i.test(s)) return ""; /* external URL — not ours to delete */
   return s;
 }
 function storagePathsOf(docs) { /* unique real Storage paths referenced by docs */
@@ -454,7 +454,7 @@ function authorIsMine(em) { return String(em || "").toLowerCase() === String(ema
 const profileMediaPaths = p => storagePathsOf([p || {}]);
 /* v14: ONE global upload bar lives outside #view so a re-render can never
    strand it: uploadTo() paints through showGlobalUpload() and ALWAYS calls
-   endGlobalUpload() on success AND error â€” the old slot-mounted bar only
+   endGlobalUpload() on success AND error — the old slot-mounted bar only
    cleared on success, which is exactly why it sat at 100% forever when the
    final doc write failed, and parked at 0% while small files raced through
    onStateChanged before the bar was ever painted. Failures now surface in
@@ -465,7 +465,7 @@ function ensureUpBar() {
   if (!bar) {
     bar = document.createElement("div");
     bar.id = "globalUpbar"; bar.setAttribute("data-upbar", "1");
-    bar.innerHTML = `<div class="upbar" role="status" aria-live="polite"><span class="upbar-name"></span><span class="upbar-track"><i style="width:0%"></i></span><span class="upbar-pct"></span><button type="button" class="upbar-x" aria-label="Dismiss upload message">âœ•</button></div>`;
+    bar.innerHTML = `<div class="upbar" role="status" aria-live="polite"><span class="upbar-name"></span><span class="upbar-track"><i style="width:0%"></i></span><span class="upbar-pct"></span><button type="button" class="upbar-x" aria-label="Dismiss upload message">✕</button></div>`;
     document.body.appendChild(bar);
     bar.querySelector(".upbar-x").onclick = () => hideGlobalUpload();
   }
@@ -476,12 +476,12 @@ function paintGlobalUpbar() {
   bar.classList.toggle("err", upState.mode === "error");
   bar.classList.toggle("done", upState.mode === "done");
   /* v20: the container is ALWAYS in the DOM (created once on <body>), so it must
-     hide itself when idle â€” otherwise an empty bar shell sits at the bottom of
+     hide itself when idle — otherwise an empty bar shell sits at the bottom of
      every screen forever (the "loading bar doesn't go away" bug). */
   bar.style.display = upState.mode === "idle" ? "none" : "";
   bar.querySelector(".upbar-name").textContent = upState.mode === "error" ? upState.msg : upState.name;
   bar.querySelector(".upbar-track i").style.width = upState.pct + "%";
-  bar.querySelector(".upbar-pct").textContent = upState.mode === "uploading" ? upState.pct + "%" : (upState.mode === "done" ? "âœ“" : "");
+  bar.querySelector(".upbar-pct").textContent = upState.mode === "uploading" ? upState.pct + "%" : (upState.mode === "done" ? "✓" : "");
   bar.querySelector(".upbar-x").style.display = upState.mode === "idle" ? "none" : "";
 }
 function showGlobalUpload(name, done, total) {
@@ -491,7 +491,7 @@ function showGlobalUpload(name, done, total) {
   paintGlobalUpbar();
 }
 function endGlobalUpload(err) {
-  if (err) { upState.mode = "error"; upState.msg = "Upload failed â€” " + (err.message || String(err)); upState.pct = 0; }
+  if (err) { upState.mode = "error"; upState.msg = "Upload failed — " + (err.message || String(err)); upState.pct = 0; }
   else { upState.mode = "done"; upState.pct = 100; upState.msg = ""; }
   paintGlobalUpbar();
   clearTimeout(endGlobalUpload._t);
@@ -504,11 +504,11 @@ function endGlobalUpload(err) {
   }, err ? 12000 : 1600);
 }
 function paintUpBar(slotEl, fileName, done, total) {
-  /* v14: slotEl is accepted for call-site compatibility but ignored â€” the
+  /* v14: slotEl is accepted for call-site compatibility but ignored — the
      global bar can never be wiped by a re-render mid-upload. */
   showGlobalUpload(fileName, done, total);
 }
-function clearUpBar() { /* v20: legacy alias â€” success lifecycle is owned by endGlobalUpload()/hideGlobalUpload() */ }
+function clearUpBar() { /* v20: legacy alias — success lifecycle is owned by endGlobalUpload()/hideGlobalUpload() */ }
 /* Image -> Blob (keeps the v11 in-browser resize; the blob goes to
    Storage instead of a data URL going into the doc). Falls back to the
    raw file when the image can't be decoded. */
@@ -541,14 +541,14 @@ const DM_FILE_MAX = FILE_MAX_V12; /* v12: attachments go to Storage (10 MB), not
 async function prepareDmFile(file, dmPath, slotEl) {
   if (!file) throw new Error("No file selected.");
   const isImg = !!(file.type && file.type.startsWith("image/"));
-  if (!isImg && file.size > DM_FILE_MAX) throw new Error(`â€œ${file.name}â€ is ${fmtSize(file.size)} â€” attachments cap at ${fmtSize(DM_FILE_MAX)}. Compress it or send a smaller file.`);
+  if (!isImg && file.size > DM_FILE_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — attachments cap at ${fmtSize(DM_FILE_MAX)}. Compress it or send a smaller file.`);
   const blob = isImg ? await imageToBlob(file, 1280) : file;
-  if (blob.size > DM_FILE_MAX) throw new Error(`â€œ${file.name}â€ is still ${fmtSize(blob.size)} after resizing â€” attachments cap at ${fmtSize(DM_FILE_MAX)}.`);
+  if (blob.size > DM_FILE_MAX) throw new Error(`“${file.name}” is still ${fmtSize(blob.size)} after resizing — attachments cap at ${fmtSize(DM_FILE_MAX)}.`);
   const path = `dms/${dmPath}/${uid()}_${safeName(file.name || "file")}`;
   const url = await uploadTo(path, blob, (d, t) => paintUpBar(slotEl, file.name, d, t));
   /* v20: the global bar's lifecycle is owned by endGlobalUpload()/hideGlobalUpload().
      The pre-v14 line below used to blank a slot-mounted bar; with the bar now on
-     <body> it could match (and wipe) the real bar â€” removed. */
+     <body> it could match (and wipe) the real bar — removed. */
   return { fileName: file.name || "file", fileType: blob.type || file.type || "application/octet-stream", fileSize: blob.size, isImage: isImg, fileUrl: url, storagePath: path };
 }
 
@@ -556,10 +556,10 @@ async function prepareDmFile(file, dmPath, slotEl) {
    Posts live in a top-level `posts` collection (kind: thought|project|song|direct),
    each with `likes` (emails array) and a `comments` subcollection. Reshares are
    posts with kind "reshare" pointing at `reshareOf`. Song audio files ride in
-   projects/{id}/songs and users/{email}/singles as compressed data URLs â€”
+   projects/{id}/songs and users/{email}/singles as compressed data URLs —
    same pattern the DM attachments use (Firestore docs cap at ~1MiB, so songs
    here are deliberately short/lo-fi sized). Covers are resized images. */
-const SONG_MAX = SONG_MAX_V12; /* v12: songs live in Storage â€” 50 MB cap, real tracks fit */
+const SONG_MAX = SONG_MAX_V12; /* v12: songs live in Storage — 50 MB cap, real tracks fit */
 const COVER_MAX_SIDE = 640;
 const fmtWhen = ts => {
   const t = ts && ts.toMillis ? ts.toMillis() : (ts instanceof Date ? ts.getTime() : 0);
@@ -574,12 +574,12 @@ const fmtWhen = ts => {
 const AUDIO_MIME_OK = t => /audio\/mpeg/i.test(String(t || "")) || /\.mp3$/i.test(String(t || ""));
 async function prepareSongFile(file, pathPrefix, slotEl) {
   if (!file) throw new Error("No file selected.");
-  if (!AUDIO_MIME_OK(file.type) && !AUDIO_MIME_OK(file.name)) throw new Error("MP3 only for now â€” export your track as .mp3 and try again.");
-  if (file.size > SONG_MAX) throw new Error(`â€œ${file.name}â€ is ${fmtSize(file.size)} â€” song uploads cap at ${fmtSize(SONG_MAX)} (Storage free tier). Export a shorter/lower-bitrate version and try again.`);
+  if (!AUDIO_MIME_OK(file.type) && !AUDIO_MIME_OK(file.name)) throw new Error("MP3 only for now — export your track as .mp3 and try again.");
+  if (file.size > SONG_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — song uploads cap at ${fmtSize(SONG_MAX)} (Storage free tier). Export a shorter/lower-bitrate version and try again.`);
   if (!storageReady()) return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, dataUrl: await fileToDataUrlRaw(file), legacy: true };
   const path = `${pathPrefix}/${uid()}_${safeName(file.name || "song.mp3")}`;
   const url = await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t));
-  /* v20: (removed pre-v14 slot wipe â€” see prepareDmFile note.) */
+  /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
   return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, audioUrl: url, storagePath: path };
 }
 async function prepareCover(file) {
@@ -593,13 +593,13 @@ async function uploadCover(prepped, pathPrefix, slotEl) {
   if (!storageReady()) return await fileToDataUrlRaw(prepped.blob);
   const path = `${pathPrefix}/${uid()}_${safeName(prepped.fileName || "cover.jpg")}`;
   const url = await uploadTo(path, prepped.blob, (d, t) => paintUpBar(slotEl, prepped.fileName || "cover", d, t));
-  /* v20: (removed pre-v14 slot wipe â€” see prepareDmFile note.) */
+  /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
   return url;
 }
 const coverPreviewUrl = c => !c ? "" : (typeof c === "string" ? c : URL.createObjectURL(c.blob));
 const coverOf = d => (d && safeUrl(d.coverURL)) || "";
 /* ---------- v14: dark themed player (replaces the white native strip) ----------
-   A tiny custom player â€” acid play button, seek bar, time, mute â€” bound to a
+   A tiny custom player — acid play button, seek bar, time, mute — bound to a
    hidden <audio>. One global click pauses every other player so two songs
    never play at once. Falls back gracefully if a src is missing. */
 /* v18: ONE slim player bar pinned to the bottom of the screen for every
@@ -612,7 +612,7 @@ const coverOf = d => (d && safeUrl(d.coverURL)) || "";
    transcriber and live-sync stamping), interactive timestamped feedback ----------
    The slim bottom bar stays the home surface. Clicking the cover/title (or
    the expand button) opens the full view: big transport, volume, and three
-      tabs â€” Queue, Lyrics, Feedback. Playing any project song queues the whole
+      tabs — Queue, Lyrics, Feedback. Playing any project song queues the whole
    project in tracklist order (track rows first, then unlinked files) and
    auto-advances; it stops at the last track unless repeat is on. Singles,
    posts and reshares queue their OWNER's whole singles shelf in newest-first
@@ -701,14 +701,14 @@ function spProjectQueue(p, tracksList, songsList) {
     sngs.filter(s => s.trackId === t.id).forEach(s => {
       const src = audioSrcOf(s);
       if (!src) return;
-      out.push({ src, storagePath: s.storagePath || "", title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: t.id, label: name + " Â· Track " + (ti + 1) });
+      out.push({ src, storagePath: s.storagePath || "", title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: t.id, label: name + " · Track " + (ti + 1) });
     });
   });
   sngs.forEach(s => {
     if (s.trackId && trkMap[s.trackId]) return;
     const src = audioSrcOf(s);
     if (!src) return;
-    out.push({ src, storagePath: s.storagePath || "", title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: s.trackId || null, label: name + " Â· Unlinked file" });
+    out.push({ src, storagePath: s.storagePath || "", title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: s.trackId || null, label: name + " · Unlinked file" });
   });
   return out;
 }
@@ -739,7 +739,7 @@ function spShuffleOrder(startIdx) {
 }
 function spWrapRepeat(dir) {
   /* v30.9.1: repeat-all always cycles the project's SORTED track order
-     from the top â€” never back to wherever the session happened to start.
+     from the top — never back to wherever the session happened to start.
      With shuffle on, each repeat pass is a fresh shuffle anchored at the
      sorted first track. Going backwards wraps to the end of the order. */
   if (dir > 0) {
@@ -844,7 +844,7 @@ function spLoadItem(item, autoplay) {
     spLyricKey = item.projectId + "/" + item.songId;
     spFeedbackKey = spLyricKey;
   } else if (item.singleOwner && item.singleId) {
-    /* v30.9.2: singles key like "@owner/singleId" â€” lyrics + feedback load
+    /* v30.9.2: singles key like "@owner/singleId" — lyrics + feedback load
        from the singles doc, exactly the parity project songs have. */
     spLyricKey = "@" + item.singleOwner + "/" + item.singleId;
     spFeedbackKey = spLyricKey;
@@ -857,13 +857,13 @@ function spLoadItem(item, autoplay) {
   spState.src = item.src; spState.title = item.title || "song";
   const titleEl = bar.querySelector("#spBarTitle"), coverEl = bar.querySelector("#spBarCover");
   if (titleEl) titleEl.textContent = item.title || "song";
-  if (coverEl) coverEl.innerHTML = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">â™ª</span>`;
+  if (coverEl) coverEl.innerHTML = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">♪</span>`;
   const fvTitle = bar.querySelector("#spFvTitle");
   if (fvTitle) fvTitle.textContent = item.title || "song";
   const fvSub = bar.querySelector("#spFvSub");
   if (fvSub) fvSub.textContent = item.label || "";
   const fvCover = bar.querySelector("#spFvCover");
-  if (fvCover) fvCover.innerHTML = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">â™ª</span>`;
+  if (fvCover) fvCover.innerHTML = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">♪</span>`;
   bar.hidden = false;
   document.body.classList.add("sp-on");
   if (au.dataset.src !== item.src) {
@@ -901,13 +901,13 @@ function ensureSpBar() {
     <button type="button" class="sp-nav" id="spNext" aria-label="Next track">${spIco(SP_NEXT)}</button>
     <span class="sp-volwrap"><button type="button" class="sp-mute" id="spMute" aria-label="Mute">${spIco(SP_VOL)}</button><span class="sp-volbox"><input type="range" class="sp-vol" id="spVol" min="0" max="100" value="85" step="1" aria-label="Volume"></span></span>
     <button type="button" class="sp-expand" id="spExpand" aria-label="Open full player">${spIco(SP_EXPAND)}</button>
-    <button type="button" class="sp-close" id="spClose" aria-label="Close player">âœ•</button>
+    <button type="button" class="sp-close" id="spClose" aria-label="Close player">✕</button>
     <div class="sp-full" id="spFull" hidden>
       <div class="sp-full-head">
-        <div class="sp-full-cover" id="spFvCover"><span class="emptycover">â™ª</span></div>
+        <div class="sp-full-cover" id="spFvCover"><span class="emptycover">♪</span></div>
         <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div></div>
-                <button type="button" class="sp-close" id="spResizeBtn" aria-label="Toggle full screen" title="Full screen â†” compact player">â¤¢</button>
-        <button type="button" class="sp-close" id="spFullCloseBtn" aria-label="Close player">âœ•</button>
+                <button type="button" class="sp-close" id="spResizeBtn" aria-label="Toggle full screen" title="Full screen ↔ compact player">⤢</button>
+        <button type="button" class="sp-close" id="spFullCloseBtn" aria-label="Close player">✕</button>
       </div>
       <div class="sp-seekrow"><span class="sp-time" id="spTimeFull">0:00 / 0:00</span><span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeekFull" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsFull"></span><div class="sp-pin-pop" hidden></div></span></div>
       <div class="sp-full-transport">
@@ -983,7 +983,7 @@ function spSetTab(tab) {
 function spPinKey() {
   const bar0 = $("#spBar"); const au0 = bar0 ? bar0.querySelector("#spAudio") : null;
   const dur0 = au0 && isFinite(au0.duration) ? Math.round(au0.duration) : 0;
-    const bucket = dur0 ? Math.round(dur0 / 5) : 0; /* v30.9.2: duration settles within a few seconds â€” repaint once it buckets up so pins land at true positions */
+    const bucket = dur0 ? Math.round(dur0 / 5) : 0; /* v30.9.2: duration settles within a few seconds — repaint once it buckets up so pins land at true positions */
   return bucket + "|" + (spFeedback || []).map(f => f.id).join(",");
 }
 function spHidePinPops(bar) {
@@ -995,7 +995,7 @@ function spShowPinPop(bar, wrap, f) {
   const au = bar.querySelector("#spAudio");
   const p = spLyricProject();
     const canDel = spMediaDeleteAuth(f); /* v30.9.2: author or parent owner (project owner / single owner) */
-  pop.innerHTML = `<div class="sp-pin-pop-time">${esc(fmtClock(Number(f.at) || 0))}</div><div class="sp-pin-pop-body"><div class="sp-fb-who">${esc(f.byName || f.by || "")} <span>Â· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-pin-pop-text">${esc(f.text || "")}</div></div><div class="sp-pin-pop-btns"><button type="button" class="small hot" data-pinpopjump>Jump here</button>${canDel ? `<button type="button" class="small danger" data-pinpopdel>Delete</button>` : ""}</div>`;
+  pop.innerHTML = `<div class="sp-pin-pop-time">${esc(fmtClock(Number(f.at) || 0))}</div><div class="sp-pin-pop-body"><div class="sp-fb-who">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-pin-pop-text">${esc(f.text || "")}</div></div><div class="sp-pin-pop-btns"><button type="button" class="small hot" data-pinpopjump>Jump here</button>${canDel ? `<button type="button" class="small danger" data-pinpopdel>Delete</button>` : ""}</div>`;
   pop.hidden = false;
   const at = Number(f.at) || 0;
   const dur = au && isFinite(au.duration) ? au.duration : 0;
@@ -1018,7 +1018,7 @@ function spShowPinPop(bar, wrap, f) {
 function spPaintPins(bar) {
   /* v30.9.1: pins are interactive markers. Hover/focus/click opens a
      bubble with the full note (Jump here seeks, Delete for author/owner).
-     Rebuilt only when the feedback set or duration changes â€” paint() runs
+     Rebuilt only when the feedback set or duration changes — paint() runs
      every timeupdate tick and must not wipe a bubble mid-hover. */
   const au = bar.querySelector("#spAudio");
   const key = spPinKey();
@@ -1108,7 +1108,7 @@ function wireSpBar(bar) {
     });
   };
   const togglePlay = () => {
-    /* v30.9.4: pause/play is SYNCHRONOUS and instant â€” never await the
+    /* v30.9.4: pause/play is SYNCHRONOUS and instant — never await the
        play() promise before painting (that await is what made taps feel
        laggy and swallowed: play events painted late or not at all). Fire
        play() and paint in the same tick; the 'play'/'pause' events repaint
@@ -1117,7 +1117,7 @@ function wireSpBar(bar) {
     else { try { au.pause(); } catch (_) {} }
     paint();
   };
-  /* v30.9.4: respond on pointerdown, not click â€” click waits for
+  /* v30.9.4: respond on pointerdown, not click — click waits for
      pointerup (and is eaten entirely if the finger slips a pixel), which
      is why pause taps felt intermittent on touch. The playing/paused icon
      state lives in paint(), driven by au.paused right now. */
@@ -1141,7 +1141,7 @@ function wireSpBar(bar) {
   const goNext = () => {
     const item = spStep(1);
     if (item) spLoadItem(item, true);
-    else { try { au.pause(); } catch (_) {} spState.playing = false; paint(); /* v30.9.3: no queue-end toast â€” skipping past the last track just resets to 0:00 paused */ }
+    else { try { au.pause(); } catch (_) {} spState.playing = false; paint(); /* v30.9.3: no queue-end toast — skipping past the last track just resets to 0:00 paused */ }
   };
   const goPrev = () => {
     if (au.currentTime > 3) { au.currentTime = 0; paint(); return; }
@@ -1161,17 +1161,17 @@ function wireSpBar(bar) {
     if (spShuffle) spShuffleOrder(spIndex);
     else { spPlayOrder = spQueue.map((_, i) => i); spOrderPos = spIndex; }
     paintSpQueue(); paint();
-    toast(spShuffle ? "Shuffle on â€” the queue plays in a random order." : "Shuffle off â€” back to tracklist order.");
+    toast(spShuffle ? "Shuffle on — the queue plays in a random order." : "Shuffle off — back to tracklist order.");
   };
   const rpBtn = bar.querySelector("#spRepeatBtn");
   if (rpBtn) rpBtn.onclick = () => {
     spRepeat = spRepeat === "off" ? "all" : spRepeat === "all" ? "one" : "off";
     paintSpQueue(); paint();
-    toast(spRepeat === "one" ? "Repeat one â€” this track loops." : spRepeat === "all" ? "Repeat all â€” the queue loops." : "Repeat off.");
+    toast(spRepeat === "one" ? "Repeat one — this track loops." : spRepeat === "all" ? "Repeat all — the queue loops." : "Repeat off.");
   };
   if (expandBtn) expandBtn.onclick = () => spOpenFull();
     const resizeBtn = bar.querySelector("#spResizeBtn");
-  if (resizeBtn) resizeBtn.onclick = ev => { ev.stopPropagation(); spOpenFull(); }; /* v30.9.2: one resize button toggles full-screen â†” compact bar */
+  if (resizeBtn) resizeBtn.onclick = ev => { ev.stopPropagation(); spOpenFull(); }; /* v30.9.2: one resize button toggles full-screen ↔ compact bar */
   const fullCloseBtn = bar.querySelector("#spFullCloseBtn");
   if (fullCloseBtn) fullCloseBtn.onclick = ev => { ev.stopPropagation(); hideSpBar(true); }; /* v30.9.2: the full-screen header X strictly closes the player */
   bar.addEventListener("pointerdown", ev => {
@@ -1201,7 +1201,7 @@ function wireSpBar(bar) {
 function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
   const au = bar.querySelector("#spAudio");
-  if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } /* v30.9.5 patch: closing the player resets playback â€” the next play starts from 0:00, never resumes mid-track */
+  if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
     spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spPinColorNote = ""; spHidePinPops(bar);
   bar.hidden = true;
   bar.classList.remove("is-full");
@@ -1217,7 +1217,7 @@ function hideSpBar(stop) {
 /* ---- timed lyrics ---- */
 function spSortLyrics() {
   /* v30.9.1: editor lines may be unstamped (t:null) until Live sync stamps
-     them â€” keep them, sorting stamped lines by time and leaving unstamped
+     them — keep them, sorting stamped lines by time and leaving unstamped
      lines in place after the last stamp. */
   const clean = (spLyrics || []).filter(l => l && (typeof l.text === "string" || l.text != null)).map(l => {
     const hasT = typeof l.t === "number" && isFinite(l.t);
@@ -1263,7 +1263,7 @@ function spCanEditLyrics() {
   const p = spLyricProject();
   if (p) return typeof hasEditRole === "function" ? hasEditRole(p) : ["owner", "admin", "editor"].includes(roleOf(p));
   /* v30.9.4 project parity: a project song played from Home/feed (project
-     doc not in the loaded list yet) still owns its lyric editor lane â€”
+     doc not in the loaded list yet) still owns its lyric editor lane —
      the queue item proves it's a project song. Save still enforces
      hasEditRole/rules server-side; this gate only decides VISIBILITY so
      project tracks never strand editors in "No synced lyrics yet". */
@@ -1328,7 +1328,7 @@ function spAvatarColor(byEmail) {
     try { pr = spProfiles[em] || spProfiles[byEmail] || null; } catch (_) {}
   }
   if (!pr && em && typeof profOf === "function") { try { pr = profOf(em, spProfiles) || null; } catch (_) {} }
-  if (pr && pr.accent === "") return "#2a2a2e"; /* None â€” neutral bubble colour */
+  if (pr && pr.accent === "") return "#2a2a2e"; /* None — neutral bubble colour */
   if (pr && isHex6(pr.accent) && pr.pfaccentfollow === false) return String(pr.accent).toLowerCase();
   return "var(--acc,#d4ff00)"; /* following the app accent */
 }
@@ -1343,7 +1343,7 @@ async function spEnsurePinProfiles() {
   } catch (_) {}
 }
 function spSingleQueueItems(ownerEm, postIdHint) {
-  /* The owner's whole singles shelf, newest first â€” the single-play queue.
+  /* The owner's whole singles shelf, newest first — the single-play queue.
      Cards render shelf order (createdAt desc); the queue mirrors it so the
      row you tapped is immediately followed by the next tile down. */
   const list = Array.isArray(spSinglesShelf) ? spSinglesShelf : [];
@@ -1356,7 +1356,7 @@ function spSingleQueueItems(ownerEm, postIdHint) {
       storagePath: s.storagePath || "",
       cover: coverOf(s) || "",
       projectId: "", songId: "", trackId: null,
-      label: (s.projectName ? s.projectName + " Â· " : "") + "Single",
+      label: (s.projectName ? s.projectName + " · " : "") + "Single",
       singleOwner: ownerEm || s.ownerEmail || "",
       singleId: s.id || "", postId: s.postId || (s.id === (postIdHint || "") ? postIdHint : "")
     });
@@ -1421,7 +1421,7 @@ async function spSaveLyrics() {
     } catch (e) { toast(errText(e), true); }
     return;
   }
-  if (spLyricKey.indexOf("post/") === 0) { /* v30.9.2: post-only lane â€” author saves on the post doc */
+  if (spLyricKey.indexOf("post/") === 0) { /* v30.9.2: post-only lane — author saves on the post doc */
     if (!spIsSingleOwner()) { toast("Only the single's owner can save its lyrics.", true); return; }
     try {
       await updateDoc(doc(db, "posts", spLyricKey.slice(5)), payload);
@@ -1486,7 +1486,7 @@ function spLyricsHighlight() {
    and v30.9.8, both of which relied on one long transfer. Tokens in
    Storage download URLs never expire, so cached pieces stay valid. The
    draft lands in the EDITOR only; nothing saves until Save lyrics.
-   v30.9.12: guaranteed 16 kHz mono prep + whisper-base.en + text fallback - the primary lane is Upload audio to transcribe - the
+   v30.9.13: fixed the mangled text + the transcriber's language error - guaranteed 16 kHz mono prep + whisper-base.en + text fallback - the primary lane is Upload audio to transcribe - the
    Commander picks the track's audio file on their own device and it is
    transcribed straight from that local file (Musixmatch-style), with NO
    Storage download at all, after the ranged-read lanes above kept dying
@@ -1835,7 +1835,7 @@ async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
     }
     spTranscribeStatus = "Transcribing vocals...";
     paintSpLyrics();
-    const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5, language: "en", task: "transcribe" });
+    const out = await spWhisperPipe(pcm, { return_timestamps: true, chunk_length_s: 30, stride_length_s: 5 }); /* v30.9.13: no language/task - English-only models (whisper-base.en) reject them as multilingual config */
     if (typeof keyAtStart !== "undefined" && spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
     const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
     const diag = Math.round((prep.duration || 0)) + "s at " + prep.srcRate + " Hz, " + prep.channels + " ch tracked, peak " + prep.peak.toFixed(3);
@@ -1954,7 +1954,7 @@ async function spTranscribeAudioFile() {
 }
 function spParsePlainLines(text) {
   /* v30.9.3 (Musixmatch shape): a blank intro line always sits on top for
-     the instrumental â€” Live sync stamps it first, then stamps each real
+     the instrumental — Live sync stamps it first, then stamps each real
      line on the tap that closes it. */
   const body = String(text || "").split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   return [{ t: null, text: "" }].concat(body.map(txt => ({ t: null, text: txt })));
@@ -1977,7 +1977,7 @@ function spStampAtPlayhead(idx) {
 }
 /* ---- Lyrics tab: clean synced viewer vs authoring editor (v30.9.1) ----
    Viewer (default for non-editors, toggleable for editors): synced lines
-   only, active line centred and bright, neighbours dimmed â€” no tools.
+   only, active line centred and bright, neighbours dimmed — no tools.
    Editor: paste/upload/transcribe a draft, edit lines, then Live-sync
    stamps each line at the playhead as the track plays. */
 function paintSpLyrics() {
@@ -1989,7 +1989,7 @@ function paintSpLyrics() {
   spLyrMode = spLyrOverride || (canEd ? "edit" : "view");
   const seekTo = i => { if (spLyrics[i] && typeof spLyrics[i].t === "number" && au) { au.currentTime = spLyrics[i].t; paintSpBar(); } };
     if (spLyrMode === "view") {
-    /* v30.9.2 viewer: a clean Apple-Music focus view â€” synced lines only,
+    /* v30.9.2 viewer: a clean Apple-Music focus view — synced lines only,
        active line centred, neighbours dimmed. ZERO editing controls here;
        the owner reaches the editor with the small quiet "Edit" link at the
        foot (authoring), which is the single deliberately-retained affordance. */
@@ -1997,7 +1997,7 @@ function paintSpLyrics() {
     if (!has) html += `<div class="sp-lyr-empty">Play a song to read its synced lyrics here.</div>`;
     else if (!spLyrics.length) html += `<div class="sp-lyr-empty">No synced lyrics on this track yet.</div>`;
     else {
-      /* v30.9.3: the viewer shows synced lines only â€” unstamped draft lines
+      /* v30.9.3: the viewer shows synced lines only — unstamped draft lines
          never leak into the reading view. */
       const synced = spLyrics.map((l, i) => ({ l, i })).filter(x => typeof x.l.t === "number");
       html += synced.length
@@ -2015,8 +2015,8 @@ function paintSpLyrics() {
   /* editor */
   let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
-    html += `<button type="button" class="small" id="spLyrViewBtn">Done â€” back to lyrics</button>`;
-    html += `<button type="button" class="small hot" id="spLyrTranscribeUpload" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribingâ€¦" : "Upload audio to transcribe"}</button><button type="button" class="small" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>Transcribe loaded track</button><input type="file" id="spLyrAudioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac" hidden>`;
+    html += `<button type="button" class="small" id="spLyrViewBtn">Done — back to lyrics</button>`;
+    html += `<button type="button" class="small hot" id="spLyrTranscribeUpload" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Upload audio to transcribe"}</button><button type="button" class="small" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>Transcribe loaded track</button><input type="file" id="spLyrAudioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac" hidden>`;
     html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
     html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
   }
@@ -2027,15 +2027,15 @@ function paintSpLyrics() {
     return;
   }
   if (spTranscribeStatus) html += `<div class="sp-lyr-status">${esc(spTranscribeStatus)}</div>`;
-    html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, upload audio to transcribe, or transcribe the loaded track â€” [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric linesâ€¦"></textarea></label>`;
+    html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, upload audio to transcribe, or transcribe the loaded track — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
   /* v30.9.2: the note next to the paste tools names the save lane for singles. */
-    html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single â€” Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
+    html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
   if (spSyncOn) {
     const cur = spLyrics[spSyncIdx];
-        html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync â€” next line Â· Enter stamps (Space pauses)</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped âœ“")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>â­ Next line â€” stamp here</button></div>`;
+        html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line · Enter stamps (Space pauses)</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>⏭ Next line — stamp here</button></div>`;
   }
   if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Upload audio to transcribe for a rough draft.</div>`;
-    else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "â€“â€“:â€“â€“"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">Ã—</button></div>`).join("") + `</div>`;
+    else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
   box.innerHTML = html;
   const viewBtn = box.querySelector("#spLyrViewBtn");
   if (viewBtn) viewBtn.onclick = () => { spLyrOverride = "view"; paintSpLyrics(); };
@@ -2054,21 +2054,21 @@ function paintSpLyrics() {
   const syncBtn = box.querySelector("#spLyrSyncToggle");
   if (syncBtn) syncBtn.onclick = () => {
     spSyncOn = !spSyncOn;
-    if (spSyncOn) { spSyncIdx = spNextUnstamped(); if (spSyncIdx < 0) spSyncIdx = 0; toast("Live sync on â€” play the track and press Enter on each line to stamp it. Space just pauses."); }
+    if (spSyncOn) { spSyncIdx = spNextUnstamped(); if (spSyncIdx < 0) spSyncIdx = 0; toast("Live sync on — play the track and press Enter on each line to stamp it. Space just pauses."); }
     paintSpLyrics();
   };
   const saveBtn = box.querySelector("#spLyrSave");
   if (saveBtn) saveBtn.onclick = async () => {
-    /* v30.9.3: Save is the explicit commit â€” nothing auto-saves on tab
-       switches. The button confirms in place: "Saved âœ“" for 2.5s. */
+    /* v30.9.3: Save is the explicit commit — nothing auto-saves on tab
+       switches. The button confirms in place: "Saved ✓" for 2.5s. */
     const prev = saveBtn.textContent;
-    saveBtn.disabled = true; saveBtn.textContent = "Savingâ€¦";
+    saveBtn.disabled = true; saveBtn.textContent = "Saving…";
     try {
       const before = (spLyrics || []).length;
       await spSaveLyrics();
       const kept = (spLyrics || []).length;
-      saveBtn.textContent = "Saved âœ“";
-      if (kept < before) toast((before - kept) + " unstamped line(s) were left out â€” stamp them with Live sync, then Save again.");
+      saveBtn.textContent = "Saved ✓";
+      if (kept < before) toast((before - kept) + " unstamped line(s) were left out — stamp them with Live sync, then Save again.");
       setTimeout(() => { if (saveBtn.isConnected) { saveBtn.textContent = prev; saveBtn.disabled = false; } }, 2500);
     } catch (_) { saveBtn.textContent = prev; saveBtn.disabled = false; }
   };
@@ -2077,7 +2077,7 @@ function paintSpLyrics() {
     const lines = spLyricsLinesFromText(pasteEl.value);
     if (!lines.length) { toast("Paste some lyrics first.", true); return; }
     spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
-    toast("Lines loaded â€” stamp them with Live sync, then Save lyrics.");
+    toast("Lines loaded — stamp them with Live sync, then Save lyrics.");
   };
   const fileEl = box.querySelector("#spLyrFile");
   if (fileEl) fileEl.onchange = async () => {
@@ -2110,8 +2110,8 @@ async function spLoadFeedback(projectId, songId) {
   const key = projectId + "/" + songId;
   spFeedback = [];
   paintSpFeedback();
-  /* v30.9.2: feedback loads from the same lane the lyrics use â€” project
-     song, single doc, or post doc â€” so singles get pins too. */
+  /* v30.9.2: feedback loads from the same lane the lyrics use — project
+     song, single doc, or post doc — so singles get pins too. */
   try {
     const snap = await getDocs(query(spFeedbackCollection(), orderBy("at", "asc")));
     if (spFeedbackKey !== key) return;
@@ -2123,18 +2123,18 @@ function spFeedbackCanPost() {
   if (!email) return false;
   if (spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0)) return true; /* v30.9.2: any signed-in listener may pin a single (rules: approved) */
   const p = spLyricProject();
-  /* Project pins â€” v30.9.5 patch. Singles return true above (any signed-in
+  /* Project pins — v30.9.5 patch. Singles return true above (any signed-in
      listener). Project lanes previously gated on (p.members || []).includes
-     and then on isMember(p) â€” members[] is only the invited-viewer list
+     and then on isMember(p) — members[] is only the invited-viewer list
      (owner/admins/editors are NOT in it), so the composer kept vanishing on
      project tracks while singles posted fine. roleOf() defaults EVERYONE
      else to "viewer", so no role list can distinguish a participant either.
      Parity fix: any signed-in user with a project song loaded sees the
-     composer â€” exactly like singles. Firestore rules still enforce the
+     composer — exactly like singles. Firestore rules still enforce the
      actual write to project participants; a denial shows an honest toast. */
   if (p) return true;
   /* Project doc not loaded yet (song played from Home/feed): the queue
-     item proves it's a project song, so show the composer â€” Firestore
+     item proves it's a project song, so show the composer — Firestore
      rules still gate the write to participants, and a server denial
      surfaces as an honest toast. */
   const it = spQueue[spIndex];
@@ -2151,7 +2151,7 @@ function paintSpFeedback() {
   const items = (spFeedback || []).slice().sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
   let html = `<div class="sp-fb-head"><span class="sp-lyr-meta">${items.length} pinned note${items.length === 1 ? "" : "s"}</span><span class="note">Tap a timecode to jump there. Pins also sit on the seek bar.</span></div>`;
     if (canPost) {
-    html += `<div class="sp-fb-form"><button type="button" class="small" id="spFbAtPlayhead">Pin at ${esc(fmtClock(curT))}</button><input type="text" id="spFbText" maxlength="500" placeholder="Production noteâ€¦ (mix, master, arrangement)" aria-label="Feedback note"><button type="button" class="small hot" id="spFbPost">Pin note</button></div>`;
+    html += `<div class="sp-fb-form"><button type="button" class="small" id="spFbAtPlayhead">Pin at ${esc(fmtClock(curT))}</button><input type="text" id="spFbText" maxlength="500" placeholder="Production note… (mix, master, arrangement)" aria-label="Feedback note"><button type="button" class="small hot" id="spFbPost">Pin note</button></div>`;
   } else {
     html += `<div class="note">Pin feedback at exact timecodes once a song is playing.</div>`;
   }
@@ -2161,7 +2161,7 @@ function paintSpFeedback() {
     html += items.map(f => {
       const mine = f.by === email;
             const pc = spAvatarColor(f.by);
-      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava" style="--pin:${pc}" aria-hidden="true">${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">Â· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">Ã—</button>` : ""}</div>`;
+      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava" style="--pin:${pc}" aria-hidden="true">${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
     }).join("");
   }
   box.innerHTML = html;
@@ -2218,7 +2218,7 @@ function paintSpQueue() {
     return;
   }
   const order = (spShuffle && spPlayOrder.length === spQueue.length) ? spPlayOrder.slice() : spQueue.map((_, i) => i);
-  box.innerHTML = `<div class="spq-head"><span class="spq-count">${spQueue.length} track${spQueue.length === 1 ? "" : "s"}</span><span class="spq-status">${spShuffle ? "Shuffled" : "In order"} Â· repeat ${spRepeat === "one" ? "one" : spRepeat}</span></div>` + order.map(i => spQueueRowHTML(spQueue[i], i)).join("");
+  box.innerHTML = `<div class="spq-head"><span class="spq-count">${spQueue.length} track${spQueue.length === 1 ? "" : "s"}</span><span class="spq-status">${spShuffle ? "Shuffled" : "In order"} · repeat ${spRepeat === "one" ? "one" : spRepeat}</span></div>` + order.map(i => spQueueRowHTML(spQueue[i], i)).join("");
   box.querySelectorAll("[data-qi]").forEach(row => {
     const go = () => {
       const idx = Number(row.dataset.qi);
@@ -2232,7 +2232,7 @@ function paintSpQueue() {
   });
 }
 /* Composer previews (momentary File/blob URLs) keep a compact INLINE
-   preview player â€” they aren't published yet, so the shared bottom bar
+   preview player — they aren't published yet, so the shared bottom bar
    can't own them. Same borderless seek styling as the bar. Volume slider
    added in Module 2 so previews match the bar. */
 function prevPlayerHTML(d, opts = {}) {
@@ -2265,7 +2265,7 @@ function wirePlayer(rootEl) {
       if (item) spLoadItem(item, true);
       else playSong(src, title, b.dataset.cover || "");
     };
-    /* v30.9.4: pausing from a row button is instant on pointerdown â€” no
+    /* v30.9.4: pausing from a row button is instant on pointerdown — no
        click delay, no missed tap if the finger drifts off the tiny chip. */
     b.addEventListener("pointerdown", ev => {
       if (ev.button !== undefined && ev.button !== 0) return;
@@ -2293,12 +2293,12 @@ function wirePlayer(rootEl) {
       if (seek) { if (dur && document.activeElement !== seek) seek.value = String(pct); seek.style.setProperty("--fill", pct + "%"); }
       if (playBtn) {
         if (icoBox) playBtn.innerHTML = au.paused ? (icoBox.dataset.pausedIco || "") : (icoBox.dataset.playingIco || "");
-        else playBtn.textContent = au.paused ? "â–¶" : "âšâš";
+        else playBtn.textContent = au.paused ? "▶" : "❚❚";
         playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause");
       }
       if (muteBtn) {
         if (icoBox) muteBtn.innerHTML = au.muted ? (icoBox.dataset.muteIco || "") : (icoBox.dataset.volIco || "");
-        else muteBtn.textContent = au.muted ? "ðŸ”‡" : "ðŸ”Š";
+        else muteBtn.textContent = au.muted ? "🔇" : "🔊";
         muteBtn.classList.toggle("is-muted", !!au.muted);
         muteBtn.setAttribute("aria-label", au.muted ? "Unmute" : "Mute");
       }
@@ -2331,15 +2331,15 @@ function wirePlayer(rootEl) {
 }
 function coverHTML(d, cls = "songcover") {
   const url = coverOf(d);
-  if (url) return `<img class="${esc(cls)}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'emptycover ${esc(cls)}\\' aria-hidden=\\'true\\'>â™ª</span>'">`;
-  return `<span class="emptycover ${esc(cls)}" aria-hidden="true">â™ª</span>`;
+  if (url) return `<img class="${esc(cls)}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'emptycover ${esc(cls)}\\' aria-hidden=\\'true\\'>♪</span>'">`;
+  return `<span class="emptycover ${esc(cls)}" aria-hidden="true">♪</span>`;
 }
 function authorOf(em, profiles = {}) {
   const pr = profiles[em] || (em === email ? myProfile : null);
   return { name: (pr && pr.displayName) || (em === email ? myName : "") || em.split("@")[0], pr };
 }
 /* ---------- v30: reshares you can open, with the original's socials ----------
-   v30.3: the quoted box itself is the open-original control â€” clicking
+   v30.3: the quoted box itself is the open-original control — clicking
    anywhere on it (except its own buttons) opens the post popup for the
    ORIGINAL post. Play is a real data-playbtn (shared bottom bar), like /
    comment buttons act on the original live (not the reshare doc), and
@@ -2347,17 +2347,17 @@ function authorOf(em, profiles = {}) {
    over @handle. Deleted originals say so; legacy reshares without a
    stored postId open the author's profile when clicked. */
 /* ---------- v30: @handles ----------
-   handle = lowercase aâ€“z, 0â€“9, _ and . only; 3â€“30 chars; can't start or
+   handle = lowercase a–z, 0–9, _ and . only; 3–30 chars; can't start or
    end with . or _; no consecutive dots; unique case-insensitively (checked
    across users/*). The display name stays
    the pretty Stage Name; the handle is the @identity shown everywhere.
    Legacy accounts without one fall back to a tidied email local-part.
    v30.1: you may change your @ once every 30 days (the clock starts at
-   your last change). The handle you change AWAY from is held for you â€”
-   only you can claim it â€” for 30 days, and changing back inside that
+   your last change). The handle you change AWAY from is held for you —
+   only you can claim it — for 30 days, and changing back inside that
    window is allowed even on cooldown (it counts as a change).
-   v30.3: the FIRST manual change is always free â€” even after an earlier
-   (v30.1-era) change stamped the clock â€” because the seeded starter
+   v30.3: the FIRST manual change is always free — even after an earlier
+   (v30.1-era) change stamped the clock — because the seeded starter
    handle was never picked. manualChanges counts real manual picks;
    while it is 0 the cooldown does not block. firestore.rules re-checks
    the same conditions server-side (handleChangeOk). */
@@ -2385,7 +2385,7 @@ async function findHandleOwner(handle) {
    handle last actually changed. manualChanges = how many times you have
    hand-picked a different handle (v30.3 stamps it on every real change;
    accounts from v30.1 that never picked one read 0). While manualChanges
-   is 0 the FIRST manual change is free whenever â€” no cooldown blocks it.
+   is 0 the FIRST manual change is free whenever — no cooldown blocks it.
    prevHandle + prevHandleAt record the handle you last changed away
    from: for 30 days nobody else may take it, and you may reclaim it
    even on cooldown. */
@@ -2408,17 +2408,17 @@ function effectiveHandle(u, id) {
 }
 async function assertHandleAvailable(raw) {
   const h = normHandle(raw);
-  if (!h) throw new Error("Pick a handle â€” lowercase letters, numbers, _ and . (e.g. khaylymcondon).");
-  if (!isValidHandle(h)) throw new Error(`â€œ@${h}â€ isn't a valid handle. Use 3â€“30 lowercase letters, numbers, _ or . â€” no spaces, can't start or end with . or _, and no consecutive dots. Try â€œ${h.replace(/\s+/g, "_")}â€.`);
+  if (!h) throw new Error("Pick a handle — lowercase letters, numbers, _ and . (e.g. khaylymcondon).");
+  if (!isValidHandle(h)) throw new Error(`“@${h}” isn't a valid handle. Use 3–30 lowercase letters, numbers, _ or . — no spaces, can't start or end with . or _, and no consecutive dots. Try “${h.replace(/\s+/g, "_")}”.`);
   const me = (myProfile && myProfile.email) || email; /* eslint-disable-line no-redeclare */
   const cur = normHandle((myProfile && myProfile.handle) || handleOf(email));
-  if (h === cur) return h; /* unchanged â€” no cooldown, no hold-check */
+  if (h === cur) return h; /* unchanged — no cooldown, no hold-check */
   const changedAt = handleChangedAtOf(myProfile);
   const cdLeft = handleDaysLeft(changedAt);
   const isReclaim = prevHandleOf(myProfile) === h && handleHoldDaysLeft(myProfile) > 0;
-  /* v30.3: your first manual pick is free â€” the cooldown only starts
+  /* v30.3: your first manual pick is free — the cooldown only starts
      after you have actually hand-picked a handle once. */
-  if (cdLeft > 0 && !isReclaim && !firstHandleChangeFree(myProfile)) throw new Error(`You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"} â€” handles change once every 30 days (changing back to your last @ inside its hold window is always allowed).`);
+  if (cdLeft > 0 && !isReclaim && !firstHandleChangeFree(myProfile)) throw new Error(`You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"} — handles change once every 30 days (changing back to your last @ inside its hold window is always allowed).`);
   /* every other profile: who (if anyone) currently holds @h, and does
      anyone hold it as their reclaim reservation inside its 30 days? */
   let takenMsg = "";
@@ -2430,7 +2430,7 @@ async function assertHandleAvailable(raw) {
       const otherEmail = String(u.email || d.id);
       if (effectiveHandle(u, d.id) === h) { takenMsg = "@" + h + " is already taken by someone else. Try another."; break; }
       if (prevHandleOf(u) === h && handleHoldDaysLeft(u) > 0) {
-        takenMsg = "@" + h + " was " + otherEmail.split("@")[0] + "'s handle until recently â€” it's held for them for " + handleHoldDaysLeft(u) + " more day" + (handleHoldDaysLeft(u) === 1 ? "" : "s") + ". Try another.";
+        takenMsg = "@" + h + " was " + otherEmail.split("@")[0] + "'s handle until recently — it's held for them for " + handleHoldDaysLeft(u) + " more day" + (handleHoldDaysLeft(u) === 1 ? "" : "s") + ". Try another.";
         break;
       }
     }
@@ -2451,7 +2451,7 @@ function profilePostHref(authorEmail, postId) {
   return "#/profile/" + encodeURIComponent(String(authorEmail || "").toLowerCase()) + "/post/" + encodeURIComponent(postId || "");
 }
 /* Resolve the LIVE original behind a reshare snapshot. postRefs first
-   (the page we are on may already hold it), then Firestore â€” the snapshot
+   (the page we are on may already hold it), then Firestore — the snapshot
    copy is only the fallback for render-while-loading. */
 async function liveOriginalOf(origId, snapshot) {
   if (!origId) return null;
@@ -2464,7 +2464,7 @@ async function liveOriginalOf(origId, snapshot) {
   return null;
 }
 /* v30.6: LEGACY reshares were created before reshareOf.postId existed, so
-   they have a full snapshot but no id to open â€” every tap fell back to the
+   they have a full snapshot but no id to open — every tap fell back to the
    author profile, which is exactly the bug reported against v30.5. Resolve
    them by matching the snapshot against the live posts of that author
    (postRefs first, then one Firestore query by authorEmail): same storage
@@ -2512,7 +2512,7 @@ function reshareTargetHTML(post, profiles = {}) {
      it (postRefs), else the reshare-time snapshot; wireReshareBoxes
      then hydrates the live values in right after render. The frozen
      snapshot showed 0 likes / 0 comments forever, hence the old
-     "likes & comments live on the original" cop-out â€” gone now: the
+     "likes & comments live on the original" cop-out — gone now: the
      box shows the original's real counts and its buttons act on the
      original post, so liking/commenting from a reshare just works. */
   const live = origId ? postRefs.get(origId) : null;
@@ -2524,37 +2524,37 @@ function reshareTargetHTML(post, profiles = {}) {
   const src = audioSrcOf(eff);
   /* Play = a real data-playbtn (shared bottom bar). v30.5 fix for the
      invisible button: paintSpBar() rewrites every [data-playbtn]'s
-     innerHTML to a bare icon svg, and .rsplay svg had no size rule â€”
+     innerHTML to a bare icon svg, and .rsplay svg had no size rule —
      an un-sized svg glyph. CSS sizes it now, and paintSpBar preserves
      the .rsplay-label text. */
     const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(effTitle || "song")}" data-cover="${esc(coverOf(eff) || "")}" aria-label="Play reshared song"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: eff.authorEmail || t.authorEmail || "", pidDoc: origId || "", sid: eff.singleId || t.singleId || "" }))}"></span>${spIco(SP_PLAY)}<span class="rsplay-label">Play</span></button>` : "";
-  const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " â€” " + esc(t.projectName) : ""}</button></a>` : "";
+  const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " — " + esc(t.projectName) : ""}</button></a>` : "";
   /* v30.5: avatar + display name open the ORIGINAL post popup too.
-     They used to be <a> profile links â€” the reason "clicking into a
+     They used to be <a> profile links — the reason "clicking into a
      reshare just goes to the author's page". Legacy reshares (no
      stored original id) keep the profile link, the only honest
      target left for them. One tick only (displayNameHTML), name over
      @handle, as before. */
   /* v30.6: legacy reshares (no stored id) ALSO get the open-original
-     spans â€” wireReshareBoxes resolves the id from the snapshot on tap,
+     spans — wireReshareBoxes resolves the id from the snapshot on tap,
      so avatar/name/box all land on the post popup, never the profile.
      The profile link survives only as the last-resort fallback when
      the original genuinely cannot be found. */
   const avHTML = `<span class="rsav-open" data-rsopenorig="1" role="button" tabindex="0" title="Open the original ${esc(kindWord)}" aria-label="Open the original ${esc(kindWord)}">${avatarFor(t.authorEmail, profiles)}</span>`;
   const nameHTML = `<span class="rsname-open" data-rsopenorig="1" role="button" tabindex="0" title="Open the original ${esc(kindWord)}">${displayNameHTML(t.authorEmail, profiles)}</span>`;
   const socials = origId
-    ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Like the original post">${likedOrig ? "â™¥" : "â™¡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
-          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Comments on the original post">ðŸ’¬ <span data-rscomcount="${esc(origId)}">${commentCount}</span></button>`
-    : `<button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">â™¡ <span data-rsccount="${esc(post.id)}">${likeCount}</span></button>
-          <button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">ðŸ’¬ <span data-rscomcount="${esc(post.id)}">${commentCount}</span></button>`;
+    ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Like the original post">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Comments on the original post">💬 <span data-rscomcount="${esc(origId)}">${commentCount}</span></button>`
+    : `<button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">♡ <span data-rsccount="${esc(post.id)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">💬 <span data-rscomcount="${esc(post.id)}">${commentCount}</span></button>`;
   /* v30.6: the snapshot is stashed on the box (base64 of its JSON) so
      wireReshareBoxes can resolve legacy reshares on tap and hydrate
-     their counts â€” no extra render pass needed. */
+     their counts — no extra render pass needed. */
   const snapB64 = (() => { try { return btoa(unescape(encodeURIComponent(JSON.stringify(t)))); } catch (_) { return ""; } })();
   return `<div class="post-reshareof is-link" data-rsbox="${esc(post.id)}" data-rstarget="${esc(origId)}" data-rsauthor="${esc(t.authorEmail)}" data-rssnap="${esc(snapB64)}" role="link" tabindex="0" title="Open the original ${esc(kindWord)}">
     <div class="post-reshareof-main">${avHTML}
       <div class="grow">
-        <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">Â· ${esc(fmtWhen(t.createdAt))}</span></div>
+        <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
         ${effTitle ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
         ${t.text ? `<div class="rsbody">${esc(String(t.text).slice(0, 220))}</div>` : ""}
         <div class="rsrow" data-rsrow="${esc(post.id)}">
@@ -2570,14 +2570,14 @@ function reshareTargetHTML(post, profiles = {}) {
    original live. Called from wirePostCards for every rendered card. */
 function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
   if (!rootEl) return;
-  /* --- tap-through: click the box â†’ the original post popup --- */
+  /* --- tap-through: click the box → the original post popup --- */
   rootEl.querySelectorAll("[data-rsbox]").forEach(box => {
     const snapOf = () => {
       try { return box.dataset.rssnap ? JSON.parse(decodeURIComponent(escape(atob(box.dataset.rssnap)))) : null; } catch (_) { return null; }
     };
     const go = async () => {
       /* v30.6: legacy reshares (no stored postId) resolve their original
-         from the snapshot instead of falling back to the profile â€” the
+         from the snapshot instead of falling back to the profile — the
          exact bug reported against v30.5. Profile is now ONLY the
          last resort when the original truly cannot be found. */
       let origId = box.dataset.rstarget || "";
@@ -2594,7 +2594,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
     box.addEventListener("keydown", e => {
       if (e.key === "Enter" && !e.target.closest("button,a,input,textarea,select")) { e.preventDefault(); go(); }
     });
-    /* v30.5: avatar + display name are part of the box now â€” they open
+    /* v30.5: avatar + display name are part of the box now — they open
        the original post popup (they used to be profile <a> links, the
        exact reason clicking a reshare landed on the author's page).
        Enter/Space on them opens it too. */
@@ -2611,7 +2611,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
     box.querySelectorAll("[data-rsopenorigbtn]").forEach(b => {
       b.addEventListener("click", async e => {
         e.stopPropagation();
-        const isLike = b.hasAttribute("data-rsopenorigbtn") && /â™¡|â™¥/.test(b.textContent || "");
+        const isLike = b.hasAttribute("data-rsopenorigbtn") && /♡|♥/.test(b.textContent || "");
         let origId = box.dataset.rstarget || "";
         if (!origId) origId = await resolveLegacyOriginalId(snapOf(), box);
         if (!origId) { location.hash = profileHref(box.dataset.rsauthor); return; }
@@ -2626,7 +2626,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
             const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
             await updateDoc(doc(db, "posts", origId), { likes: next });
             const ref = postRefs.get(origId); if (ref) ref.likes = next;
-            b.innerHTML = `${next.includes(email) ? "â™¥" : "â™¡"} <span data-rsccount="${CSS.escape(origId)}">${next.length}</span>`;
+            b.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(origId)}">${next.length}</span>`;
             b.classList.toggle("on", next.includes(email));
             const author = snap2.data().authorEmail;
             if (!cur.includes(email) && author && author !== email) {
@@ -2635,14 +2635,14 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
           } catch (err) { toast(errText(err), true); }
         } else {
           /* comment button: open the comments panel inside THIS box,
-             scoped to the reshare card â€” never the first [data-comments]
+             scoped to the reshare card — never the first [data-comments]
              elsewhere on the page (the v30.5 open/close bug). */
           toggleReshareComments(origId, box.dataset.rsbox, profiles, box.closest("[data-post]") || box);
         }
       });
     });
     /* v30.6: legacy boxes also hydrate their counts once the original
-       resolves, so the â™¡/ðŸ’¬ numbers stop showing reshare-time zeros. */
+       resolves, so the ♡/💬 numbers stop showing reshare-time zeros. */
     if (!box.dataset.rstarget) {
       resolveLegacyOriginalId(snapOf(), box).then(found => {
         if (!found) return;
@@ -2674,7 +2674,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
         const liked = likes.includes(email);
         document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
           x.classList.toggle("on", liked);
-          x.innerHTML = `${liked ? "â™¥" : "â™¡"} <span data-rsccount="${CSS.escape(id)}">${likes.length}</span>`;
+          x.innerHTML = `${liked ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${likes.length}</span>`;
           x.setAttribute("aria-label", "Like the original post");
         });
         document.querySelectorAll(`[data-rsccount="${CSS.escape(id)}"]`).forEach(x => { x.textContent = likes.length; });
@@ -2704,11 +2704,11 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
       const ref = postRefs.get(id); if (ref) ref.likes = next;
       document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
         x.classList.toggle("on", next.includes(email));
-        x.innerHTML = `${next.includes(email) ? "â™¥" : "â™¡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
+        x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
       });
       document.querySelectorAll(`[data-like="${CSS.escape(id)}"]`).forEach(x => {
         x.classList.toggle("on", next.includes(email));
-        x.innerHTML = `${next.includes(email) ? "â™¥" : "â™¡"} ${next.length}`;
+        x.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
       });
       const author = snap.data().authorEmail;
       if (!cur.includes(email) && author && author !== email) {
@@ -2726,7 +2726,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
 }
 /* v30.6.1: comment counts hydrate WITHOUT opening the comments panel.
      commentCount is created at 0 and (until now) only ever corrected
-     in-memory after someone opened the thread â€” so every card read 0
+     in-memory after someone opened the thread — so every card read 0
      until YOU opened it. Rules forbid updating another user's post doc
      (update = likes-only), so the count is NEVER persisted; instead each
      visible count hydrates its own subcollection once, and the true
@@ -2783,13 +2783,13 @@ function ensureCommentsFresh(wrap, postId) {
     const b = e.target.closest && e.target.closest("button");
     if (!b) return;
     const t = (b.textContent || "").trim().toLowerCase();
-    if (t.startsWith("ðŸ’¬")) { delete wrap.dataset.ccLoaded; }
+    if (t.startsWith("💬")) { delete wrap.dataset.ccLoaded; }
   }, true);
 }
 function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = null) {
   /* v30.6: when a scope root is given (the reshare card / popup body),
      only THAT card's comments panel toggles. The old document-wide
-     querySelector grabbed the first matching panel on the page â€” with
+     querySelector grabbed the first matching panel on the page — with
      the same post reshared twice, or a reshare + its original both on
      screen, the wrong one opened and the button looked dead. */
   const wrap = scopeRoot
@@ -2800,14 +2800,14 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
   if (wrap.dataset.ccLoaded === "1") { wrap.innerHTML = ""; }
   wrap.style.display = ""; wrap.dataset.open = "1";
-  /* v30.3: the reply form + â€œNo comments yetâ€ line render IMMEDIATELY â€”
-     â€œLoading commentsâ€¦â€ only shows if the snapshot has not landed in
+  /* v30.3: the reply form + “No comments yet” line render IMMEDIATELY —
+     “Loading comments…” only shows if the snapshot has not landed in
      1.2s, and the first snapshot always replaces it. (v30 kept a
      permanent Loading div above the list that nothing ever removed.)
      Replies post to the ORIGINAL post. */
-  wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading commentsâ€¦</div>
-    <div class="rsclist"><div class="empty">No comments yet â€” be the first.</div></div>
-    <form class="post-commentform" data-rscform="${esc(origId)}"><input maxlength="500" required placeholder="Reply to the originalâ€¦" aria-label="Reply to original"><button class="hot">Post</button></form>`;
+  wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading comments…</div>
+    <div class="rsclist"><div class="empty">No comments yet — be the first.</div></div>
+    <form class="post-commentform" data-rscform="${esc(origId)}"><input maxlength="500" required placeholder="Reply to the original…" aria-label="Reply to original"><button class="hot">Post</button></form>`;
   const listEl = wrap.querySelector(".rsclist");
   const loadEl = wrap.querySelector(".rscload");
   const slowTimer = setTimeout(() => { if (loadEl && !wrap.dataset.loaded) loadEl.style.display = ""; }, 1200);
@@ -2820,8 +2820,8 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
       const mine = c.authorEmail === email;
       const ca = authorOf(c.authorEmail, profiles);
       const chandle = handleOf(c.authorEmail, profiles);
-      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">âœ•</button>` : ""}</div>`;
-    }).join("") : '<div class="empty">No comments on the original yet â€” be the first.</div>';
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
+    }).join("") : '<div class="empty">No comments on the original yet — be the first.</div>';
     syncCommentCountDom(origId, items.length);
     listEl.querySelectorAll("[data-rsdelcomment]").forEach(b2 => b2.onclick = async () => {
       try { await deleteDoc(doc(db, "posts", origId, "comments", b2.dataset.rsdelcomment)); }
@@ -2860,10 +2860,10 @@ function focusPostById(postId) {
   setTimeout(() => clearInterval(iv), 6000);
 }
 /* ---------- v30.3: post popup (the post's own little page) ----------
-   Clicking any post card body â€” or a reshare box â€” opens this modal with
+   Clicking any post card body — or a reshare box — opens this modal with
    the FULL original post (reshares resolve to their original), its own
    player, live like button, and the comments thread underneath. Delete
-   inside is for the author only. â€œView on profile â†“â€ jumps to the card in
+   inside is for the author only. “View on profile ↓” jumps to the card in
    the feed/profile list (scroll + flash) and closes the popup. */
 let postPopupCleanup = null;
 function closePostPopup() {
@@ -2892,8 +2892,8 @@ async function openPostPopup(postId, opts = {}) {
   const wrap = document.createElement("div");
   wrap.id = "postPop"; wrap.className = "exp open postpop"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Post");
   wrap.innerHTML = `<div class="expbox postbox" role="document">
-    <div class="wn-head" style="margin-bottom:10px"><div><div class="wn-kicker">Song Pool Â· Post</div></div>
-      <button type="button" class="small win-close" id="postPopClose" aria-label="Close">Close âœ•</button></div>
+    <div class="wn-head" style="margin-bottom:10px"><div><div class="wn-kicker">Song Pool · Post</div></div>
+      <button type="button" class="small win-close" id="postPopClose" aria-label="Close">Close ✕</button></div>
     <div id="postPopBody">${postCardHTML(post, profiles, { popup: true })}</div>
   </div>`;
   document.body.appendChild(wrap);
@@ -2941,7 +2941,7 @@ function postPopupWireExtras(wrap, post) {
   if (!wrap.querySelector("[data-postpop-jump]")) {
     const bar = document.createElement("div");
     bar.className = "postpop-bar";
-    bar.innerHTML = `<button type="button" class="small" data-postpop-jump="${esc(post.id)}">View on profile â†“</button>`;
+    bar.innerHTML = `<button type="button" class="small" data-postpop-jump="${esc(post.id)}">View on profile ↓</button>`;
     body.prepend(bar);
     bar.querySelector("[data-postpop-jump]").onclick = e => {
       e.stopPropagation();
@@ -2953,7 +2953,7 @@ function postPopupWireExtras(wrap, post) {
     };
   }
   /* Auto-open the thread inside the popup so the post page reads as one
-     page: post on top, comments straight underneath â€” no extra tap. */
+     page: post on top, comments straight underneath — no extra tap. */
   const cwrap = body.querySelector(`[data-comments="${CSS.escape(post.id)}"]`);
   if (cwrap && !cwrap.dataset.open) togglePostComments(post.id, {}, null);
 }
@@ -2961,28 +2961,28 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   const a = authorOf(post.authorEmail, profiles);
   const likes = Array.isArray(post.likes) ? post.likes : [];
   const liked = likes.includes(email);
-  const kindLabel = post.kind === "song" ? "â™ª Song" : post.kind === "project" ? "â–£ Project" : post.kind === "reshare" ? "â†» Reshare" : "Thought";
+  const kindLabel = post.kind === "song" ? "♪ Song" : post.kind === "project" ? "▣ Project" : post.kind === "reshare" ? "↻ Reshare" : "Thought";
   const canDelete = post.authorEmail === email;
   let body = "";
   if (post.coverURL || post.kind === "song") body += `<div style="margin-top:10px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${coverHTML(post)}</div>`;
   if (post.title && post.kind !== "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:17px;margin-top:8px">${esc(post.title)}</div>`;
-  if (post.kind === "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:16px;margin-top:8px">${esc(post.title || post.fileName || "Untitled song")}</div>${post.fileName ? `<div style="color:var(--mute);font-size:12px;font-family:var(--mono)">${esc(post.fileName)} Â· ${esc(fmtSize(post.fileSize || 0))}</div>` : ""}`;
+  if (post.kind === "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:16px;margin-top:8px">${esc(post.title || post.fileName || "Untitled song")}</div>${post.fileName ? `<div style="color:var(--mute);font-size:12px;font-family:var(--mono)">${esc(post.fileName)} · ${esc(fmtSize(post.fileSize || 0))}</div>` : ""}`;
   if (post.text) body += `<div class="post-text">${esc(post.text)}</div>`;
   if (post.kind === "song" && audioSrcOf(post)) body += `<div style="margin-top:9px">${playerHTML(post, { title: post.title || post.fileName || "" })}</div>`;
-  if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " â€” " + esc(post.projectName) : ""}</button></a></div>`;
+  if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   /* v30.3: in the feed/list the whole card body opens the post popup
      (controls excluded in wirePostCards); inside the popup itself the
-     card is static â€” no nested popup. */
+     card is static — no nested popup. */
   const clickable = opts.popup ? "" : " is-clickable";
   return `<article class="postcard${clickable}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${mySprefs().hideEmails ? esc(handleOf(post.authorEmail, profiles)) + " Â· " : esc(post.authorEmail) + " Â· "}${esc(fmtWhen(post.createdAt))}</small></div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${mySprefs().hideEmails ? esc(handleOf(post.authorEmail, profiles)) + " · " : esc(post.authorEmail) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
       <span class="post-kind">${kindLabel}</span></div>
     ${body}
     <div class="post-actions">
-      <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "â™¥" : "â™¡"} ${likes.length}</button>
-      <button type="button" class="small" data-comments-btn="${esc(post.id)}">ðŸ’¬ <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
-      <button type="button" class="small" data-reshare="${esc(post.id)}">â†» Reshare</button>
+      <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
+      <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
+      <button type="button" class="small" data-reshare="${esc(post.id)}">↻ Reshare</button>
       ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
@@ -2994,7 +2994,7 @@ function wirePostCards(rootEl, profiles, repaint) {
   hydrateCommentCountsIn(rootEl); /* v30.6.1: true counts without opening comments */
   wirePlayer(rootEl); /* v14: dark custom players inside song posts */
   wireReshareBoxes(rootEl, profiles, repaint); /* v30: tap-through + live original likes/comments */
-  /* v30.3: click a post card's body (not its buttons/links/inputs) â†’ its
+  /* v30.3: click a post card's body (not its buttons/links/inputs) → its
      own popup page. Reshare boxes handle themselves in wireReshareBoxes
      (they resolve to the original); clicks inside a reshare box are
      skipped here so exactly one popup opens. */
@@ -3016,13 +3016,13 @@ function wirePostCards(rootEl, profiles, repaint) {
        original's live like state). */
     document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
       x.classList.toggle("on", next.includes(email));
-      x.innerHTML = `${next.includes(email) ? "â™¥" : "â™¡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
+      x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
     });
     /* v14: notify the post author on a NEW like (never on unlike). */
     if (!cur.includes(email) && ref.authorEmail && ref.authorEmail !== email) {
       pushNotification(ref.authorEmail, "likes", { postId: id, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: "#/profile/" + encodeURIComponent(ref.authorEmail) });
     }
-    if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${next.includes(email) ? "â™¥" : "â™¡"} ${next.length}`;
+    if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
   });
   rootEl.querySelectorAll("[data-reshare]").forEach(b => b.onclick = async () => {
     const id = b.dataset.reshare;
@@ -3070,7 +3070,7 @@ function wirePostCards(rootEl, profiles, repaint) {
     if (repaint) repaint();
   });
   /* v30.6: scope the toggle to the button's OWN card. Document-wide it
-     grabbed the first [data-comments] for that id on the page â€” with the
+     grabbed the first [data-comments] for that id on the page — with the
      popup open over the feed (same post in both), or the same post
      rendered twice, the wrong panel opened/closed. */
   rootEl.querySelectorAll("[data-comments-btn]").forEach(b => b.onclick = () => togglePostComments(b.dataset.commentsBtn, profiles, repaint, b.closest("[data-post]") || b));
@@ -3084,7 +3084,7 @@ function wirePostCards(rootEl, profiles, repaint) {
 const postRefs = new Map();
 function registerPosts(list) { list.forEach(p => postRefs.set(p.id, p)); }
 function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = null) {
-  /* v30.6: scoped lookup â€” only the comments panel inside scopeRoot
+  /* v30.6: scoped lookup — only the comments panel inside scopeRoot
      (the clicked card / popup body) toggles. Falls back to the old
      document-wide search when no scope is given (postPopupWireExtras). */
   const wrap = scopeRoot
@@ -3095,14 +3095,14 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
   if (wrap.style.display !== "none" && wrap.dataset.open) { wrap.style.display = "none"; wrap.dataset.open = ""; wrap.innerHTML = ""; return; }
   if (wrap.dataset.ccLoaded === "1") { wrap.innerHTML = ""; }
   wrap.style.display = ""; wrap.dataset.open = "1";
-  /* v30.3: form + â€œNo comments yetâ€ render instantly; â€œLoadingâ€¦â€ only
+  /* v30.3: form + “No comments yet” render instantly; “Loading…” only
      appears if Firestore hasn't answered in 1.2s, and the first snapshot
-     always clears it. (v30 left a permanent Loading div â€” the prepended
+     always clears it. (v30 left a permanent Loading div — the prepended
      list covered it visually but the node stayed, and on empty/cached
-     threads it read as â€œstuck on loadingâ€.) */
-  wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading commentsâ€¦</div>
-    <div class="rsclist"><div class="empty">No comments yet â€” be the first.</div></div>
-    <form class="post-commentform" data-cform="${esc(postId)}"><input maxlength="500" required placeholder="Replyâ€¦" aria-label="Reply"><button class="hot">Post</button></form>`;
+     threads it read as “stuck on loading”.) */
+  wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading comments…</div>
+    <div class="rsclist"><div class="empty">No comments yet — be the first.</div></div>
+    <form class="post-commentform" data-cform="${esc(postId)}"><input maxlength="500" required placeholder="Reply…" aria-label="Reply"><button class="hot">Post</button></form>`;
   const listEl = wrap.querySelector(".rsclist");
   const loadEl = wrap.querySelector(".rscload");
   const slowTimer = setTimeout(() => { if (loadEl && !wrap.dataset.loaded) loadEl.style.display = ""; }, 1200);
@@ -3115,8 +3115,8 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
       const ca = authorOf(c.authorEmail, profiles);
       const mine = c.authorEmail === email;
       const chandle = handleOf(c.authorEmail, profiles);
-      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">âœ•</button>` : ""}</div>`;
-    }).join("") : '<div class="empty">No comments yet â€” be the first.</div>';
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">✕</button>` : ""}</div>`;
+    }).join("") : '<div class="empty">No comments yet — be the first.</div>';
     syncCommentCountDom(postId, items.length);
     listEl.querySelectorAll("[data-delcomment]").forEach(b2 => b2.onclick = async () => {
       try { await deleteDoc(doc(db, "posts", postId, "comments", b2.dataset.delcomment)); }
@@ -3143,14 +3143,14 @@ function composerHTML(opts = {}) {
   const kinds = opts.kinds || ["thought", "project", "song"];
   const projOpts = (projects || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.owner === email ? "" : " (shared)"}</option>`).join("");
   return `<div class="composer" data-composer>
-    <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "âœŽ Thought" : k === "project" ? "â–£ Project" : "â™ª Song post"}</button>`).join("")}</div>
+    <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "✎ Thought" : k === "project" ? "▣ Project" : "♪ Song post"}</button>`).join("")}</div>
     <textarea data-ctext rows="3" maxlength="600" placeholder="What's the thought? (600 chars)"></textarea>
     <div class="c-row" data-cprojrow style="display:none">
       <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
     </div>
     <div class="c-row" data-csongrow style="display:none;flex-direction:column;align-items:stretch">
-      <div class="filepick"><span class="filepick-label">â™ª Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
-      <div class="filepick"><span class="filepick-label">â–£ Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="â€¦or cover image URL" style="flex:1;min-width:150px"></div></div>
+      <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
+      <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
       <div data-csongprev></div>
     </div>
     <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">Posts show on your profile to other members.</span></div>
@@ -3174,7 +3174,7 @@ function wireComposer(box, onPosted) {
       songData = await prepareSongFile(f, `posts/${email.replace(/[^a-z0-9@.]/gi, "_")}/audio`, box);
       songData._file = f;
       const prev = box.querySelector("[data-csongprev]");
-      if (prev) prev.innerHTML = `${prevPlayerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} Â· ${esc(fmtSize(songData.fileSize))}</div>`;
+      if (prev) prev.innerHTML = `${prevPlayerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
       wirePlayer(prev);
     } catch (err) { toast(err.message || String(err), true); sf.value = ""; songData = null; }
   };
@@ -3209,7 +3209,7 @@ function wireComposer(box, onPosted) {
         const cv = (coverData && typeof coverData === "object") ? await uploadCover(coverData, `covers/posts/${email.replace(/[^a-z0-9@.]/gi, "_")}`, box) : (coverData || safeUrl(cu ? cu.value.trim() : ""));
         post.coverURL = cv;
         post.text = text;
-        /* v26: a song published from the composer IS a single â€” write the
+        /* v26: a song published from the composer IS a single — write the
            profile single alongside the post (linked both ways), so it shows
            in the Singles tab, and deleting either removes both. */
         try {
@@ -3288,11 +3288,11 @@ const PEREGRINE_SEED = [
 const PEREGRINE_CHECKLIST = [
   'Intro: SlayingIbis is making it','Upload OFF THE METER (other untitled account)',
   'Vanni* track: new song, or OFF THE METER as the backup','Phi11a: maybe, still to decide',
-  'Make the rest of the pool (about 10 more songs)','Cut down to 10â€“12, then sign split sheets',
+  'Make the rest of the pool (about 10 more songs)','Cut down to 10–12, then sign split sheets',
   'Final mix & master in the studio in Australia (bringing laptop + setup)',
   'After signing: DistroKid splits + APRA AMCOS registration'
 ];
-/* EXAMPLE demo project â€” created by naming a project "EXAMPLE". 20 fictional
+/* EXAMPLE demo project — created by naming a project "EXAMPLE". 20 fictional
    tracks, 12 picked Keep, so new users see the meters, splits, checklist and
    editor flow working before touching real songs. */
 const EXAMPLE_SEED = [
@@ -3318,19 +3318,19 @@ const EXAMPLE_SEED = [
   {t:'SCRAP REEL',p:'TBC',f:'Vale',bpm:'120',k:'',len:'',s:'Not made',pick:'Cut'}
 ];
 const EXAMPLE_CHECKLIST = [
-  'This is a demo checklist â€” edit or delete these items to make it yours',
-  'Lock the intro: COLD OPEN runs under a minute â€” keep it that sharp',
+  'This is a demo checklist — edit or delete these items to make it yours',
+  'Lock the intro: COLD OPEN runs under a minute — keep it that sharp',
   'Send SECOND SKIN + PAPER CUTS to Juno Park for a bounce-back',
   'Confirm features: Vale on HALF LIGHT and OVEREXPOSED',
-  'Book the mix session â€” the Mixed tracks go first',
-  'Cut the pool to 10â€“12, sign split sheets, then master'
+  'Book the mix session — the Mixed tracks go first',
+  'Cut the pool to 10–12, sign split sheets, then master'
 ];
 
 /* ---------- v14: follows, followers & notifications ----------
    Follows are one-directional edges users/{me}/following/{them} + a mirror
    users/{them}/followers/{me}. Notifications are written to the RECIPIENT's
    inbox (users/{to}/notifications/{id}) and respect that person's opt-outs
-   in users/{to}.notifyPrefs â€” the rule set only checks the recipient owns
+   in users/{to}.notifyPrefs — the rule set only checks the recipient owns
    the inbox, so a writer can never spam an inbox that opted out unless
    they bypass the app; the app always checks prefs first. */
 const NOTIF_TYPES = [
@@ -3348,11 +3348,11 @@ function notifyPrefsOf(p) {
 }
 /* ---------- v30: settings (per-account, stored on users/{email}) ----------
    sprefs = { reduceMotion, compactPosts, hideEmails, confirmDeletes, defaultTab }
-   Â· reduceMotion    â€” kill animations/transitions site-wide (html.sp-nomotion).
-   Â· compactPosts    â€” tighter post cards (html.sp-compact).
-   Â· hideEmails      â€” post bylines show @handle instead of the raw email.
-   Â· confirmDeletes  â€” two-tap "Sure?" arm on delete buttons (default ON).
-   Â· defaultTab      â€” which tab your profile opens on (posts/singles/notes).
+   · reduceMotion    — kill animations/transitions site-wide (html.sp-nomotion).
+   · compactPosts    — tighter post cards (html.sp-compact).
+   · hideEmails      — post bylines show @handle instead of the raw email.
+   · confirmDeletes  — two-tap "Sure?" arm on delete buttons (default ON).
+   · defaultTab      — which tab your profile opens on (posts/singles/notes).
    Applied instantly via <html> classes + a localStorage mirror per email;
    Firestore stays the source of truth, same fields on the user doc. */
 const FONTS = [
@@ -3420,7 +3420,7 @@ async function pushNotification(toEmail, type, data = {}) {
   try {
     if (!toEmail || toEmail === email) return;
     const prefs = await fetchNotifyPrefs(toEmail);
-    if (!prefs[type]) return; /* recipient opted out of this type â€” respect it */
+    if (!prefs[type]) return; /* recipient opted out of this type — respect it */
     await addDoc(collection(db, "users", toEmail, "notifications"), {
       type, fromEmail: email, fromName: myName || email,
       postId: data.postId || "", postKind: data.postKind || "", postTitle: data.postTitle || "",
@@ -3430,7 +3430,7 @@ async function pushNotification(toEmail, type, data = {}) {
 }
 /* ---------- v18: per-person notification mutes ----------
    Stored ONLY on MY profile (users/{me}.notifyMuted = { [email]: true }),
-   so a mute costs one read of my own doc â€” never a read of theirs. It is a
+   so a mute costs one read of my own doc — never a read of theirs. It is a
    preference, not a wall: pushNotification re-checks the recipient's global
    type prefs, and this map simply stops ME sending "posts" pushes to people
    I've muted. Everyone stays ON by default; mute is opt-out. */
@@ -3456,8 +3456,8 @@ async function setNotifyMuted(target, muted) {
 }
 function mutedBtnHTML(target, muted) {
   return muted
-    ? `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="true">ðŸ”• Muted</button>`
-    : `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="false">ðŸ”” Notify me</button>`;
+    ? `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="true">🔕 Muted</button>`
+    : `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="false">🔔 Notify me</button>`;
 }
 function wireMuteButtons(rootEl) {
   if (!rootEl) return;
@@ -3472,7 +3472,7 @@ function wireMuteButtons(rootEl) {
           document.querySelectorAll(`[data-mute-btn="${CSS.escape(target)}"]`).forEach(x => { x.outerHTML = mutedBtnHTML(target, !was); });
           const nb = document.querySelector(`[data-mute-btn="${CSS.escape(target)}"]`);
           if (nb) wireMuteButtons(nb.parentElement || document);
-          toast(!was ? "Muted â€” you won't get post alerts from them." : "Unmuted â€” post alerts back on.");
+          toast(!was ? "Muted — you won't get post alerts from them." : "Unmuted — post alerts back on.");
         } catch (err) { toast(errText(err), true); }
       });
     };
@@ -3510,7 +3510,7 @@ async function unfollowPerson(target) {
 }
 function followBtnHTML(following, target) {
   return following
-    ? `<button type="button" class="small on" data-follow-btn="${esc(target)}">Following âœ“</button>`
+    ? `<button type="button" class="small on" data-follow-btn="${esc(target)}">Following ✓</button>`
     : `<button type="button" class="small hot" data-follow-btn="${esc(target)}">+ Follow</button>`;
 }
 async function wireFollowButton(target) {
@@ -3558,13 +3558,13 @@ async function refreshFollowCounts(target) {
    rendered but never wired to anything (v14 only wired the tab on YOUR
    profile), so the counts looked dead. One modal serves both pages: it
    fetches that person's two subcollections once, renders clickable rows
-   (avatar + name â†’ their public profile at #/profile/<email>), and follows
+   (avatar + name → their public profile at #/profile/<email>), and follows
    the same drag-safe backdrop-close + Esc pattern as What's New. */
 let followModalCleanup = null;
 /* v23 belt-and-braces: the dialog wrappers (follow list, profile editor,
    What's New) all reuse the .exp class. If any close path were ever missed
    (e.g. removing listeners off a detached node), a full-screen wrapper
-   could linger invisibly â€” .exp has NO background when it lacks .open, so
+   could linger invisibly — .exp has NO background when it lacks .open, so
    nothing shows, but the layer still swallows every click below it (the
    "invite box isn't clickable" bug: it only bit content near the top of
    the viewport on tall pages). sweepStaleDialogs() runs on every route
@@ -3585,10 +3585,10 @@ async function openFollowList(target, kind) {
   wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   const who = t === email ? "Your" : "Their";
   wrap.innerHTML = `<div class="expbox follbox" role="document" style="width:min(440px,100%)">
-    <div class="wn-head"><div><div class="wn-kicker">Song Pool Â· ${esc(who === "Your" ? "You" : t.split("@")[0])}</div>
+    <div class="wn-head"><div><div class="wn-kicker">Song Pool · ${esc(who === "Your" ? "You" : t.split("@")[0])}</div>
       <h2 style="margin:4px 0 0" id="follTitle">${kind === "following" ? "Following" : "Followers"}</h2></div>
-      <button type="button" class="small wn-close" id="follClose" aria-label="Close">Close âœ•</button></div>
-    <div class="exp-pad" id="follBody"><div class="empty">Loadingâ€¦</div></div>
+      <button type="button" class="small wn-close" id="follClose" aria-label="Close">Close ✕</button></div>
+    <div class="exp-pad" id="follBody"><div class="empty">Loading…</div></div>
   </div>`;
   document.body.appendChild(wrap);
   const close = () => {
@@ -3629,7 +3629,7 @@ async function openFollowList(target, kind) {
     wrap.querySelectorAll(".folltabs button").forEach(x => x.classList.toggle("on", x.dataset.folltab === tab));
     const list = tab === "following" ? following : followers;
     body.innerHTML = `<div class="folltabs"><button type="button" data-folltab="followers" class="${tab === "followers" ? "on" : ""}">Followers (${followers.length})</button><button type="button" data-folltab="following" class="${tab === "following" ? "on" : ""}">Following (${following.length})</button></div>`
-      + (list.length ? list.map(rowHTML).join("") : `<div class="empty">${tab === "following" ? (t === email ? "You're not following anyone yet. Tap Follow on a profile and they'll show up here." : "Not following anyone yet.") : (t === email ? "No followers yet â€” share your profile so people can find and follow you." : "No followers yet.")}</div>`);
+      + (list.length ? list.map(rowHTML).join("") : `<div class="empty">${tab === "following" ? (t === email ? "You're not following anyone yet. Tap Follow on a profile and they'll show up here." : "Not following anyone yet.") : (t === email ? "No followers yet — share your profile so people can find and follow you." : "No followers yet.")}</div>`);
     body.querySelectorAll(".folltabs button").forEach(b => b.onclick = () => paint(b.dataset.folltab));
   };
   paint(kind === "following" ? "following" : "followers");
@@ -3669,13 +3669,13 @@ async function onAuth(u) {
   if (!u) return renderLogin();
   if (!u.emailVerified) return renderVerify();
   email = (u.email || "").toLowerCase();
-  root.innerHTML = '<div class="boot">LOADINGâ€¦</div>';
+  root.innerHTML = '<div class="boot">LOADING…</div>';
   try { access = await resolveAccess(); } catch (e) { if (seq !== authSeq) return; return renderFatal(e); }
   if (seq !== authSeq) return;
   if (!access) return renderNoAccess(seq);
   await ensureProfile();
   startProjects(); route();
-  /* v9: first-run What's New â€” one modal per new release, then never again
+  /* v9: first-run What's New — one modal per new release, then never again
      (until the next version bumps). Also reopenable from the profile popover. */
   try {
     const seen = localStorage.getItem("sp_whatsnew_" + APP_VERSION);
@@ -3699,9 +3699,9 @@ async function ensureProfile() {
     const data = {
       email,
       displayName: existing.displayName || user.displayName || email.split("@")[0],
-      /* v30: @handle â€” seeded from the stored value, else the email
+      /* v30: @handle — seeded from the stored value, else the email
          local-part (tidied). Users can claim their own in Edit profile.
-         v30.1: carry the 30-day clock fields through sign-in untouched â€”
+         v30.1: carry the 30-day clock fields through sign-in untouched —
          a seeded starter handle has no clock, so the first manual change
          stays immediate, and a plain sign-in never restarts a cooldown. */
       handle: existing.handle && isValidHandle(String(existing.handle).toLowerCase()) ? String(existing.handle).toLowerCase() : normHandle(email.split("@")[0]),
@@ -3712,10 +3712,10 @@ async function ensureProfile() {
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
       /* v30.9: banner framing carried through sign-in (merge keeps the
-         stored map regardless â€” this keeps the in-memory copy honest). */
+         stored map regardless — this keeps the in-memory copy honest). */
       bannerCrop: bannerCropOf(existing),
       socials: cleanSocials(existing.socials),
-      /* v30.8.13: unset avatar accent means NONE â€” a brand-new profile stores
+      /* v30.8.13: unset avatar accent means NONE — a brand-new profile stores
          "" here (neutral bubble) instead of forcing the house lime. An
          explicitly cleared "" is preserved as-is; only a stored hex keeps. */
       accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "",
@@ -3738,8 +3738,8 @@ async function ensureProfile() {
        sign-in, so clearing a field later can never resurrect the tracker. */
     data.profileCompleteDismissed = data.profileCompleteDismissed === true || profileCompleteness(data).pct >= 100;
     /* v9.1: never re-grant or strip the tick from a normal sign-in write.
-       Only an admin (Admin â†’ Verify accounts) can change `verified`.
-       v28: strip `verified` from the WRITE only â€” never from the in-memory
+       Only an admin (Admin → Verify accounts) can change `verified`.
+       v28: strip `verified` from the WRITE only — never from the in-memory
        profile the UI renders from. Deleting it from `data` before
        `myProfile = data` meant non-admins (and the khaylym accounts) lost
        their tick on their OWN views (pill, profile page, editor, popover)
@@ -3747,7 +3747,7 @@ async function ensureProfile() {
     const writeData = { ...data };
     if (access !== "admin") delete writeData.verified;
     /* v30.1: the sign-in write never stamps or resets the handle clock
-       either â€” only a genuine change in saveMyProfile writes these, and
+       either — only a genuine change in saveMyProfile writes these, and
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
     await setDoc(ref, writeData, { merge: true });
@@ -3762,14 +3762,14 @@ async function ensureProfile() {
 }
 async function saveMyProfile(patch) {
   const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
-  /* v30: @handle â€” Instagram rules (see normHandle). Validated + unique.
+  /* v30: @handle — Instagram rules (see normHandle). Validated + unique.
      A missing handle keeps the stored one, or derives one from the
      display name so new accounts show a sensible @ from day one. */
   const wantedHandle = patch.handle !== undefined ? await assertHandleAvailable(patch.handle)
     : isValidHandle(String(myProfile.handle || "").toLowerCase()) ? String(myProfile.handle).toLowerCase()
     : normHandle(myName || wantedName);
   /* v30.1: stamp the 30-day clock on an actual change only. The replaced
-     handle becomes prevHandle (held for its ex-holder for 30 days â€” the
+     handle becomes prevHandle (held for its ex-holder for 30 days — the
      reclaim window); reclaiming counts as a change, so the clock restarts
      and the handle just given up becomes the new held one. An unchanged
      handle carries the stored clock through untouched. */
@@ -3783,7 +3783,7 @@ async function saveMyProfile(patch) {
   const handleClock = handleChanged
     ? { handleChangeAt: stampMs(cleanNow), prevHandle: curStoredHandle, prevHandleAt: stampMs(cleanNow), manualChanges: manualChangesOf(myProfile) + 1 }
     : null;
-  /* v30.8: display names may repeat â€” only the @handle is unique. This
+  /* v30.8: display names may repeat — only the @handle is unique. This
      keeps the empty/length/@ guards; nothing is written on a bad name. */
   await assertNameAvailable(wantedName);
   const clean = {
@@ -3793,20 +3793,20 @@ async function saveMyProfile(patch) {
     location: String(patch.location ?? "").slice(0, 60),
     link: String(patch.link ?? "").slice(0, 200),
     /* v21: keep typed URLs intact. safeUrl() only accepts https:// or
-       data:image/, so a pasted "example.com/pic.jpg" (or www.â€¦/http://)
-       was silently stored as "" â€” the field looked filled, saved empty,
+       data:image/, so a pasted "example.com/pic.jpg" (or www.…/http://)
+       was silently stored as "" — the field looked filled, saved empty,
        and the completeness meter never moved (stuck 83%). Any non-empty
        typed value is kept (trimmed); rendering still uses safeUrl(), so
        script-y schemes never display or link. Only scheme-like values
-       (javascript:, data:text/html â€¦) are dropped. */
+       (javascript:, data:text/html …) are dropped. */
     photoURL: (() => { const v = String(patch.photoURL ?? myProfile.photoURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
     bannerURL: (() => { const v = String(patch.bannerURL ?? myProfile.bannerURL ?? "").trim(); return /^(javascript:|vbscript:|data:(?!image\/))/i.test(v) ? safeUrl(v) : v; })(),
-    /* v30.9: banner framing â€” only an explicit patch object moves it,
+    /* v30.9: banner framing — only an explicit patch object moves it,
        sanitised to focal % + zoom; absent patch carries the stored crop. */
     bannerCrop: patch.bannerCrop !== undefined ? bannerCropOf({ bannerCrop: patch.bannerCrop }) : bannerCropOf(myProfile),
     socials: cleanSocials(patch.socials ?? myProfile.socials),
     /* v30.8.13: an explicit "" in the patch means the user REMOVED their
-       avatar accent â€” store "" (None). Anything else keeps the stored pick,
+       avatar accent — store "" (None). Anything else keeps the stored pick,
        with "" (None) preserved rather than re-seeded back to lime. */
     accent: patch.accent === "" ? "" : ((patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent === "" ? "" : (myProfile.accent || ""))),
     /* v30: app accent + avatar-follow link. Hand-picking an avatar colour
@@ -3814,9 +3814,9 @@ async function saveMyProfile(patch) {
        leaving both out carries the stored values through untouched. */
     appAccent: (patch.appAccent && /^#[0-9a-f]{6}$/i.test(patch.appAccent)) ? patch.appAccent.toLowerCase() : (myProfile.appAccent || ""),
     pfaccentfollow: patch.accentLocked === true ? false : (patch.pfaccentfollow === true ? true : (patch.pfaccentfollow === false ? false : (myProfile.pfaccentfollow !== false))),
-    /* v14: per-type notification opt-outs â€” absent = on (defaults all on). */
+    /* v14: per-type notification opt-outs — absent = on (defaults all on). */
     notifyPrefs: notifyPrefsOf(patch.notifyPrefs ?? myProfile.notifyPrefs),
-    /* v30: settings pack â€” carried through every profile save so the
+    /* v30: settings pack — carried through every profile save so the
        editor (which doesn't own these) can never wipe them. */
     sprefs: patch.sprefs ? sprefsOf(patch.sprefs) : sprefsOf(myProfile),
     /* v18: carry the per-person mute map through every profile save, so the
@@ -3825,7 +3825,7 @@ async function saveMyProfile(patch) {
   };
   /* v22: profile-completion tracker stays dismissed forever once earned. */
   clean.profileCompleteDismissed = myProfile.profileCompleteDismissed === true || profileCompleteness(clean).pct >= 100;
-  /* The tick is admin-granted only â€” a profile save must never set it. */
+  /* The tick is admin-granted only — a profile save must never set it. */
   /* v30.8: stamp the handle clock ONLY on a real change; an unchanged
      handle omits the four fields so the stored values pass through the
      merge untouched (any stored type survives), and the rules lane-1
@@ -3833,7 +3833,7 @@ async function saveMyProfile(patch) {
   if (handleClock) Object.assign(clean, handleClock);
   clean.verified = myProfile.verified === true;
   /* v26: replacing or removing a profile pic/banner deletes the OLD Storage
-     file too (ref-checked, ours only â€” external URLs are left alone). */
+     file too (ref-checked, ours only — external URLs are left alone). */
   const oldMedia = storagePathsOf([myProfile || {}]);
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
@@ -3843,12 +3843,12 @@ async function saveMyProfile(patch) {
   if (replaced.length) { try { await deleteStoredPaths(replaced); } catch (_) {} }
   paintWho();
   /* v30.8.14: repaint my own bubbles + the open profile page RIGHT NOW, so
-     removing the accent (None) â€” or any pick â€” shows instantly on the
+     removing the accent (None) — or any pick — shows instantly on the
      pill, popovers and profile head. Previously the editor closed and the
      stale bubble lingered until a realtime snapshot/refresh re-rendered it. */
   try { applyAvAccent({ reset: true }); } catch (_) {}
   /* v9: repaint the open profile page + profile popover live, so new socials
-     and the Main link show immediately â€” v8 left the stale page under the
+     and the Main link show immediately — v8 left the stale page under the
      editor until a hard refresh. */
   try {
     const p = parts();
@@ -3859,7 +3859,7 @@ async function saveMyProfile(patch) {
       if (myProfile.profileCompleteDismissed === true || comp.pct >= 100) {
         const head = $("#profilePop .pm-head"); if (head) head.querySelectorAll(".pm-comp,.bar").forEach(n => n.remove());
       } else {
-        pm.textContent = `PROFILE ${comp.done}/6 â€” ${comp.pct}%`;
+        pm.textContent = `PROFILE ${comp.done}/6 — ${comp.pct}%`;
         const bar = $("#profilePop .pm-head .bar i"); if (bar) bar.style.width = comp.pct + "%";
       }
     }
@@ -3869,11 +3869,11 @@ async function saveMyProfile(patch) {
 /* v7 profile helpers: completeness + accent swatches + display initials.
    v17 counter fix: the two image slots counted only safeUrl()-clean
    values, so a filled-in photo/banner field (typed URL, paste, or an
-   upload that hadn't saved yet) never moved the meter â€” it sat at 83%
+   upload that hadn't saved yet) never moved the meter — it sat at 83%
    no matter what was typed. The meter now counts any non-empty field,
    which is what the editor preview passes in, so filling the last
    field moves it live. Uploads failing (storage/unauthorized) also
-   left the field empty â€” v17's storage.rules rewrite fixes that side. */
+   left the field empty — v17's storage.rules rewrite fixes that side. */
 function profileCompleteness(p) {
   p = p || {};
   let n = 0;
@@ -3891,9 +3891,9 @@ function initialsOf(name) {
 const PROFILE_SWATCHES = ["#c8ff16", "#ff5a2a", "#ffb224", "#3dff7a", "#7dd3fc", "#f2f2e9"];
 /* ---------- v30: accents (app vs avatar), settings pop ----------
    Two independent colours, per account, stored on users/{email}:
-   Â· appAccent â€” the whole site's accent (CSS vars --acid/--acid-d/--acc-rgb).
-   Â· accent (existing field, reused) â€” the avatar initials bubble colour.
-   Â· pfaccentfollow â€” true (default) = avatar FOLLOWS the app accent;
+   · appAccent — the whole site's accent (CSS vars --acid/--acid-d/--acc-rgb).
+   · accent (existing field, reused) — the avatar initials bubble colour.
+   · pfaccentfollow — true (default) = avatar FOLLOWS the app accent;
      hand-picking an avatar colour sets it false and the avatar stays locked
      even if the app accent changes later. Re-tapping "Follow app" re-links.
    A localStorage mirror (per email) lets the colour paint instantly on
@@ -3915,7 +3915,7 @@ function applyAppAccent(hex) {
   try {
     const st = document.documentElement.style;
     st.setProperty("--acid", h);
-    /* v30.5: ALSO set --acc â€” the notification panel, bell, player bar,
+    /* v30.5: ALSO set --acc — the notification panel, bell, player bar,
        seek tracks and upload bars read var(--acc,#d4ff00) (the FALLBACK
        lime) while applyAppAccent only ever set --acid/--acc-rgb. That is
        why the notifications box border never followed the app accent:
@@ -3936,7 +3936,7 @@ function myAppAccent() {
 }
 function myAvatarAccent() {
   /* The bubble's effective colour: locked pick wins; otherwise follows app.
-     v30.8.13: an explicitly removed accent (accent === "") means NONE â€”
+     v30.8.13: an explicitly removed accent (accent === "") means NONE —
      return "" so callers paint the neutral bubble, never the app accent. */
   if (myProfile && myProfile.accent === "") return "";
   if (myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow !== true) return myProfile.accent;
@@ -3945,9 +3945,9 @@ function myAvatarAccent() {
 const myAvatarIsNone = () => !!(myProfile && myProfile.accent === "");
 /* ---------- v30: full colour picker (hue wheel + hex + giant palette) ----------
    The Commander asked for "a shit tonne of hex to choose from, not just a
-   standard 5â€“10 colour picker" â€” so instead of a handful of swatches, each
+   standard 5–10 colour picker" — so instead of a handful of swatches, each
    accent gets a proper picker panel: a 36-step hue wheel, lightness steps,
-   a 12Ã—12=144-cell preset grid (12 hues Ã— 12 values), a native <input type=
+   a 12×12=144-cell preset grid (12 hues × 12 values), a native <input type=
    "color"> for literally any hex, and a typed-hex box you can paste into. */
 const normHex = v => {
   let s = String(v || "").trim().replace(/\s+/g, "").toLowerCase();
@@ -3979,24 +3979,24 @@ function colourPickerHTML(kind, current) {
     <div class="cpick-top">
       <span class="cpick-now" style="background:${cur}"></span>
       <span class="cpick-hexwrap"><span class="cpick-hash">#</span><input class="cpick-hex" data-cphex="${kind}" maxlength="7" value="${esc(cur.slice(1))}" spellcheck="false" aria-label="Hex colour"></span>
-      <label class="cpick-native" title="Open your browser colour picker â€” any hex at all">More coloursâ€¦<input type="color" data-cpnative="${kind}" value="${esc(cur)}" aria-label="Custom colour picker"></label>
+      <label class="cpick-native" title="Open your browser colour picker — any hex at all">More colours…<input type="color" data-cpnative="${kind}" value="${esc(cur)}" aria-label="Custom colour picker"></label>
     </div>
-    <div class="cpick-wheel">${wheel.map((c, i) => `<button type="button" class="cp-wheel" data-cpwheel="${kind}:${c}" style="background:${c}" title="Hue ${i * 10}Â°" aria-label="Hue ${i * 10}"></button>`).join("")}</div>
+    <div class="cpick-wheel">${wheel.map((c, i) => `<button type="button" class="cp-wheel" data-cpwheel="${kind}:${c}" style="background:${c}" title="Hue ${i * 10}°" aria-label="Hue ${i * 10}"></button>`).join("")}</div>
     <div class="cpick-grid">${cells}</div>
-    <p class="cpick-hint">Tap a cell, spin the hue ring, paste a hex, or hit <b>More coloursâ€¦</b> for the full spectrum picker.</p>
+    <p class="cpick-hint">Tap a cell, spin the hue ring, paste a hex, or hit <b>More colours…</b> for the full spectrum picker.</p>
   </div>`;
 }
 /* Wire one picker instance. onPick(hex) fires live as colours are chosen.
    v30.3 FIX (why the 144 cells + hue ring did nothing while the top-6 and
-   â€œMore coloursâ€¦â€ worked): fire() looked the current cell up with
-   box.querySelector(`[data-cpcell="${kind}:${h}"]`) â€” e.g. [data-cpcell=
+   “More colours…” worked): fire() looked the current cell up with
+   box.querySelector(`[data-cpcell="${kind}:${h}"]`) — e.g. [data-cpcell=
    "app:#ff0000"]. The # inside the quoted attribute value is legal CSS,
    but the selector as built was invalid in practice and threw a
    DOMException BEFORE onPick ran, so native/hex (which only call onPick)
    worked while every cell/hue tap died silently. The lookup now scans
-   the buttons' dataset directly â€” no selector string is ever built from
+   the buttons' dataset directly — no selector string is ever built from
    the colour. The wireColourPicker call sites also pass an onSwatchSync
-   hook so the top-6 row's â€œonâ€ ring follows palette picks. */
+   hook so the top-6 row's “on” ring follows palette picks. */
 function wireColourPicker(rootEl, kind, onPick) {
   const box = rootEl.querySelector(`[data-cpicker="${kind}"]`); if (!box) return;
   const hexIn = box.querySelector(`[data-cphex="${kind}"]`);
@@ -4013,8 +4013,8 @@ function wireColourPicker(rootEl, kind, onPick) {
     onPick(h);
   };
   /* v30.5 ROOT CAUSE (presets + hue ring dead, top-6/More-colours fine):
-     cells carry data-cpcell="app:#ff0000" â€” the KIND prefix is part of the
-     value â€” and fire() fed that whole string to normHex(), which rejects
+     cells carry data-cpcell="app:#ff0000" — the KIND prefix is part of the
+     value — and fire() fed that whole string to normHex(), which rejects
      "app:#ff0000" and returned "" before onPick could ever run. The top-6
      swatches split on ":" first; these never did. Strip "kind:" (and any
      bare "#" handling) so the hex reaches onPick. */
@@ -4035,22 +4035,22 @@ function swatchRowHTML(kind, current, locked) {
   const cur = (isHex6(current) ? current : "#c8ff16").toLowerCase();
   const list = kind === "app" ? APP_SWATCHES : PROFILE_SWATCHES.map(c => [c, c]);
   const quick = list.map(([c, nm]) => `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch setsw${cur === c ? " on" : ""}" data-setswatch="${kind}:${c}" style="background:${c}" aria-label="${esc(kind === "app" ? "App accent " : "Avatar accent " + nm)}" title="${esc(nm)}"></button><small>${esc(nm)}</small></span>`).join("");
-  /* v30.8.13: avatar-only "None" chip â€” ALWAYS shown (it's the way to
+  /* v30.8.13: avatar-only "None" chip — ALWAYS shown (it's the way to
      remove an accent, so it must exist before you need it). current "" never
      reaches `cur` above (non-hex collapses to lime for the picker preview),
      so None-ness is read straight off the raw argument. */
   const isNone = kind === "avatar" && current === "";
   const noneBtn = kind === "avatar" ? `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch pf-swatch-none setsw${isNone ? " on" : ""}" data-setswatch="avatar:none" aria-label="Avatar accent: none" title="None" aria-pressed="${isNone ? "true" : "false"}">None</button><small>None</small></span>` : "";
-  const followBtn = kind === "avatar" ? `<span class="setlink-wrap"><button type="button" class="setlink${locked || isNone ? "" : " on"}" data-setfollow aria-pressed="${locked || isNone ? "false" : "true"}">${isNone ? "None â€” tap to follow app" : (locked ? "Locked â€” tap to follow app" : "Following app âœ“")}</button></span>` : "";
-  /* v30: the big picker lives inline-expanded under the quick swatches â€”
+  const followBtn = kind === "avatar" ? `<span class="setlink-wrap"><button type="button" class="setlink${locked || isNone ? "" : " on"}" data-setfollow aria-pressed="${locked || isNone ? "false" : "true"}">${isNone ? "None — tap to follow app" : (locked ? "Locked — tap to follow app" : "Following app ✓")}</button></span>` : "";
+  /* v30: the big picker lives inline-expanded under the quick swatches —
      full hue wheel, 144-colour grid, hex box and the native any-colour
-     picker. No tiny 5â€“10 colour strip. */
+     picker. No tiny 5–10 colour strip. */
   return `<span class="pf-swatches setsw" data-kind="${kind}">${quick}${noneBtn}${followBtn}</span>${colourPickerHTML(kind, cur)}`;
 }
 function avatarHTMLSwatch(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL);
   /* v30.8.13: None (accent explicitly cleared to "") paints the neutral
-     bubble â€” wins over _preview too, so the editor preview can show it. */
+     bubble — wins over _preview too, so the editor preview can show it. */
   const noneCls = (pr && pr.accent === "") ? " pf-av-none" : "";
   /* v30: avatar colour = locked hand-pick (pfaccentfollow === false), else
      it follows the app accent via the --acid CSS var. Editor previews pass
@@ -4076,7 +4076,7 @@ function avatarHTMLSwatch(pr, label, cls = "") {
    the header pill paints from. paintWho() fully RE-RENDERS the pill on
    every repaint, so the top-right dropdown always updates; the profile
    head bubble is rendered once inline by renderMyProfilePage and only
-   the in-place marker pass touched it afterwards â€” a bubble that missed
+   the in-place marker pass touched it afterwards — a bubble that missed
    its data-myav marker (or whose initials drifted) stayed frozen on the
    old colour until a refresh re-rendered the page: exactly the reported
    "dropdown updates, main profile view does not" symptom. This pass
@@ -4094,7 +4094,7 @@ function paintProfileHeadAvatar() {
 /* v30.8.19: the BACKGROUND profile page gets the same live bind the modal
    preview has. While the Edit profile modal is open, draft picks repaint
    the big bubble on the profile page sitting behind it (and the top-right
-   pill) from the draft object the preview itself paints with â€” the modal
+   pill) from the draft object the preview itself paints with — the modal
    header and the page behind it can never disagree. myProfile (the SAVED
    state) is untouched until Save, and closing without saving repaints
    from saved state via discardDraftAccent(), so an unsaved pick still
@@ -4110,7 +4110,7 @@ function paintBackgroundAvatars(draftPr) {
       const head = viewEl && viewEl.querySelector(".pf-head .pf-avatar");
       if (head) { head.outerHTML = avatarHTMLSwatch(draftPr, myName || email, "lg"); n++; }
     }
-    /* the pill is my bubble everywhere â€” it previews the draft too while
+    /* the pill is my bubble everywhere — it previews the draft too while
        the modal is open, then discardDraftAccent() restores it on close. */
     const pill = $("#whoPill .pf-avatar");
     if (pill) { pill.outerHTML = avatarHTMLSwatch(draftPr, myName || email, "own-pill"); n++; }
@@ -4119,19 +4119,19 @@ function paintBackgroundAvatars(draftPr) {
 }
 function repaintMyAvatarBubbles(epoch) {
   /* v30.8.15 THE DELAY FIX: the old epoch early-returns skipped any bubble
-     whose inline style already matched the target state â€” but a FOLLOWING
+     whose inline style already matched the target state — but a FOLLOWING
      bubble's style is always empty (its colour is the --acid CSS var), so
      the else-branch guard fired on EVERY call
      and the bubble kept its frozen server-rendered style forever: pick a
      colour (or tap None) and the bubble only changed after a refresh.
      Painting is idempotent and the element count is tiny, so the guards are
-     gone â€” every call now paints to the current myProfile state. Bubbles
+     gone — every call now paints to the current myProfile state. Bubbles
      are found by the data-myav="1" marker stamped at paint time (my own
      bubbles only); the initials match stays as a safety net for bubbles
-     painted before this build (e.g. in a stale snapshot) â€” and a marked
+     painted before this build (e.g. in a stale snapshot) — and a marked
      bubble whose initials no longer match (renamed) still repaints. */
   const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
-  /* v30.8.13: None â€” repaint adds the neutral class, clears any inline
+  /* v30.8.13: None — repaint adds the neutral class, clears any inline
      colour, and picks the initials colour the contrast rule gives. */
   const noneNow = !!(myProfile && myProfile.accent === "");
   const noneFg = noneNow && isHex6(myAppAccent()) ? (myAppAccent().toLowerCase() === "#f2f2e9" ? "#0a0a0b" : "") : "";
@@ -4144,7 +4144,7 @@ function repaintMyAvatarBubbles(epoch) {
        but paint the DRAFT pick; a background repaint (e.g. a settings write
        finishing) would stomp the preview back to the saved colour mid-edit.
        The editor popup is #profilePop.exp and its preview lives inside
-       .pf-head / .pf-preview â€” skip those; everything else still repaints. */
+       .pf-head / .pf-preview — skip those; everything else still repaints. */
     if (el.closest && el.closest("#profilePop.exp .pf-head, #profilePop.exp .pf-preview")) return;
     const marked = el.dataset.myav === "1";
     const txt = (el.textContent || "").trim();
@@ -4164,7 +4164,7 @@ function repaintMyAvatarBubbles(epoch) {
     }
     if (marked || txt) el.textContent = wantInit;
   });
-  /* v30.8.16: the home list is NOT re-rendered here any more â€” paintProjectList
+  /* v30.8.16: the home list is NOT re-rendered here any more — paintProjectList
      rebuilds rows from the last profiles snapshot, which can still hold the
      OLD accent, so re-rendering could overwrite a fresh pick with the stale
      one (the "delay" the Commander sees: pick pink, home chip snaps back).
@@ -4178,10 +4178,10 @@ function repaintMyAvatarBubbles(epoch) {
 }
 /* v30.8.15: ONE entry point for every avatar-accent change. Sets the local
    profile state and repaints every one of my bubbles IMMEDIATELY (optimistic
-   â€” the debounced Firestore write behind it catches up), so a pick, a None
+   — the debounced Firestore write behind it catches up), so a pick, a None
    tap, Follow app, an app-accent change, an editor preview pick and an
    editor save all show on the pill, popovers, profile head and lists the
-   instant you tap â€” no refresh, no waiting on a snapshot. reset:true
+   instant you tap — no refresh, no waiting on a snapshot. reset:true
    re-renders the home list + profile head from the new state. */
 function pickAvState(patch) {
   /* v30.8.15: extract just the accent fields from a profile patch so the
@@ -4197,7 +4197,7 @@ function applyAvAccent(state) {
      its in-editor preview only and promotes via the Save write), so the
      only remaining callers are the immediate-save Settings picks and this
      function's own repaint. A stray caller passing an accent-less state
-     ({}) must be a pure repaint â€” never "helpfully" reset the follow flag
+     ({}) must be a pure repaint — never "helpfully" reset the follow flag
      from an uninitialised field, which would flip a locked pick to
      following on an unrelated repaint. */
   if (!myProfile) myProfile = {};
@@ -4211,7 +4211,7 @@ function applyAvAccent(state) {
 }
 /* v30.8.16: the swatch handlers bind DIRECTLY to this local ring state.
    A tap writes the state first, then ONE sync pass moves every ring,
-   aria-pressed, follow button and preview bubble from it â€” all in the
+   aria-pressed, follow button and preview bubble from it — all in the
    same tick. No handler waits on a Firestore round-trip, a debounce or
    a repaint helper to find out what was picked; the network write only
    confirms afterwards. This same pass is what re-asserts the ring after
@@ -4233,7 +4233,7 @@ function syncAccentRing(rootEl, kind, value, locked) {
   });
   const fb = rootEl.querySelector("[data-setfollow]");
   if (fb && kind === "avatar") {
-    fb.textContent = ringState.none ? "None â€” tap to follow app" : (ringState.locked ? "Locked â€” tap to follow app" : "Following app âœ“");
+    fb.textContent = ringState.none ? "None — tap to follow app" : (ringState.locked ? "Locked — tap to follow app" : "Following app ✓");
     fb.classList.toggle("on", !ringState.locked && !ringState.none);
     fb.setAttribute("aria-pressed", (!ringState.locked && !ringState.none) ? "true" : "false");
   }
@@ -4251,7 +4251,7 @@ function syncAccentRing(rootEl, kind, value, locked) {
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">â–¾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">▾</span>`;
 }
 /* ---------- v9.1: verified tick (v30.8: display names no longer unique) ---------- */
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
@@ -4261,21 +4261,21 @@ function verifiedTick(pr) {
     : "";
 }
 const normName = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-/* v30.8: display names may repeat â€” only the @handle is unique (like
+/* v30.8: display names may repeat — only the @handle is unique (like
    Instagram/X). Two members can both be "Alex"; their @handles tell them
    apart. Kept from the old uniqueness check: the name guards only. */
 async function assertNameAvailable(name) {
   const clean = String(name || "").trim();
   if (!clean) throw new Error("Display name can't be empty.");
   if (clean.length > 60) throw new Error("Display name is too long.");
-  if (/@/.test(clean)) throw new Error("Display names can't contain @ â€” that's the @handle field. Pick a name without it.");
+  if (/@/.test(clean)) throw new Error("Display names can't contain @ — that's the @handle field. Pick a name without it.");
   return clean;
 }
 function displayLabel(em, profiles = {}) {
   const pr = profOf(em, profiles);
   if (pr && pr.displayName) return pr.displayName;
   if (dmKey(em) && dmKey(em) === dmKey(email) && myName) return myName;
-  /* v30.8.12: never fall back to a raw email for a label â€” the tidied
+  /* v30.8.12: never fall back to a raw email for a label — the tidied
      @handle leads instead. (handleOf only recurses into displayLabel
      when the local part is empty, which this guard excludes.) */
   const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
@@ -4327,7 +4327,7 @@ function renderSetupNeeded() {
 function renderLogin() {
   let signup = false;
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div>
-    <p class="sub">Private workspace Â· approved team only</p>
+    <p class="sub">Private workspace · approved team only</p>
     <div class="card">
       <button id="g" class="big">Continue with Google</button>
       <div class="or">or use email</div>
@@ -4399,7 +4399,7 @@ function renderFatal(e) {
   console.error(e);
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card" style="margin-top:20px">
     <h3>Couldn't load</h3><p class="msg bad">${esc(errText(e))}</p>
-    <p class="note">Usual causes: Firestore database not created yet, the new rules from <code>firestore.rules</code> haven't been published, or this domain isn't in Firebase â†’ Authentication â†’ Settings â†’ Authorized domains.</p>
+    <p class="note">Usual causes: Firestore database not created yet, the new rules from <code>firestore.rules</code> haven't been published, or this domain isn't in Firebase → Authentication → Settings → Authorized domains.</p>
     <div class="links"><button class="link" id="rf">Try again</button><button class="link" id="out">Sign out</button></div></div></div>`;
   $("#rf").onclick = () => onAuth(auth.currentUser); $("#out").onclick = () => signOut(auth);
 }
@@ -4424,40 +4424,40 @@ function profileEditorHTML() {
     <div class="exp-pad" style="padding-top:6px"><div data-upbar-slot></div>
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
-        <p class="note" style="margin-top:-4px">Your stage name â€” spaces fine, shown big on your profile.</p>
+        <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile.</p>
       <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc((p.handle || handleOf(email)) || "")}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
         <div id="pfHandleWarn" class="msg bad" style="display:none"></div>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
       <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
-      <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="yoursite.com (shown on your profile â€” full URL or bare domain both work)"></label>
+      <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="yoursite.com (shown on your profile — full URL or bare domain both work)"></label>
       <div class="pf-social-edit">
-        <div class="pf-social-edit-h">Socials â€” put your @handle and an icon appears on your profile</div>
+        <div class="pf-social-edit-h">Socials — put your @handle and an icon appears on your profile</div>
         ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-soc-lab"><span class="pf-social-ic">${d.svg || ""}</span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${esc((p.socials && p.socials[d.key]) || "")}" placeholder="${d.key === "website" ? "yoursite.com" : "@yourhandle"}"></label>`).join("")}
-        <p class="note" style="margin-top:6px">Paste a full URL instead of a handle if you prefer â€” either works. Tap an icon on your profile to check where it lands.</p>
+        <p class="note" style="margin-top:6px">Paste a full URL instead of a handle if you prefer — either works. Tap an icon on your profile to check where it lands.</p>
       </div>
-      <label>Profile picture URL<input id="pfPhoto" maxlength="600" value="${esc(p.photoURL || "")}" placeholder="https://â€¦ (or upload below)"></label>
+      <label>Profile picture URL<input id="pfPhoto" maxlength="600" value="${esc(p.photoURL || "")}" placeholder="https://… (or upload below)"></label>
       <div class="imgprev"><span id="pfPrev">${avatarHTML(p, myName || email, "md")}</span>
         <label class="button filebtn" style="margin:0">Upload picture<input id="pfPhotoFile" type="file" accept="image/*" hidden></label>
         <button type="button" class="small" id="pfPhotoClear">Remove</button></div>
-      <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://â€¦ (or upload below)"></label>
+      <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://… (or upload below)"></label>
       <div class="imgprev"><label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
         <button type="button" class="small" id="pfBannerClear">Remove banner</button></div>
       <div id="pfBannerCrop" class="pf-crop">
         <div class="pf-crop-prev" id="pfCropPrev" title="Drag to move your banner"></div>
         <div class="pf-crop-row"><span>Frame</span><input type="range" id="pfCropZoom" min="100" max="300" step="1" value="100" aria-label="Banner zoom"><button type="button" class="small" id="pfCropReset">Reset frame</button></div>
-        <p class="note" style="margin-top:4px">Drag the banner to move it in the frame, slide Frame to zoom/resize. Saves with your profile below â€” apply it to your current banner straight away, no re-upload needed.</p>
+        <p class="note" style="margin-top:4px">Drag the banner to move it in the frame, slide Frame to zoom/resize. Saves with your profile below — apply it to your current banner straight away, no re-upload needed.</p>
       </div>
       <label style="margin-top:14px">Avatar accent</label>
-        <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings â€” it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
+        <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings — it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
         <span id="pfSwatches">${swatchRowHTML("avatar", myAvatarAccent(), p.pfaccentfollow === false)}</span>
       <div class="pf-notif-edit">
-        <div class="pf-social-edit-h">Notifications â€” only tick what you want in your ðŸ”” bell</div>
+        <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
         ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
-        <p class="note" style="margin-top:6px">Untick a type and that alert stops arriving â€” saves with the profile below.</p>
+        <p class="note" style="margin-top:6px">Untick a type and that alert stops arriving — saves with the profile below.</p>
         <div class="pf-social-edit-h">Muted people <small>(you won't get post alerts from them)</small></div>
         <div id="pfMutedList"></div>
       </div>
-      <div class="note" style="margin-top:10px">Uploads are resized in your browser and stored in Firebase Storage. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> â€” people find you by this name or your email.</div>
+      <div class="note" style="margin-top:10px">Uploads are resized in your browser and stored in Firebase Storage. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
       <p id="pfMsg" class="msg"></p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
         <button type="submit" class="hot" style="flex:1;min-width:140px">Save profile</button>
@@ -4472,11 +4472,11 @@ function openProfileEditor() {
   wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML()}</div>`;
   document.body.appendChild(wrap);
-  /* v30.8.14: shared avatar-row markup â†’ restore the editor Follow id. */
+  /* v30.8.14: shared avatar-row markup → restore the editor Follow id. */
   const pfFollowEl = wrap.querySelector("[data-setfollow]"); if (pfFollowEl) pfFollowEl.id = "pfFollowBtn";
   /* v30.8.18 DRAFT-ONLY ACCENT: myProfile is the SAVED state and editor
      picks are draft state. A tap must NEVER write myProfile or repaint the
-     pill/profile head â€” earlier builds called applyAvAccent() on every
+     pill/profile head — earlier builds called applyAvAccent() on every
      editor tap, so an unsaved pick showed everywhere as if saved (false
      confidence; fixed itself only on refresh). Taps below now touch only
      pickedAccent/pickedFollow + the editor preview + the in-editor ring.
@@ -4488,7 +4488,7 @@ function openProfileEditor() {
      (paintBackgroundAvatars) both render avatarHTMLSwatch from this same
      {accent, pfaccentfollow, _preview, _mine} object, so a pick moves the
      modal header and the page behind it in the same tick, from the same
-     state. It's a draft â€” myProfile stays the saved truth until Save. */
+     state. It's a draft — myProfile stays the saved truth until Save. */
   const draftAvatarPr = { photoURL: "", accent: "", _preview: true, pfaccentfollow: true, _mine: true };
   const paintDraftEverywhere = () => {
     draftAvatarPr.accent = pickedAccent; draftAvatarPr.pfaccentfollow = pickedFollow;
@@ -4507,7 +4507,7 @@ function openProfileEditor() {
   };
   const close = () => { if (!accentSaved) discardDraftAccent(); wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
-  /* v11 drag fix (rewritten â€” the v10 version never closed on a plain
+  /* v11 drag fix (rewritten — the v10 version never closed on a plain
      click-outside because wrap.contains(wrap) is true, so a press that
      STARTED on the backdrop itself counted as "inside"). Track BOTH
      endpoints: close only when the press started AND ended on the
@@ -4523,7 +4523,7 @@ function openProfileEditor() {
   };
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   profilePopCleanup = close;
-  /* v30.9: banner framing state â€” focal % + zoom, seeded from the
+  /* v30.9: banner framing state — focal % + zoom, seeded from the
      stored crop. Paints the editor preview + crop frame live while
      dragging/tuning; the public profile reads the saved crop back. */
   let bannerCrop = bannerCropOf(myProfile);
@@ -4537,7 +4537,7 @@ function openProfileEditor() {
   };
   const bannerPrev = () => paintBannerCrop();
   const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim(), handle: $("#pfHandle") ? $("#pfHandle").value : "" }, $("#pfName").value || myName, "md"); };
-  /* v30.8.13: pickedAccent may legitimately be "" (None) â€” never collapse
+  /* v30.8.13: pickedAccent may legitimately be "" (None) — never collapse
      it to lime. Only an absent field seeds from the app accent. */
   let pickedAccent = (myProfile && myProfile.accent !== undefined && myProfile.accent !== null) ? myProfile.accent : myAppAccent();
   let pickedFollow = !(myProfile && myProfile.pfaccentfollow === false);
@@ -4557,7 +4557,7 @@ function openProfileEditor() {
     const nm = ($("#pfName") ? $("#pfName").value : "") || myName || email;
     const prevSocials = cleanSocials(readSocials());
     const strip = $("#pfPrevPill");
-    /* v11: preview shrinks to a compact mini row â€” small avatar, name +
+    /* v11: preview shrinks to a compact mini row — small avatar, name +
      email on ONE line each (email truncated), social icons only (no
      handles). The v10 full-size pill spilled past the strip. */
     if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
@@ -4565,7 +4565,7 @@ function openProfileEditor() {
     if (headAv) headAv.outerHTML = avatarHTMLSwatch(draftAvatarPr, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
     /* v10: Main link shows ONLY in the profile facts line ("the one spot at
-       the bottom") â€” removed from under the email here and on the profile
+       the bottom") — removed from under the email here and on the profile
        page, where it duplicated. Live-preview pill keeps it out too. */
     if (headMeta) headMeta.innerHTML = `<span class="pf-nameblock"><b>${esc(nm)}${verifiedTick(myProfile)}</b><span class="pf-email">${esc(headSubline(email, myProfile))}</span></span>${socialsHTML({ socials: prevSocials })}`;
     const comp = profileCompleteness({
@@ -4595,7 +4595,7 @@ function openProfileEditor() {
   $("#pfName").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
   const pfHandleEl = $("#pfHandle");
   if (pfHandleEl) pfHandleEl.addEventListener("input", () => { pfHandleEl.value = normHandle(pfHandleEl.value); paintEditorPreview(); });
-  /* v30.1: live @handle status â€” cooldown countdown, reclaim availability,
+  /* v30.1: live @handle status — cooldown countdown, reclaim availability,
      and the second-tap confirm wording under the 30-day rules. */
   if (pfHandleEl) pfHandleEl.addEventListener("input", () => {
     const warn = $("#pfHandleWarn"); if (!warn) return;
@@ -4607,13 +4607,13 @@ function openProfileEditor() {
     const firstFree = firstHandleChangeFree(myProfile);
     if (nxt && cur && nxt !== cur && reclaiming) {
       warn.style.display = "";
-      warn.textContent = `Changing back to @${nxt} â€” allowed inside the 30-day hold. This counts as a handle change, so @${cur} becomes held for you in turn.`;
+      warn.textContent = `Changing back to @${nxt} — allowed inside the 30-day hold. This counts as a handle change, so @${cur} becomes held for you in turn.`;
     } else if (nxt && cur && nxt !== cur && cdLeft > 0 && !firstFree) {
       warn.style.display = "";
       warn.textContent = `You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"}.${reclaimable ? ` You can still change back to @${reclaimable} (${handleHoldDaysLeft(myProfile)} day${handleHoldDaysLeft(myProfile) === 1 ? "" : "s"} left on its hold).` : ""}`;
     } else if (nxt && cur && nxt !== cur && firstFree) {
       warn.style.display = "";
-      warn.textContent = `Your first @ change is free â€” @${nxt} will replace @${cur}. After this, handles change once every 30 days, and @${cur} is held for you for 30 days. Tap Save again to confirm.`;
+      warn.textContent = `Your first @ change is free — @${nxt} will replace @${cur}. After this, handles change once every 30 days, and @${cur} is held for you for 30 days. Tap Save again to confirm.`;
     } else if (nxt && cur && nxt !== cur) {
       warn.style.display = "";
       warn.textContent = `@${nxt} will replace @${cur}. You can change your @handle once every 30 days; @${cur} is held for you for 30 days (only you can claim it back in that window). Tap Save again to confirm.`;
@@ -4623,11 +4623,11 @@ function openProfileEditor() {
   SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) el.addEventListener("input", paintEditorPreview); });
   wrap.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
     /* v30.8.13: the dashed None chip (data-setswatch="avatar:none") clears the accent
-       to "" â€” pickedFollow stays true so the follow button reads honestly,
+       to "" — pickedFollow stays true so the follow button reads honestly,
        and the preview paints the neutral bubble via accent === "". */
     /* v30.8.14: shared markup carries data-setswatch="avatar:<hex|none>". */
     /* v30.8.19: the tap writes the draft + ring state, then paints BOTH
-       surfaces from the same draft object in the same tick â€” the modal's
+       surfaces from the same draft object in the same tick — the modal's
        preview header AND the profile page sitting behind it (plus the
        pill). myProfile (the saved state) is still untouched: the draft
        stays preview-only until Save profile promotes it, and closing
@@ -4645,12 +4645,12 @@ function openProfileEditor() {
     paintDraftEverywhere();
   });
   /* v30.8.10: the FULL colour picker inside Edit profile too (hue ring,
-     144 presets, hex box, More coloursâ€¦) â€” tapping one locks the accent
+     144 presets, hex box, More colours…) — tapping one locks the accent
      like the quick swatches and previews live; saves with the profile. */
   wireColourPicker(wrap, "avatar", h => {
     /* v30.8.19: draft state first, ring from state, then BOTH the modal
        preview and the background profile page paint from the same draft
-       in the same tick â€” saved state (myProfile) untouched until Save. */
+       in the same tick — saved state (myProfile) untouched until Save. */
     pickedAccent = h; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     syncAccentRing(wrap, "avatar", h, true);
@@ -4658,7 +4658,7 @@ function openProfileEditor() {
   });
   const pfFollowBtn = $("#pfFollowBtn");
   if (pfFollowBtn) pfFollowBtn.onclick = () => {
-    /* v30.8.19: draft only â€” ring, modal preview AND background profile
+    /* v30.8.19: draft only — ring, modal preview AND background profile
        move now from the same draft; the saved accent follows only after
        Save profile. */
     pickedFollow = true; wrap._pickedFollow = true;
@@ -4697,14 +4697,14 @@ function openProfileEditor() {
   /* v30.8.16: seed the shared ring state from the editor's own pick so any
      later sync re-asserts the same ring instead of a stale default. */
   syncAccentRing(wrap, "avatar", pickedAccent, !pickedFollow);
-  /* v18: muted-people list â€” unmute in place (saves immediately). Names
+  /* v18: muted-people list — unmute in place (saves immediately). Names
      resolve from the profiles map when loaded; email shown otherwise. */
   const paintMutedList = () => {
     const el = $("#pfMutedList"); if (!el) return;
     const muted = [...myMuted];
     el.innerHTML = muted.length
       ? muted.sort((a, b) => a.localeCompare(b)).map(em => `<div class="row"><div class="grow"><b>${esc((myProfile && myProfile._mutedNames && myProfile._mutedNames[em]) || em.split("@")[0])}</b><small>${esc(em)}</small></div>${mutedBtnHTML(em, true)}</div>`).join("")
-      : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>ðŸ”• Muted</b> to stop their post alerts here.</p>`;
+      : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>🔕 Muted</b> to stop their post alerts here.</p>`;
     wireMuteButtons(el);
   };
   paintMutedList();
@@ -4722,14 +4722,14 @@ function openProfileEditor() {
   });
   $("#pfBannerFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners â€” was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 2560, 0.88); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
+    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 2560, 0.88); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
   $("#pfCancel").onclick = close;
   $("#pfEditF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button[type=submit]"), async () => {
     const msg = $("#pfMsg");
     /* v30.1: a handle change still takes a second tap to confirm, now
-       under the 30-day rules â€” the old @ is held for 30 days for reclaim
+       under the 30-day rules — the old @ is held for 30 days for reclaim
        and the next change locks for 30 days (reclaim counts as a change). */
     const curH = normHandle(myProfile.handle || handleOf(email));
     const nextH = $("#pfHandle") ? normHandle($("#pfHandle").value) : "";
@@ -4739,11 +4739,11 @@ function openProfileEditor() {
       const warn = $("#pfHandleWarn");
       const reclaimingH = !!reclaimableH && nextH === reclaimableH;
       if (warn) { warn.style.display = ""; warn.textContent = reclaimingH
-        ? `Changing back to @${nextH} â€” counts as a handle change: @${curH} becomes held for you for 30 days. Tap Save again to confirm.`
+        ? `Changing back to @${nextH} — counts as a handle change: @${curH} becomes held for you for 30 days. Tap Save again to confirm.`
         : `@${nextH} will replace @${curH}. @${curH} stays held for you for 30 days (only you can claim it back); your next change unlocks in 30 days. Tap Save again to confirm.`; }
       msg.textContent = reclaimingH
         ? `Changing back to @${nextH}? Tap Save again to confirm.`
-        : `@${curH} â†’ @${nextH} â€” @${curH} is held for you for 30 days. Tap Save again to confirm.`;
+        : `@${curH} → @${nextH} — @${curH} is held for you for 30 days. Tap Save again to confirm.`;
       msg.className = "msg bad";
       return;
     }
@@ -4755,12 +4755,12 @@ function openProfileEditor() {
       await saveMyProfile({
         displayName: $("#pfName").value, handle: $("#pfHandle") ? $("#pfHandle").value : undefined, bio: $("#pfBio").value, location: $("#pfLoc").value,
         link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value, bannerCrop,
-        /* v30.8.13: ?? not || â€” "" (None) is a real pick and must survive. */
+        /* v30.8.13: ?? not || — "" (None) is a real pick and must survive. */
         accent: wrap._pickedAccent !== undefined && wrap._pickedAccent !== null ? wrap._pickedAccent : pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
       });
       /* v30.8.18: the draft is now the saved state (saveMyProfile wrote
          myProfile and repainted). Mark it so close() doesn't "discard" a
-         good save. The handle-arm early return above never reaches here â€”
+         good save. The handle-arm early return above never reaches here —
          by design, nothing saved yet, draft stays draft. */
       accentSaved = true;
       toast("Profile saved."); close();
@@ -4782,17 +4782,17 @@ function openProfileMenu() {
       ${avatarHTMLSwatch(myProfile, myName || email, "md")}
       <div class="pm-who"><b class="pm-name">${esc(myName || email)}${verifiedTick(myProfile)}</b>
       <small class="pm-email">${esc(headSubline(email, myProfile))}</small>
-      ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 â€” ${comp.pct}%</div>
+      ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
-    <button type="button" class="p-row" id="pmSettings">âš™<span>Settings<small>accents, notifications, display</small></span></button>
-    <button type="button" class="p-row" id="pmEdit">âœŽ<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
-    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">â—Ž<span>View public profile<small>what members see</small></span></a>
-    ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "âœ“" : "â˜†"}<span>${myProfile.verified ? "Verified âœ“" : "Verify my account"}<small>admins only â€” the blue tick</small></span></button>` : ""}
-    <button type="button" class="p-row" id="pmWhatsNew">âœ¦<span>What's New<small>latest updates &amp; fixes</small></span></button>
-    <a class="p-row" href="#/friends" style="text-decoration:none">âš™<span>Friends<small>search, add, message</small></span></a>
-    <a class="p-row" href="#/messages" style="text-decoration:none">âœ‰<span>Messages<small>conversations</small></span></a>
-    <a class="p-row" href="#/notes" style="text-decoration:none">â˜°<span>Notes<small>mine, shared, drafts</small></span></a>
-    <button type="button" class="p-row danger-item" id="pmOut">â†’<span>Sign out<small>${esc(email)}</small></span></button>`;
+    <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
+    <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
+    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what members see</small></span></a>
+    ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
+    <button type="button" class="p-row" id="pmWhatsNew">✦<span>What's New<small>latest updates &amp; fixes</small></span></button>
+    <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
+    <a class="p-row" href="#/messages" style="text-decoration:none">✉<span>Messages<small>conversations</small></span></a>
+    <a class="p-row" href="#/notes" style="text-decoration:none">☰<span>Notes<small>mine, shared, drafts</small></span></a>
+    <button type="button" class="p-row danger-item" id="pmOut">→<span>Sign out<small>${esc(email)}</small></span></button>`;
   document.body.appendChild(pop);
   const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; const p2 = $("#whoPill"); if (p2) p2.setAttribute("aria-expanded", "false"); };
   const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
@@ -4811,7 +4811,7 @@ function openProfileMenu() {
     try {
       await updateDoc(doc(db, "users", email), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() });
       myProfile.verified = on; paintWho(); cleanup();
-      toast(on ? "You're verified âœ“ blue tick live everywhere." : "Tick removed.");
+      toast(on ? "You're verified ✓ blue tick live everywhere." : "Tick removed.");
       const p = parts(); if (p[0] === "profile" && !p[1]) renderMyProfilePage();
     } catch (err) { toast(errText(err), true); }
   });
@@ -4822,15 +4822,15 @@ function openProfileMenu() {
 }
 /* ---------- v30: settings pop (top-right, from the pill menu) ----------
    One panel, everything about how YOUR account looks and behaves:
-   Â· App accent â€” recolors the whole site instantly (live preview, debounced
-     save). Full picker: hue wheel + 144-colour grid + hex box + More coloursâ€¦
-   Â· Avatar accent â€” the initials bubble. By default it FOLLOWS the app
-     accent; hand-pick anything and it locks ("Locked â€” tap to follow app").
-   Â· Notifications â€” the five bell types (same map Edit profile writes).
-   Â· Display & behaviour â€” reduce motion, compact posts, hide emails on
+   · App accent — recolors the whole site instantly (live preview, debounced
+     save). Full picker: hue wheel + 144-colour grid + hex box + More colours…
+   · Avatar accent — the initials bubble. By default it FOLLOWS the app
+     accent; hand-pick anything and it locks ("Locked — tap to follow app").
+   · Notifications — the five bell types (same map Edit profile writes).
+   · Display & behaviour — reduce motion, compact posts, hide emails on
      bylines, two-tap delete confirms, default tab on your profile.
    Every control saves straight to users/{email} and applies live. */
-/* v30.6: Settings is a CENTRED POPUP again â€” over whatever page you are
+/* v30.6: Settings is a CENTRED POPUP again — over whatever page you are
    on, dismissed with Close / Escape / backdrop tap, and the page under
    it never navigates away. Same controls and wiring as the v30.5 page.
    The #/settings route is kept only as a legacy deep-link: route()
@@ -4853,42 +4853,42 @@ function openSettingsPop() {
   const sp = mySprefs();
   const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink${on ? " on" : ""}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
   pop.innerHTML = `
-    <div class="wn-head setpop-head"><div><div class="wn-kicker">Song Pool Â· Settings</div>
+    <div class="wn-head setpop-head"><div><div class="wn-kicker">Song Pool · Settings</div>
       <div class="pm-head" style="margin-top:6px">
         ${avatarHTMLSwatch(myProfile, myName || email, "md")}
         <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
         <small class="pm-email">${esc(headSubline(email, myProfile))}</small></div></div></div>
-      <button type="button" class="small win-close" id="setPopClose" aria-label="Close settings">Close âœ•</button></div>
+      <button type="button" class="small win-close" id="setPopClose" aria-label="Close settings">Close ✕</button></div>
     <div class="setpop-body">
       <div class="setsec">Appearance</div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours the whole site â€” nav, buttons, players, everything acid. Saves as you pick.</div></div>
+        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours the whole site — nav, buttons, players, everything acid. Saves as you pick.</div></div>
         <div data-setkind="app">${swatchRowHTML("app", appCur, false)}</div>
         <div class="setnote" data-setnote="app">Now <b>${esc(appCur)}</b></div>
       </div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">Avatar accent</div><div class="setrow-d">Colour behind your initials (no picture uploaded). Follows the app by default â€” pick a colour and it locks to that forever until you re-link.</div></div>
+        <div><div class="setrow-t">Avatar accent</div><div class="setrow-d">Colour behind your initials (no picture uploaded). Follows the app by default — pick a colour and it locks to that forever until you re-link.</div></div>
         <div data-setkind="avatar">${swatchRowHTML("avatar", avCur, avLocked)}</div>
-        <div class="setnote" data-setnote="avatar">${avLocked ? `Locked to <b>${esc(avCur)}</b> â€” app changes won't move it.` : `Following your app accent (<b>${esc(appCur)}</b>).`}</div>
+        <div class="setnote" data-setnote="avatar">${avLocked ? `Locked to <b>${esc(avCur)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(appCur)}</b>).`}</div>
       </div>
       <div class="setsec">Typeface</div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">Font</div><div class="setrow-d">The whole site's type â€” headings, body and mono labels follow. Previewed live as you tap.</div></div>
+        <div><div class="setrow-t">Font</div><div class="setrow-d">The whole site's type — headings, body and mono labels follow. Previewed live as you tap.</div></div>
         <div class="fontgrid">
-          ${FONTS.map(f => `<button type="button" class="fontbtn${sp.font === f.key ? " on" : ""}" data-setfont="${f.key}" aria-pressed="${sp.font === f.key ? "true" : "false"}"><span class="fontbtn-prev" style="font-family:${f.stack}">Aa</span><span class="fontbtn-name" style="font-family:${f.stack}">${esc(f.label)}</span><span class="fontbtn-sample" style="font-family:${f.stack}">Song Pool Â· 123</span></button>`).join("")}
+          ${FONTS.map(f => `<button type="button" class="fontbtn${sp.font === f.key ? " on" : ""}" data-setfont="${f.key}" aria-pressed="${sp.font === f.key ? "true" : "false"}"><span class="fontbtn-prev" style="font-family:${f.stack}">Aa</span><span class="fontbtn-name" style="font-family:${f.stack}">${esc(f.label)}</span><span class="fontbtn-sample" style="font-family:${f.stack}">Song Pool · 123</span></button>`).join("")}
         </div>
         <div class="setnote" data-setnote="font">Now <b>${esc(fontOf(sp.font).label)}</b></div>
       </div>
       <div class="setsec">Display &amp; behaviour</div>
       ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
-      ${tgl("compactPosts", "Compact posts", "Tighter post cards â€” more posts per screen.", sp.compactPosts)}
+      ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
       ${tgl("hideEmails", "Hide emails on posts", "Bylines show @handle names instead of raw email addresses.", sp.hideEmails)}
-      ${tgl("confirmDeletes", "Confirm deletes", "Two-tap â€œSure?â€ before a delete actually happens (recommended).", sp.confirmDeletes)}
+      ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
       <div class="setsec">Notifications</div>
       ${NOTIF_TYPES.map(t => tgl("np:" + t.key, t.label, t.desc, np[t.key])).join("")}
-      <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly â€” <b>no Save button</b>, and it follows you to every device.</p>
+      <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly — <b>no Save button</b>, and it follows you to every device.</p>
     </div>`;
   wrap.appendChild(pop);
   document.body.appendChild(wrap);
@@ -4899,7 +4899,7 @@ function openSettingsPop() {
   syncAccentRing(pop, "avatar", avCur, avLocked);
   /* ---- popup lifecycle: Close button, Escape, backdrop tap (small
      movement only, like the post popup). Toggling any setting NEVER
-     closes it and never navigates â€” the page underneath stays put. ---- */
+     closes it and never navigates — the page underneath stays put. ---- */
   const close = () => {
     wrap.remove();
     document.removeEventListener("keydown", onKey);
@@ -4925,7 +4925,7 @@ function openSettingsPop() {
     try {
       await updateDoc(doc(db, "users", email), { ...patch, updatedAt: serverTimestamp() });
       Object.assign(myProfile, patch);
-      /* v30.8.15: post-write repaint â€” if the snapshot hasn't landed yet the
+      /* v30.8.15: post-write repaint — if the snapshot hasn't landed yet the
          bubbles already show the pick; this keeps them honest after. */
       applyAvAccent(pickAvState(patch));
     } catch (err) { toast(errText(err), true); }
@@ -4934,50 +4934,50 @@ function openSettingsPop() {
   const refreshAvNote = () => {
     const note = pop.querySelector('[data-setnote="avatar"]'); if (!note) return;
     /* v30.8.16: note + follow button read straight from the local ring
-       state the tap just wrote â€” same tick, no myProfile round-trip. */
+       state the tap just wrote — same tick, no myProfile round-trip. */
     const noneNow = ringState.none;
     const lockedNow = ringState.locked;
     const eff = ringState.none ? "" : (ringState.value || myAvatarAccent());
-    note.innerHTML = noneNow ? `No avatar accent â€” your initials bubble is plain dark. Pick a colour, or <b>Follow app</b> to re-link.` : (lockedNow ? `Locked to <b>${esc(eff)}</b> â€” app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`);
+    note.innerHTML = noneNow ? `No avatar accent — your initials bubble is plain dark. Pick a colour, or <b>Follow app</b> to re-link.` : (lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`);
     const fb = pop.querySelector("[data-setfollow]");
-    if (fb) { fb.textContent = noneNow ? "None â€” tap to follow app" : (lockedNow ? "Locked â€” tap to follow app" : "Following app âœ“"); fb.classList.toggle("on", !lockedNow && !noneNow); fb.setAttribute("aria-pressed", (!lockedNow && !noneNow) ? "true" : "false"); }
-    /* v30.8.15: repaint via the one entry point â€” pill paint included,
+    if (fb) { fb.textContent = noneNow ? "None — tap to follow app" : (lockedNow ? "Locked — tap to follow app" : "Following app ✓"); fb.classList.toggle("on", !lockedNow && !noneNow); fb.setAttribute("aria-pressed", (!lockedNow && !noneNow) ? "true" : "false"); }
+    /* v30.8.15: repaint via the one entry point — pill paint included,
        and the guard bug that froze following bubbles is gone. */
     applyAvAccent({});
   };
-  /* v30.8.13: avatar accent REMOVED â€” clear to None (accent === ""). Store
+  /* v30.8.13: avatar accent REMOVED — clear to None (accent === ""). Store
      pfaccentfollow true so the follow button stays honest; painters read
      accent === "" as None regardless of the follow flag. */
   const clearAvatarAccent = () => {
-    /* v30.8.16: ring state first â€” the tap's own tick moves ring, note,
+    /* v30.8.16: ring state first — the tap's own tick moves ring, note,
        follow button and bubbles; the write only confirms. */
     syncAccentRing(pop, "avatar", "", false);
     applyAvAccent({ accent: "", pfaccentfollow: true });
     persistSoon({ accent: "", pfaccentfollow: true });
     refreshAvNote();
-    toast("Avatar accent removed â€” none.");
+    toast("Avatar accent removed — none.");
   };
   /* ---- app accent (live preview, debounced save) ---- */
   const pickApp = h => {
-    /* v30.8.16: ring state first â€” the app ring moves in the tap's tick,
+    /* v30.8.16: ring state first — the app ring moves in the tap's tick,
        then the following avatar (if any) paints from the same state. */
     syncAccentRing(pop, "app", h, false);
     applyAppAccent(h);
     const note = pop.querySelector('[data-setnote="app"]'); if (note) note.innerHTML = `Now <b>${esc(h)}</b>`;
     /* v30.8.15: a following avatar must move with the app accent the
-       instant you pick one â€” paint my bubbles too (locked picks re-assert
+       instant you pick one — paint my bubbles too (locked picks re-assert
        their lock here as well). */
     applyAvAccent({ appAccent: h });
     persistSoon({ appAccent: h });
     refreshAvNote();
     /* v30.8.10: if the avatar is locked, the app pick must NOT move it,
        but bubbles painted with a stale inline colour still need the lock
-       re-asserted â€” refreshAvNote above already ran the repaint. */
+       re-asserted — refreshAvNote above already ran the repaint. */
   };
   wireColourPicker(pop, "app", pickApp);
   /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
   const pickAvatar = h => {
-    /* v30.8.16: ring state first â€” ring, note, follow button and every
+    /* v30.8.16: ring state first — ring, note, follow button and every
        one of my bubbles move in the tap's tick; persistSoon only saves. */
     syncAccentRing(pop, "avatar", h, true);
     applyAvAccent({ accent: h, pfaccentfollow: false });
@@ -4986,7 +4986,7 @@ function openSettingsPop() {
   };
   wireColourPicker(pop, "avatar", pickAvatar);
   pop.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
-    /* v30.8.16: the tap writes ring state before anything else â€” pickApp /
+    /* v30.8.16: the tap writes ring state before anything else — pickApp /
        pickAvatar / clearAvatarAccent then paint from that same state. */
     const [kind, hex] = b.dataset.setswatch.split(":");
     ringState.kind = kind;
@@ -4998,7 +4998,7 @@ function openSettingsPop() {
   });
   const followBtn = pop.querySelector("[data-setfollow]");
   if (followBtn) followBtn.onclick = async () => {
-    /* v30.8.16: state + paint FIRST, network second â€” the ring, note and
+    /* v30.8.16: state + paint FIRST, network second — the ring, note and
        bubbles move in the tap's tick even on a slow connection; the await
        below only confirms the save (and the toast still waits for it). */
     const goFollow = myProfile && myProfile.pfaccentfollow === false;
@@ -5022,7 +5022,7 @@ function openSettingsPop() {
     } catch (err) { toast(errText(err), true); }
     refreshAvNote();
   };
-  /* ---- toggles (notifications + display) â€” instant save ---- */
+  /* ---- toggles (notifications + display) — instant save ---- */
   pop.querySelectorAll("[data-settgl]").forEach(b => b.onclick = async () => {
     const key = b.dataset.settgl;
     const on = !(b.getAttribute("aria-pressed") === "true");
@@ -5035,7 +5035,7 @@ function openSettingsPop() {
       const next = { ...mySprefs(), [key]: on };
       applySprefs(next);
       await persist({ sprefs: next });
-      /* v30.6 (kept): the settings popup must never re-route â€” it opened
+      /* v30.6 (kept): the settings popup must never re-route — it opened
          over the current page, and a route() would rebuild that page
          behind it mid-tap. The toggle already painted itself + applied
          the pref live; the page underneath picks the change up on its
@@ -5060,32 +5060,33 @@ function openSettingsPop() {
 /* ---------- v9: What's New (patch notes) ---------- */
 /* Add a release block at the top of WHATS_NEW each version. The modal
    auto-shows once per browser per release (localStorage key below the
-   version) and stays reopenable from the profile popover. No build step â€”
+   version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
 const APP_VERSION = "v30.9.11";
 const WHATS_NEW = [
 {
-    "version": "v30.9.11 â€” Upload a file to transcribe (Musixmatch-style), and Enter stamps in Live sync",
+    "version": "v30.9.11 — Upload a file to transcribe (Musixmatch-style), and Enter stamps in Live sync",
     "date": "15 Dec 2026",
     "items": [
-      "<b>v30.9.12 â€” transcription hears the vocals.</b> The upload lane decoded and ran fine, then Whisper tiny came back with nothing on a full stereo mix, so you got â€œno lyrics were detectedâ€. The audio now gets guaranteed treatment before the model ever sees it: decoded at the file's own rate, every channel averaged into one mono signal (vocals panned anywhere survive), resampled to exactly 16 kHz and levelled â€” then heard by the stronger whisper-base.en model instead of tiny. If the model hears words but hands back no timestamps, the words still land as unstamped lines ready for Live Sync instead of a dead end, and an empty result now prints the audio's duration, rate, channels and peak so the next failure names itself.",
-      "<b>Upload audio to transcribe â€” pick the file, get the draft.</b> The lyrics editor now leads with an <b>Upload audio to transcribe</b> button: choose the track's audio file from your computer or phone and Song Pool transcribes that exact file into a lyric draft â€” no downloading the song back out of storage, no re-reading the stream, no â€œFailed to fetchâ€ before anything even starts. It is the reliable lane, the same way Musixmatch takes your uploaded audio. The file is read on your own device and only the Whisper model (~40 MB, cached after first run) comes from the network; nothing is saved until you tap Save lyrics. The old button is still there as <b>Transcribe loaded track</b> for when you would rather not pick the file again.",
-      "<b>Enter stamps in Live sync.</b> Pressing Enter stamps the highlighted lyric line at the playhead and moves to the next line â€” same as the big Next-line button â€” including while a lyric or timestamp box is focused, so you can fix a line and stamp it in one go. Space stays play/pause everywhere, even mid-sync, so pausing never stamps a line by accident."
+      "<b>v30.9.13 — text fixed, transcriber unblocked.</b> Two faults from my last save: the lettering came through mangled (every “ and — showed as hieroglyphics across the app), and the transcriber was told “English” by a model that only speaks English, so it refused to start. The file text is repaired byte-for-byte and the transcriber now asks for plain timestamps only. Your songs are English; nothing about the audio changed.",
+      "<b>v30.9.12 — transcription hears the vocals.</b> The upload lane decoded and ran fine, then Whisper tiny came back with nothing on a full stereo mix, so you got “no lyrics were detected”. The audio now gets guaranteed treatment before the model ever sees it: decoded at the file's own rate, every channel averaged into one mono signal (vocals panned anywhere survive), resampled to exactly 16 kHz and levelled — then heard by the stronger whisper-base.en model instead of tiny. If the model hears words but hands back no timestamps, the words still land as unstamped lines ready for Live Sync instead of a dead end, and an empty result now prints the audio's duration, rate, channels and peak so the next failure names itself.",
+      "<b>Upload audio to transcribe — pick the file, get the draft.</b> The lyrics editor now leads with an <b>Upload audio to transcribe</b> button: choose the track's audio file from your computer or phone and Song Pool transcribes that exact file into a lyric draft — no downloading the song back out of storage, no re-reading the stream, no “Failed to fetch” before anything even starts. It is the reliable lane, the same way Musixmatch takes your uploaded audio. The file is read on your own device and only the Whisper model (~40 MB, cached after first run) comes from the network; nothing is saved until you tap Save lyrics. The old button is still there as <b>Transcribe loaded track</b> for when you would rather not pick the file again.",
+      "<b>Enter stamps in Live sync.</b> Pressing Enter stamps the highlighted lyric line at the playhead and moves to the next line — same as the big Next-line button — including while a lyric or timestamp box is focused, so you can fix a line and stamp it in one go. Space stays play/pause everywhere, even mid-sync, so pausing never stamps a line by accident."
     ]
   },
   {
-    "version": "v30.9.10 â€” Transcribe reads the track again, and Enter stamps in Live sync (Space stays play/pause)",
+    "version": "v30.9.10 — Transcribe reads the track again, and Enter stamps in Live sync (Space stays play/pause)",
     "date": "15 Dec 2026",
     "items": [
-      "<b>Transcribe audio file reads the track again.</b> The last build kept dying instantly with â€œFailed to fetchâ€ when it tried to save downloaded pieces: every piece was stored under a fake web address, and while that is allowed, the browser still applied the whole-file rules when it was later read and rejected it â€” so the very first piece failed before a single byte arrived, every time. Pieces are now saved under their real track address, written pieces are verified before the read moves on (with a second, on-disk backup if browser storage is unavailable), and the progress counter ticks the moment the read starts. No more fake addresses, no more instant failures.",
-      "<b>Enter stamps in Live sync â€” and it really works now.</b> Pressing Enter stamps the highlighted lyric line at the playhead and moves to the next line. It works from anywhere in the full player (not just when a box in the editor is focused), including while you are typing in a lyric or timestamp box, so you can fix a line and press Enter to stamp it. The big â€œNext lineâ€ button does the same thing.<br><b>Space is play/pause again, everywhere.</b> Space no longer stamps â€” it pauses and resumes playback like it always should, even during Live sync, so pausing mid-sync never stamps a line by accident. The sync bar now says â€œEnter stampsâ€, and pressing Space while syncing just pauses the track."
+      "<b>Transcribe audio file reads the track again.</b> The last build kept dying instantly with “Failed to fetch” when it tried to save downloaded pieces: every piece was stored under a fake web address, and while that is allowed, the browser still applied the whole-file rules when it was later read and rejected it — so the very first piece failed before a single byte arrived, every time. Pieces are now saved under their real track address, written pieces are verified before the read moves on (with a second, on-disk backup if browser storage is unavailable), and the progress counter ticks the moment the read starts. No more fake addresses, no more instant failures.",
+      "<b>Enter stamps in Live sync — and it really works now.</b> Pressing Enter stamps the highlighted lyric line at the playhead and moves to the next line. It works from anywhere in the full player (not just when a box in the editor is focused), including while you are typing in a lyric or timestamp box, so you can fix a line and press Enter to stamp it. The big “Next line” button does the same thing.<br><b>Space is play/pause again, everywhere.</b> Space no longer stamps — it pauses and resumes playback like it always should, even during Live sync, so pausing mid-sync never stamps a line by accident. The sync bar now says “Enter stamps”, and pressing Space while syncing just pauses the track."
     ]
   },
   {
-    version: "v30.9.9 â€” Transcriber downloads the track piece by piece and remembers it (plus Enter to stamp)", date: "15 Dec 2026",
+    version: "v30.9.9 — Transcriber downloads the track piece by piece and remembers it (plus Enter to stamp)", date: "15 Dec 2026",
     items: [
-      "<b>Transcribe reads the whole song this time â€” for real.</b> Found it at last: every build so far downloaded your song as one long transfer, and the long transfer is exactly what kept dying about a minute in (the app's download window ran out, and the \"retrying via Storage\" backup died the same way). The track now downloads in small 1 MB pieces, each a short read with its own retries â€” and every finished piece is saved on your device, so if anything hiccups (or you close the tab mid-read), the next tap resumes exactly where it stopped instead of starting over. Once a song is fully read, transcribing it again is instant. The errors were honest this time too: they name the real lane that failed.",
-      "<b>Enter stamps in Live sync.</b> While Live sync is running, pressing <b>Enter</b> stamps the highlighted line at the playhead and moves to the next line â€” same as Space and the big button, so you never have to reach for the mouse. It even works while a timestamp box is focused, so you can type a fix and stamp in one go."
+      "<b>Transcribe reads the whole song this time — for real.</b> Found it at last: every build so far downloaded your song as one long transfer, and the long transfer is exactly what kept dying about a minute in (the app's download window ran out, and the \"retrying via Storage\" backup died the same way). The track now downloads in small 1 MB pieces, each a short read with its own retries — and every finished piece is saved on your device, so if anything hiccups (or you close the tab mid-read), the next tap resumes exactly where it stopped instead of starting over. Once a song is fully read, transcribing it again is instant. The errors were honest this time too: they name the real lane that failed.",
+      "<b>Enter stamps in Live sync.</b> While Live sync is running, pressing <b>Enter</b> stamps the highlighted line at the playhead and moves to the next line — same as Space and the big button, so you never have to reach for the mouse. It even works while a timestamp box is focused, so you can type a fix and stamp in one go."
     ]
   },
   {
@@ -5101,362 +5102,362 @@ const WHATS_NEW = [
     ]
   },
   {
-    version: "v30.9.6 â€” Transcriber reads the uploaded file from Storage, bottom-bar pins fixed", date: "15 Dec 2026",
+    version: "v30.9.6 — Transcriber reads the uploaded file from Storage, bottom-bar pins fixed", date: "15 Dec 2026",
     items: [
-      "<b>Transcribe audio file finally works.</b> The transcriber no longer fetches the download URL (that fetch was dying with â€œFailed to fetchâ€ / â€œThe URL must be of scheme fileâ€ even though the song played fine). It now reads the trackâ€™s own uploaded file straight out of Storage through the Firebase SDK and hands the decoded audio to Whisper â€” no local file path, no URL chasing. First run still downloads the ~40 MB model once, then itâ€™s cached.",
+      "<b>Transcribe audio file finally works.</b> The transcriber no longer fetches the download URL (that fetch was dying with “Failed to fetch” / “The URL must be of scheme file” even though the song played fine). It now reads the track’s own uploaded file straight out of Storage through the Firebase SDK and hands the decoded audio to Whisper — no local file path, no URL chasing. First run still downloads the ~40 MB model once, then it’s cached.",
       "<b>Bottom-bar feedback pins fixed.</b> The pin on the compact bottom player was stretching into a tall capsule; it now renders as the same neat dot you see in full-screen, in your avatar accent colour."
     ]
   },
   {
-    version: "v30.9.5 â€” Centered full player, Feedback posting restored on projects, transcriber fixed for real", date: "15 Dec 2026",
+    version: "v30.9.5 — Centered full player, Feedback posting restored on projects, transcriber fixed for real", date: "15 Dec 2026",
     items: [
       "<b>The full player is centered again.</b> In full-screen the artwork, seek bar, transport, volume and tabs now sit in a clean centered column (Apple Music style) instead of hugging the left edge of a wide screen.",
-      "<b>No more void above Lyrics / Feedback.</b> The Edit lyrics and Feedback tabs open right under the tab row. The gap was the header row stretching to fill the tall full-screen box â€” it now sizes to its content and long lists scroll inside their own panel.",
-      "<b>Project tracks can pin feedback again.</b> The \u201cPin at\u2026\u201d composer was checking the wrong list (invited members only), so owners and editors saw a read-only note on project songs while singles worked. Project pins now use the same role check as the rest of the app â€” owners, admins, editors and viewers of the project can pin at exact timecodes, same as singles.",
-      "<b>Transcribe audio file actually runs now.</b> The in-browser transcriber reads the track's own uploaded audio file (the same file the player streams) and feeds it to Whisper â€” no local file path needed. Fixed the \u201cThe URL must be of scheme file\u201d failure by pointing the model runtime at its CDN WASM files and running single-threaded, so nothing is ever loaded from your disk. First run still downloads the ~40 MB model once, then it's cached."
+      "<b>No more void above Lyrics / Feedback.</b> The Edit lyrics and Feedback tabs open right under the tab row. The gap was the header row stretching to fill the tall full-screen box — it now sizes to its content and long lists scroll inside their own panel.",
+      "<b>Project tracks can pin feedback again.</b> The \u201cPin at\u2026\u201d composer was checking the wrong list (invited members only), so owners and editors saw a read-only note on project songs while singles worked. Project pins now use the same role check as the rest of the app — owners, admins, editors and viewers of the project can pin at exact timecodes, same as singles.",
+      "<b>Transcribe audio file actually runs now.</b> The in-browser transcriber reads the track's own uploaded audio file (the same file the player streams) and feeds it to Whisper — no local file path needed. Fixed the \u201cThe URL must be of scheme file\u201d failure by pointing the model runtime at its CDN WASM files and running single-threaded, so nothing is ever loaded from your disk. First run still downloads the ~40 MB model once, then it's cached."
     ]
   },
   {
-    version: "v30.9.4 â€” Transcriber reads the track file, instant pause, Space play/pause, no more tab gaps, project lyric/feedback parity", date: "15 Dec 2026",
+    version: "v30.9.4 — Transcriber reads the track file, instant pause, Space play/pause, no more tab gaps, project lyric/feedback parity", date: "15 Dec 2026",
     items: [
-      "<b>Transcribe now reads the song itself.</b> Transcribe audio file feeds the transcriber the track's own uploaded audio (the exact file the player is streaming â€” Storage URL or saved data) instead of asking your browser for a local file path. No more \u201cThe URL must be of scheme file\u201d. First run still downloads the Whisper model (~40 MB) once, then it's cached.",
-      "<b>Pause answers instantly.</b> Play/pause now responds the moment your finger lands (pointerdown), paints in the same tick, and row play chips pause on touch too â€” no more laggy or swallowed taps.",
+      "<b>Transcribe now reads the song itself.</b> Transcribe audio file feeds the transcriber the track's own uploaded audio (the exact file the player is streaming — Storage URL or saved data) instead of asking your browser for a local file path. No more \u201cThe URL must be of scheme file\u201d. First run still downloads the Whisper model (~40 MB) once, then it's cached.",
+      "<b>Pause answers instantly.</b> Play/pause now responds the moment your finger lands (pointerdown), paints in the same tick, and row play chips pause on touch too — no more laggy or swallowed taps.",
       "<b>Space plays and pauses.</b> Press Space anywhere (when a track is loaded and you're not typing) to play/pause. While Live sync is running, Space still stamps the current lyric line, exactly like before.",
-      "<b>The weird gap is gone.</b> Lyrics and Feedback no longer open with a big empty void above the first line/note â€” the full-screen panel now scrolls with its content instead of stretching the tab area.",
-      "<b>Project tracks get the full toolkit, everywhere.</b> Lyric editing (paste/upload/transcribe/Live sync/Save) and the \u201cPin at\u2026\u201d feedback composer now show on project songs played from Home, feed and reshares too â€” not just from inside the project page. Same editor, same pins, same avatar colours as singles.",
-      "<b>And the patch notes are back.</b> The What's New modal had been stuck since v30.9.0 â€” this release restores it, with the missing v30.9.1, v30.9.2 and v30.9.3 notes included below (scroll down)."
+      "<b>The weird gap is gone.</b> Lyrics and Feedback no longer open with a big empty void above the first line/note — the full-screen panel now scrolls with its content instead of stretching the tab area.",
+      "<b>Project tracks get the full toolkit, everywhere.</b> Lyric editing (paste/upload/transcribe/Live sync/Save) and the \u201cPin at\u2026\u201d feedback composer now show on project songs played from Home, feed and reshares too — not just from inside the project page. Same editor, same pins, same avatar colours as singles.",
+      "<b>And the patch notes are back.</b> The What's New modal had been stuck since v30.9.0 — this release restores it, with the missing v30.9.1, v30.9.2 and v30.9.3 notes included below (scroll down)."
     ]
   },
   {
-    version: "v30.9.3 â€” One player in full-screen, anchored resize/X, smoother scrubber, toasts above the player, lyric editor cleanup", date: "15 Dec 2026",
+    version: "v30.9.3 — One player in full-screen, anchored resize/X, smoother scrubber, toasts above the player, lyric editor cleanup", date: "15 Dec 2026",
     items: [
-      "<b>Only one player on screen.</b> Opening full-screen no longer leaves a duplicated mini-player bar across the top â€” the compact bottom-bar row hides and the full player is the only interface.",
-      "<b>Resize + X, top-right, only two.</b> The resize button (full-screen â†” compact bar) and the X (close player) sit anchored at the top-right corner of the full-screen window. No redundant minimize button below it.",
-      "<b>Scrubber reaches the end.</b> The seek thumb is bigger and un-clipped so it rides smoothly to 100% instead of freezing short of the end. Toasts now render above the player, and skipping past the last track no longer pops an \u201cEnd of queue\u201d box â€” it just resets to 0:00 paused.",
+      "<b>Only one player on screen.</b> Opening full-screen no longer leaves a duplicated mini-player bar across the top — the compact bottom-bar row hides and the full player is the only interface.",
+      "<b>Resize + X, top-right, only two.</b> The resize button (full-screen ↔ compact bar) and the X (close player) sit anchored at the top-right corner of the full-screen window. No redundant minimize button below it.",
+      "<b>Scrubber reaches the end.</b> The seek thumb is bigger and un-clipped so it rides smoothly to 100% instead of freezing short of the end. Toasts now render above the player, and skipping past the last track no longer pops an \u201cEnd of queue\u201d box — it just resets to 0:00 paused.",
       "<b>Transcriber load fixed.</b> The in-browser Whisper model now loads via esm.sh (the old bare-file import failed to fetch). Pasted/uploaded plain lyrics always get a blank intro line on top for the instrumental, and manual m:ss timestamp edits work again (a broken regex had silently rejected them).",
-      "<b>Clearer lyric workflow.</b> The viewer toggle is now a \u201cDone â€” back to lyrics\u201d button at the end of the tools row, and Save lyrics is an explicit commit that flashes \u201cSaved âœ“\u201d. The reading viewer shows synced lines only.",
+      "<b>Clearer lyric workflow.</b> The viewer toggle is now a \u201cDone — back to lyrics\u201d button at the end of the tools row, and Save lyrics is an explicit commit that flashes \u201cSaved ✓\u201d. The reading viewer shows synced lines only.",
       "<b>Feedback rows sit on one line.</b> Avatar chip (author's accent colour), name, note, time and delete share a single horizontal line with long notes ellipsized, and the \u201cPin at\u2026\u201d button always shows the current playhead time."
     ]
   },
   {
-    version: "v30.9.2 â€” Singles reach full feature parity with projects", date: "15 Dec 2026",
+    version: "v30.9.2 — Singles reach full feature parity with projects", date: "15 Dec 2026",
     items: [
       "<b>Singles = project tracks.</b> Pressing play on a single queues the owner's whole shelf newest-first on the same engine (repeat/shuffle included). Cover art carries into the bottom bar and post/reshare tiles.",
-      "<b>Synced lyrics on singles.</b> Singles load and save timed lyrics on their own doc (owner saves directly), with the same editor: paste/upload, audio transcriber draft, editable timestamps, and Live sync stamping. The viewer stays clean â€” synced lines only, active centred bright, neighbours dimmed, zero tools (plus one quiet Edit link for the owner).",
+      "<b>Synced lyrics on singles.</b> Singles load and save timed lyrics on their own doc (owner saves directly), with the same editor: paste/upload, audio transcriber draft, editable timestamps, and Live sync stamping. The viewer stays clean — synced lines only, active centred bright, neighbours dimmed, zero tools (plus one quiet Edit link for the owner).",
       "<b>Feedback pins on singles and song posts.</b> Pins load, post and delete on singles/posts exactly like projects, and each pin wears its author's picked avatar-accent colour (locked pick wins; None stays neutral; everyone else follows the app accent). Hovering/tapping a pin opens its note bubble with Jump here / Delete.",
-      "<b>Header controls tidied.</b> Full-screen has exactly two controls: resize (toggle full-screen â†” compact bar) and X (close player). The duplicate minimize X under it is gone; tapping the compact bar still expands it."
+      "<b>Header controls tidied.</b> Full-screen has exactly two controls: resize (toggle full-screen ↔ compact bar) and X (close player). The duplicate minimize X under it is gone; tapping the compact bar still expands it."
     ]
   },
   {
-    version: "v30.9.1 â€” Unified player engine, queue loop fixed, Musixmatch-style lyrics, interactive pins", date: "15 Dec 2026",
+    version: "v30.9.1 — Unified player engine, queue loop fixed, Musixmatch-style lyrics, interactive pins", date: "15 Dec 2026",
     items: [
-      "<b>One engine for singles and projects.</b> Every play button (project rows, singles, posts, reshares) resolves through the same queue/player logic. Playing any project song queues the whole project in sorted tracklist order from any start point; repeat-all cycles the sorted order from the top â€” never back to wherever the session started.",
-      "<b>Lyrics split into viewer and editor.</b> The viewer is a clean Apple-Music-style focus view (active line centred and bright, neighbours dimmed) with no editing clutter. The editor is where you build: paste/upload plain text (auto-split line-by-line), transcribe the audio file for a rough draft, then Live sync â€” the track plays and tapping Next line (or Space) stamps the playhead onto the highlighted line and advances. Timestamps stay editable before Save.",
-      "<b>Pins you can actually use.</b> Feedback pins on the scrubber are interactive markers wearing each author's avatar-accent colour â€” hover/focus/tap opens a bubble with the full note, Jump here, and Delete for the author/owner.",
-      "<b>Queue header untangled.</b> The \u201cN TRACKS\u201d count and the \u201cIN ORDER Â· REPEAT OFF\u201d status no longer collide â€” they stack cleanly with proper padding.",
-      "<b>Header buttons: one resize, one X.</b> Resize toggles full-screen â†” bottom player; X strictly closes the player. The extra minimize X below the resize button is removed."
+      "<b>One engine for singles and projects.</b> Every play button (project rows, singles, posts, reshares) resolves through the same queue/player logic. Playing any project song queues the whole project in sorted tracklist order from any start point; repeat-all cycles the sorted order from the top — never back to wherever the session started.",
+      "<b>Lyrics split into viewer and editor.</b> The viewer is a clean Apple-Music-style focus view (active line centred and bright, neighbours dimmed) with no editing clutter. The editor is where you build: paste/upload plain text (auto-split line-by-line), transcribe the audio file for a rough draft, then Live sync — the track plays and tapping Next line (or Space) stamps the playhead onto the highlighted line and advances. Timestamps stay editable before Save.",
+      "<b>Pins you can actually use.</b> Feedback pins on the scrubber are interactive markers wearing each author's avatar-accent colour — hover/focus/tap opens a bubble with the full note, Jump here, and Delete for the author/owner.",
+      "<b>Queue header untangled.</b> The \u201cN TRACKS\u201d count and the \u201cIN ORDER · REPEAT OFF\u201d status no longer collide — they stack cleanly with proper padding.",
+      "<b>Header buttons: one resize, one X.</b> Resize toggles full-screen ↔ bottom player; X strictly closes the player. The extra minimize X below the resize button is removed."
     ]
   },
   {
-    version: "v30.9.0 - Module 2: the full player â€” queue, volume, timed lyrics, mic transcriber & timestamped feedback", date: "15 Dec 2026",
+    version: "v30.9.0 - Module 2: the full player — queue, volume, timed lyrics, mic transcriber & timestamped feedback", date: "15 Dec 2026",
     items: [
-      "<b>Tap the player to go full-screen.</b> Click the cover or title on the bottom bar (or the expand button) and the full player opens: big artwork, transport controls, queue, lyrics and feedback tabs. Nothing stops playing â€” the same bar just grows.",
+      "<b>Tap the player to go full-screen.</b> Click the cover or title on the bottom bar (or the expand button) and the full player opens: big artwork, transport controls, queue, lyrics and feedback tabs. Nothing stops playing — the same bar just grows.",
       "<b>A volume slider that actually slides.</b> The old mute-only button is now a real volume slider on the bar, in the full player and on composer previews. It remembers your level in this browser, on this device.",
       "<b>Projects queue themselves.</b> Play any song inside a project and the rest of that project lines up behind it in tracklist order, auto-advancing track to track. Playback stops at the last song unless you have repeat on. Shuffle and repeat (off / all / one) live in the full player; next/previous sit on the bar.",
-      "<b>Timestamped lyrics, written and highlighted as it plays.</b> The Lyrics tab stamps lines to the playhead â€” paste lyrics with [m:ss] times, stamp line-by-line while listening, or use the mic transcriber (Chrome/Edge) and each phrase lands at the exact moment you perform it. Lines glow in time during playback and tapping one seeks there. Owners save live; editors' lyrics go through the approval tray.",
-      "<b>Pin production notes to exact timecodes.</b> The Feedback tab lets project members pin mix/master notes at precise moments â€” pins appear right on the seek bar, tap one to jump straight there. Perfect for approval rounds: no more 'around 1:30-ish'."
+      "<b>Timestamped lyrics, written and highlighted as it plays.</b> The Lyrics tab stamps lines to the playhead — paste lyrics with [m:ss] times, stamp line-by-line while listening, or use the mic transcriber (Chrome/Edge) and each phrase lands at the exact moment you perform it. Lines glow in time during playback and tapping one seeks there. Owners save live; editors' lyrics go through the approval tray.",
+      "<b>Pin production notes to exact timecodes.</b> The Feedback tab lets project members pin mix/master notes at precise moments — pins appear right on the seek bar, tap one to jump straight there. Perfect for approval rounds: no more 'around 1:30-ish'."
     ]
   },
   {
-    version: "v30.8.20 â€” Message read states sync across devices (stored on your profile in Firestore, not this browser)", date: "15 Dec 2026",
+    version: "v30.8.20 — Message read states sync across devices (stored on your profile in Firestore, not this browser)", date: "15 Dec 2026",
     items: [
-      "<b>Your pick moves both bubbles at once.</b> In Edit profile, choosing an avatar colour now updates the preview at the top of the editor AND the big bubble on your profile page behind it in the same tap â€” the two can never disagree while you&rsquo;re choosing. It&rsquo;s still a preview: nothing is saved until you tap Save profile, and closing without saving puts your saved colour straight back (no refresh needed).",
+      "<b>Your pick moves both bubbles at once.</b> In Edit profile, choosing an avatar colour now updates the preview at the top of the editor AND the big bubble on your profile page behind it in the same tap — the two can never disagree while you&rsquo;re choosing. It&rsquo;s still a preview: nothing is saved until you tap Save profile, and closing without saving puts your saved colour straight back (no refresh needed).",
       "<b>Save still does the saving.</b> Tap Save and the colour you picked becomes your real avatar accent everywhere; the editor closes on the saved colour and the draft is gone."
     ]
   },
   {
-    version: "v30.8.18 â€” Unsaved accent picks no longer fake-save", date: "15 Dec 2026",
+    version: "v30.8.18 — Unsaved accent picks no longer fake-save", date: "15 Dec 2026",
     items: [
-      "<b>Edit profile is honest about unsaved colours.</b> Picking an avatar colour in Edit profile now previews ONLY inside the editor (the little preview next to your name) â€” your pill at top-right and your profile page keep showing your saved colour until you tap Save profile. Close without saving and the draft is thrown away cleanly: no refresh needed to get your real colour back.",
-      "<b>Settings still saves instantly.</b> In Settings, accent picks continue to save as you tap â€” there's no Save button there, so nothing about that flow changed."
+      "<b>Edit profile is honest about unsaved colours.</b> Picking an avatar colour in Edit profile now previews ONLY inside the editor (the little preview next to your name) — your pill at top-right and your profile page keep showing your saved colour until you tap Save profile. Close without saving and the draft is thrown away cleanly: no refresh needed to get your real colour back.",
+      "<b>Settings still saves instantly.</b> In Settings, accent picks continue to save as you tap — there's no Save button there, so nothing about that flow changed."
     ]
   },
   {
-    version: "v30.8.15 â€” Avatar accents show instantly; project invites are @handle-only", date: "15 Dec 2026",
+    version: "v30.8.15 — Avatar accents show instantly; project invites are @handle-only", date: "15 Dec 2026",
     items: [
-      "<b>Avatar accents update the moment you pick them.</b> Pick a colour, tap None, or hit Follow app â€” in Settings or Edit profile â€” and your initials bubble changes right away on your pill, profile and everywhere else, live as you tap. No refresh needed (the old repaint skipped bubbles that were following your app accent, which is why it looked frozen until you reloaded).",
-      "<b>Project invites are by @handle now.</b> In a project&rsquo;s Team card, type a teammate&rsquo;s @handle (e.g. <b>@henny</b>), pick them from the list, choose their role and hit Invite. No more email invites â€” and no email addresses show anywhere on the team list; people appear by display name and @handle instead, so nobody&rsquo;s email is public."
+      "<b>Avatar accents update the moment you pick them.</b> Pick a colour, tap None, or hit Follow app — in Settings or Edit profile — and your initials bubble changes right away on your pill, profile and everywhere else, live as you tap. No refresh needed (the old repaint skipped bubbles that were following your app accent, which is why it looked frozen until you reloaded).",
+      "<b>Project invites are by @handle now.</b> In a project&rsquo;s Team card, type a teammate&rsquo;s @handle (e.g. <b>@henny</b>), pick them from the list, choose their role and hit Invite. No more email invites — and no email addresses show anywhere on the team list; people appear by display name and @handle instead, so nobody&rsquo;s email is public."
     ]
   },
   {
-    version: "v30.8.14 â€” Polish: matching None chips, instant accent removal, leave lands on your projects, verified tick breathes", date: "15 Dec 2026",
+    version: "v30.8.14 — Polish: matching None chips, instant accent removal, leave lands on your projects, verified tick breathes", date: "15 Dec 2026",
     items: [
-      "<b>Edit profile's None matches Settings exactly.</b> The Avatar accent row in Edit profile now uses the very same picker as Settings â€” same labels under every swatch, same ring on the picked colour, same None chip and Follow app button. One picker, everywhere.",
-      "<b>Removing your accent shows instantly.</b> Tap None (in Settings or Edit profile) and save â€” your initials bubble goes plain dark right away on your pill, popovers and profile. No refresh needed to see it.",
-      "<b>Leaving a project lands on your projects.</b> Tap Leave (Team card or bottom of the page) and you drop straight onto the projects dashboard â€” the project is gone from your list and you&rsquo;re never stranded on its page.",
-      "<b>Verified tick gets a breath.</b> The blue check sits a touch further from the display name and is ever so slightly smaller â€” clear of the letters, still easy to spot."
+      "<b>Edit profile's None matches Settings exactly.</b> The Avatar accent row in Edit profile now uses the very same picker as Settings — same labels under every swatch, same ring on the picked colour, same None chip and Follow app button. One picker, everywhere.",
+      "<b>Removing your accent shows instantly.</b> Tap None (in Settings or Edit profile) and save — your initials bubble goes plain dark right away on your pill, popovers and profile. No refresh needed to see it.",
+      "<b>Leaving a project lands on your projects.</b> Tap Leave (Team card or bottom of the page) and you drop straight onto the projects dashboard — the project is gone from your list and you&rsquo;re never stranded on its page.",
+      "<b>Verified tick gets a breath.</b> The blue check sits a touch further from the display name and is ever so slightly smaller — clear of the letters, still easy to spot."
     ]
   },
   {
-    version: "v30.8.13 â€” Polish: ticks, undo, unread outlines, avatar None, leave + player accent", date: "15 Dec 2026",
+    version: "v30.8.13 — Polish: ticks, undo, unread outlines, avatar None, leave + player accent", date: "15 Dec 2026",
     items: [
-      "<b>Verified tick hugs tighter.</b> The blue check now sits right against the display name everywhere (profile head, top-right pill, DM rows) â€” no more floating gap.",
-      "<b>Undo a deleted conversation.</b> Delete a chat and a little <b>Undo</b> button stays with the \u201cdeleted\u201d message at the bottom for 5 seconds â€” tap it and the conversation comes straight back. After 5 seconds both vanish together.",
-      "<b>Unread conversations are outlined.</b> The chat(s) you haven't read ring in your accent â€” whole row, picture chip and Ã— included â€” so \u201c1 unread\u201d tells you exactly where to look.",
-      "<b>Avatar accent can be removed.</b> Settings â†’ Avatar accent and Edit profile â†’ Avatar accent both have a dashed <b>None</b> chip: tap it and your initials bubble goes plain dark (no colour behind it). New accounts now start with <b>None</b> by default too. Pick any colour, or tap Follow app, to bring an accent back.",
-      "<b>Leave projects you're invited to.</b> Projects henny (or anyone) added you to now have a <b>Leave</b> button â€” in the Team card beside your name and at the bottom of the project page under <b>Leave project</b>. Tap it, confirm, and the project drops out of your list. Owners keep <b>Delete project</b> instead.",
+      "<b>Verified tick hugs tighter.</b> The blue check now sits right against the display name everywhere (profile head, top-right pill, DM rows) — no more floating gap.",
+      "<b>Undo a deleted conversation.</b> Delete a chat and a little <b>Undo</b> button stays with the \u201cdeleted\u201d message at the bottom for 5 seconds — tap it and the conversation comes straight back. After 5 seconds both vanish together.",
+      "<b>Unread conversations are outlined.</b> The chat(s) you haven't read ring in your accent — whole row, picture chip and × included — so \u201c1 unread\u201d tells you exactly where to look.",
+      "<b>Avatar accent can be removed.</b> Settings → Avatar accent and Edit profile → Avatar accent both have a dashed <b>None</b> chip: tap it and your initials bubble goes plain dark (no colour behind it). New accounts now start with <b>None</b> by default too. Pick any colour, or tap Follow app, to bring an accent back.",
+      "<b>Leave projects you're invited to.</b> Projects henny (or anyone) added you to now have a <b>Leave</b> button — in the Team card beside your name and at the bottom of the project page under <b>Leave project</b>. Tap it, confirm, and the project drops out of your list. Owners keep <b>Delete project</b> instead.",
       "<b>Bottom player follows your accent.</b> The playing bar's border (and its play button, seek bar and glows) now takes your Appearance accent instead of staying stuck on green."
     ]
   },
   {
-    version: "v30.8.12 â€” Messages tidy-up", date: "15 Dec 2026",
+    version: "v30.8.12 — Messages tidy-up", date: "15 Dec 2026",
     items: [
-      "<b>Delete a conversation.</b> Every conversation row and every open chat now has a Delete button â€” it removes the chat from <i>your</i> list and clears its badge (per-user, on this browser). The other person keeps their copy, and if they message you again the chat comes back. Your old message-to-yourself thread shows as \u201cYou (old self-chat)\u201d â€” tap Ã— Delete on it once and it clears.",
+      "<b>Delete a conversation.</b> Every conversation row and every open chat now has a Delete button — it removes the chat from <i>your</i> list and clears its badge (per-user, on this browser). The other person keeps their copy, and if they message you again the chat comes back. Your old message-to-yourself thread shows as \u201cYou (old self-chat)\u201d — tap × Delete on it once and it clears.",
       "<b>The Messages badge clears properly now.</b> Opening a chat marks it read against the message's own timestamp, so the count drops straight away instead of sticking after you have read everything.",
-      "<b>Real profile pictures and names in Messages.</b> Conversation rows lead with the person's photo (initials only when they have none) and their display name with @handle underneath â€” no more raw emails, and no mystery initial bubbles while profiles are still loading.",
+      "<b>Real profile pictures and names in Messages.</b> Conversation rows lead with the person's photo (initials only when they have none) and their display name with @handle underneath — no more raw emails, and no mystery initial bubbles while profiles are still loading.",
       "<b>Verified tick sits closer.</b> The blue check now hugs the display name instead of floating off to its right."
     ]
   },
   {
-    version: "v30.8 â€” Profile picture saves fixed (main account)", date: "13 Dec 2026",
+    version: "v30.8 — Profile picture saves fixed (main account)", date: "13 Dec 2026",
     items: [
-      "<b>Display names can repeat now.</b> Only the <b>@handle</b> is unique â€” like Instagram and X, two members can share a display name and their @handles tell them apart. The old \u201cname already taken\u201d block on Save profile is gone (the empty-name, too-long and no-@ guards stay).",
-      "<b>Banner crop + resizer.</b> Edit profile â†’ Banner now has a <b>Frame</b> slider and a draggable preview: drag to move the picture in the frame, slide to zoom/resize it. Your framing saves with your profile and shows the same on your own and your public profile â€” tune your CURRENT banner without re-uploading. (And the stray uniqueness helper line under Display name is gone too â€” names can repeat, @handles can't.)",
-      "<b>Banners come out crisp now.</b> Banner uploads were being shrunk to 1200px on the long side and re-saved at lower quality, so on wide screens the browser had to stretch that small file back up â€” the pixelated look. Banners now upload at up to 2560px at higher quality, so the browser downscales a sharp image instead of upscaling a soft one. Re-upload your banner once to get the sharper version; your current banner stays as it is until you replace it.",
-      "<b>Profiles always show your @handle.</b> The old â€œShow email under my nameâ€ setting is gone â€” your @handle sits under your display name for everyone, and your email stays private.",
-      "<b>â€œNot allowedâ€ on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rulesâ€™ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way â€” your @handle, cooldown and reclaim hold are unchanged."
+      "<b>Display names can repeat now.</b> Only the <b>@handle</b> is unique — like Instagram and X, two members can share a display name and their @handles tell them apart. The old \u201cname already taken\u201d block on Save profile is gone (the empty-name, too-long and no-@ guards stay).",
+      "<b>Banner crop + resizer.</b> Edit profile → Banner now has a <b>Frame</b> slider and a draggable preview: drag to move the picture in the frame, slide to zoom/resize it. Your framing saves with your profile and shows the same on your own and your public profile — tune your CURRENT banner without re-uploading. (And the stray uniqueness helper line under Display name is gone too — names can repeat, @handles can't.)",
+      "<b>Banners come out crisp now.</b> Banner uploads were being shrunk to 1200px on the long side and re-saved at lower quality, so on wide screens the browser had to stretch that small file back up — the pixelated look. Banners now upload at up to 2560px at higher quality, so the browser downscales a sharp image instead of upscaling a soft one. Re-upload your banner once to get the sharper version; your current banner stays as it is until you replace it.",
+      "<b>Profiles always show your @handle.</b> The old “Show email under my name” setting is gone — your @handle sits under your display name for everyone, and your email stays private.",
+      "<b>“Not allowed” on Save profile fixed.</b> Saving your profile (e.g. after uploading a new picture) was being denied on the main account: the save re-sent the @handle clock stamps, and when a stored stamp is a Timestamp instead of a plain number the rules’ identical-check failed and rejected the whole save. Same-handle saves no longer touch the clock at all, and the stamps are read tolerantly either way — your @handle, cooldown and reclaim hold are unchanged."
     ]
   },
   {
-    version: "v30.7 â€” Phantom underline gone, profile wording fixed", date: "13 Dec 2026",
+    version: "v30.7 — Phantom underline gone, profile wording fixed", date: "13 Dec 2026",
     items: [
-      "<b>No more mystery underline on other people's profiles.</b> Names and avatars carried a faint dashed underline at all times, so they looked permanently hovered when you viewed someone else's account. The dash was also the only hint those names were links â€” now the <b>display name and avatar open the profile on tap</b>, and the underline only shows while you hover or tab to them.",
-      "<b>Profile wording now says members, not teammates.</b> The header reads â€œWhat other members see when they find youâ€, with the same swap in the composer hint and the profile popover. Makes sense for an invite-only pool, not just a crew."
+      "<b>No more mystery underline on other people's profiles.</b> Names and avatars carried a faint dashed underline at all times, so they looked permanently hovered when you viewed someone else's account. The dash was also the only hint those names were links — now the <b>display name and avatar open the profile on tap</b>, and the underline only shows while you hover or tab to them.",
+      "<b>Profile wording now says members, not teammates.</b> The header reads “What other members see when they find you”, with the same swap in the composer hint and the profile popover. Makes sense for an invite-only pool, not just a crew."
     ]
   },
   {
-    version: "v30.6 â€” Reshares open the post, comments pop right there, Settings is a centred popup", date: "13 Dec 2026",
+    version: "v30.6 — Reshares open the post, comments pop right there, Settings is a centred popup", date: "13 Dec 2026",
     items: [
-      "<b>Old reshares open the original post now, too.</b> Reshares made before the original's id was stored used to fall back to the author's profile page â€” tap the box, the avatar or the display name and the <b>original post popup</b> opens instead. Their like/comment buttons work live on the original as well, with real counts. New reshares already carried the id, so they were unaffected.",
-      "<b>Comment buttons open the comments in place.</b> The ðŸ’¬ button on a reshare (and on any post) now opens the thread <b>inside that card</b> â€” scoped to the card you tapped, so two copies of the same post on one page no longer fight over which panel opens. Replying still posts to the original.",
-      "<b>Settings is a centred popup again.</b> Pill â†’ <b>Settings</b> opens a proper centred modal over whatever page you are on â€” Close âœ•, Escape or a tap on the dark backdrop dismisses it, and the page underneath never goes away. Same controls (app + avatar accent, typeface, display, notifications), same instant saves.",
-      "<b>Notifications box: border gone.</b> The bell panel drops its bright outline for a cleaner look â€” the shadow still lifts it off the page, and the accent now shows through the unread rows and icons instead."
+      "<b>Old reshares open the original post now, too.</b> Reshares made before the original's id was stored used to fall back to the author's profile page — tap the box, the avatar or the display name and the <b>original post popup</b> opens instead. Their like/comment buttons work live on the original as well, with real counts. New reshares already carried the id, so they were unaffected.",
+      "<b>Comment buttons open the comments in place.</b> The 💬 button on a reshare (and on any post) now opens the thread <b>inside that card</b> — scoped to the card you tapped, so two copies of the same post on one page no longer fight over which panel opens. Replying still posts to the original.",
+      "<b>Settings is a centred popup again.</b> Pill → <b>Settings</b> opens a proper centred modal over whatever page you are on — Close ✕, Escape or a tap on the dark backdrop dismisses it, and the page underneath never goes away. Same controls (app + avatar accent, typeface, display, notifications), same instant saves.",
+      "<b>Notifications box: border gone.</b> The bell panel drops its bright outline for a cleaner look — the shadow still lifts it off the page, and the accent now shows through the unread rows and icons instead."
     ]
   },
   {
-    version: "v30.5 â€” Settings is a page, reshares are live, colour picker actually picks", date: "13 Dec 2026",
+    version: "v30.5 — Settings is a page, reshares are live, colour picker actually picks", date: "13 Dec 2026",
     items: [
-      "<b>Settings is a real page now</b> â€” pill â†’ <b>Settings</b> takes you to <code>#/settings</code> instead of a cramped pop-up. Same controls (accents, typeface, display, notifications), all still saving instantly to your account, but with room to breathe and a proper back link. The dropdown row is a normal link now, so the page is bookmarkable and survives a refresh.",
-      "<b>Notifications box follows your accent</b> â€” the bell panel (and the player bar, seek tracks and upload bars that read the same accent var) now recolour with your app accent live. They were pinned to the default lime because they read a CSS variable the accent setter never wrote; fixed at the source for every screen at once.",
-      "<b>The preset grid and hue ring pick colours again</b> â€” the 144 cells and the 36-step hue row under the top-6 swatches were silently doing nothing (the <code>app:</code>/<code>avatar:</code> prefix on the colour was being fed to the hex parser, which rejected it). Both pickers â€” app accent and avatar accent â€” now apply, ring the current cell and save, exactly like the top-6 row always did.",
-      "<b>Reshares show the real thing</b> â€” the quoted box now carries the original post's <b>live like and comment counts</b> (no more â€œlikes & comments live on the originalâ€), its <b>Play button is visible and plays</b> in the bottom player, and its <b>like/comment buttons act on the original</b> right there on the reshare. Counts stay in step everywhere â€” like from a reshare and the original ticks up too. Tapping the <b>avatar or the display name</b> on a reshare opens the original post's popup page, same as tapping the post itself; the email text is gone, it's display name over @handle."
+      "<b>Settings is a real page now</b> — pill → <b>Settings</b> takes you to <code>#/settings</code> instead of a cramped pop-up. Same controls (accents, typeface, display, notifications), all still saving instantly to your account, but with room to breathe and a proper back link. The dropdown row is a normal link now, so the page is bookmarkable and survives a refresh.",
+      "<b>Notifications box follows your accent</b> — the bell panel (and the player bar, seek tracks and upload bars that read the same accent var) now recolour with your app accent live. They were pinned to the default lime because they read a CSS variable the accent setter never wrote; fixed at the source for every screen at once.",
+      "<b>The preset grid and hue ring pick colours again</b> — the 144 cells and the 36-step hue row under the top-6 swatches were silently doing nothing (the <code>app:</code>/<code>avatar:</code> prefix on the colour was being fed to the hex parser, which rejected it). Both pickers — app accent and avatar accent — now apply, ring the current cell and save, exactly like the top-6 row always did.",
+      "<b>Reshares show the real thing</b> — the quoted box now carries the original post's <b>live like and comment counts</b> (no more “likes & comments live on the original”), its <b>Play button is visible and plays</b> in the bottom player, and its <b>like/comment buttons act on the original</b> right there on the reshare. Counts stay in step everywhere — like from a reshare and the original ticks up too. Tapping the <b>avatar or the display name</b> on a reshare opens the original post's popup page, same as tapping the post itself; the email text is gone, it's display name over @handle."
     ]
   },
   {
-    version: "v30.3 â€” Reshares open the post, post popups, first @ change free", date: "13 Dec 2026",
+    version: "v30.3 — Reshares open the post, post popups, first @ change free", date: "13 Dec 2026",
     items: [
-      "<b>Reshares are real now</b> â€” tap anywhere on a reshared box and the <b>original post</b> opens in its own popup page. The dead â€œOpen originalâ€ button is gone. Inside a reshare you can also <b>Play</b> (now wired to the bottom player), <b>like the original</b>, and <b>open its comments and reply</b> â€” all without leaving the page you are on.",
-      "<b>Post pages</b> â€” click any post (feed, profile, or a reshare) and it opens as a little page: the full post up top, its comments right underneath, like/comment/reshare working as usual. <b>View on profile â†“</b> jumps you to that post in the list.",
-      "<b>Cleaner reshares</b> â€” one verified tick (the double-badge glitch is gone), with the <b>display name on top and @handle underneath</b>. Comments also no longer sit on â€œLoading commentsâ€¦â€ â€” an empty thread says <b>No comments yet</b> straight away.",
-      "<b>Colour picker fixed</b> â€” the 36 presets and the hue row under More coloursâ€¦ actually pick now, for both the <b>app accent</b> and <b>avatar accent</b>. The row of 6 quick colours keeps its ring in sync.",
-      "<b>Your first @ change is free</b> â€” the seeded starter handle (like @mdnightmusic) never locks you out: pick your real @ (like @mdnight) whenever you like, even if an old clock is showing. After that first pick, the 30-day rule runs as before â€” and changing back to your last @ inside its 30-day hold is still always allowed."
+      "<b>Reshares are real now</b> — tap anywhere on a reshared box and the <b>original post</b> opens in its own popup page. The dead “Open original” button is gone. Inside a reshare you can also <b>Play</b> (now wired to the bottom player), <b>like the original</b>, and <b>open its comments and reply</b> — all without leaving the page you are on.",
+      "<b>Post pages</b> — click any post (feed, profile, or a reshare) and it opens as a little page: the full post up top, its comments right underneath, like/comment/reshare working as usual. <b>View on profile ↓</b> jumps you to that post in the list.",
+      "<b>Cleaner reshares</b> — one verified tick (the double-badge glitch is gone), with the <b>display name on top and @handle underneath</b>. Comments also no longer sit on “Loading comments…” — an empty thread says <b>No comments yet</b> straight away.",
+      "<b>Colour picker fixed</b> — the 36 presets and the hue row under More colours… actually pick now, for both the <b>app accent</b> and <b>avatar accent</b>. The row of 6 quick colours keeps its ring in sync.",
+      "<b>Your first @ change is free</b> — the seeded starter handle (like @mdnightmusic) never locks you out: pick your real @ (like @mdnight) whenever you like, even if an old clock is showing. After that first pick, the 30-day rule runs as before — and changing back to your last @ inside its 30-day hold is still always allowed."
     ]
   },
   {
-    version: "v30.1 â€” @handles change once every 30 days (old @ held for you)", date: "13 Dec 2026",
+    version: "v30.1 — @handles change once every 30 days (old @ held for you)", date: "13 Dec 2026",
     items: [
-      "<b>@handles: 30-day change clock</b> â€” you can change your @handle <b>once every 30 days</b>. Edit profile warns you live, a second Save tap confirms, and the countdown is enforced in Firestore too (not just the page). Your seeded starter handle starts no clock, so your first manual change is immediate.",
-      "<b>Your old @ is held for you</b> â€” the handle you change away from stays locked to you for <b>30 days</b>: nobody else can take an untaken @ while a hold is live, and you can change <b>back</b> inside that window even on cooldown. Reclaiming counts as a change (fresh 30-day lock, and the handle you just gave up becomes held in turn). After 30 days, held handles free up for anyone."
+      "<b>@handles: 30-day change clock</b> — you can change your @handle <b>once every 30 days</b>. Edit profile warns you live, a second Save tap confirms, and the countdown is enforced in Firestore too (not just the page). Your seeded starter handle starts no clock, so your first manual change is immediate.",
+      "<b>Your old @ is held for you</b> — the handle you change away from stays locked to you for <b>30 days</b>: nobody else can take an untaken @ while a hold is live, and you can change <b>back</b> inside that window even on cooldown. Reclaiming counts as a change (fresh 30-day lock, and the handle you just gave up becomes held in turn). After 30 days, held handles free up for anyone."
     ]
   },
   {
-    version: "v30 â€” Settings dropdown, your accent, clickable reshares", date: "13 Dec 2026",
+    version: "v30 — Settings dropdown, your accent, clickable reshares", date: "13 Dec 2026",
     items: [
-      "<b>Settings top-right, finally</b> â€” click your name pill and there's a proper âš™ <b>Settings</b> row. It holds <b>App accent</b>, <b>Avatar accent</b>, and <b>Notifications</b> (moved here from Edit profile â€” still saves with the profile down below).",
-      "<b>Recolour the whole site</b> â€” App accent paints every acid-lime highlight (nav, buttons, players, the brand). Pick a swatch or tap <b>Customâ€¦</b> for any colour. Default is the house lime <code>#c8ff16</code>.",
-      "<b>Avatar accent, decoupled</b> â€” by default your initials bubble <b>follows the app accent</b>. Hand-pick an avatar colour (any swatch or Customâ€¦) and it locks: changing the app accent from then on leaves your avatar alone. Hit <b>Follow app</b> to re-link it.",
-      "<b>Reshares you can tap</b> â€” the quoted post box inside a reshare now opens the <b>original post</b> (scrolls to it, highlights it). Names show as <b>Display name + @handle</b> instead of the bare email, and reshares made from now on remember the original post. Old reshares still open the author's profile; if the original was deleted, the box says so instead of lying.",
-      "<b>Settings, expanded</b> â€” besides the accents you get <b>Notifications</b> toggles, <b>Reduce motion</b>, <b>Compact posts</b>, <b>Hide emails on posts</b>, <b>Confirm deletes</b>, and <b>which tab your profile opens on</b>. Everything saves to your account instantly and follows you across devices.",
-      "<b>Font changer</b> â€” Settings â†’ Typeface: Space Grotesk (house default), System, Inter, JetBrains Mono, Archivo, Sora, DM Sans or Syne â€” previewed live as you tap, applied site-wide.",
-      "<b>@handles, Instagram rules</b> â€” Edit profile now has an <b>@ Handle</b> field: lowercase letters, numbers, _ and . only, 3â€“30 chars, no spaces, unique to you. It's shown on bylines, reshares and the pill; your display name stays the pretty stage name. Everyone starts with their email local-part â€” claim yours before someone else does. (v30.1 adds the 30-day clock: one change per 30 days, old handle held for reclaim.)"
+      "<b>Settings top-right, finally</b> — click your name pill and there's a proper ⚙ <b>Settings</b> row. It holds <b>App accent</b>, <b>Avatar accent</b>, and <b>Notifications</b> (moved here from Edit profile — still saves with the profile down below).",
+      "<b>Recolour the whole site</b> — App accent paints every acid-lime highlight (nav, buttons, players, the brand). Pick a swatch or tap <b>Custom…</b> for any colour. Default is the house lime <code>#c8ff16</code>.",
+      "<b>Avatar accent, decoupled</b> — by default your initials bubble <b>follows the app accent</b>. Hand-pick an avatar colour (any swatch or Custom…) and it locks: changing the app accent from then on leaves your avatar alone. Hit <b>Follow app</b> to re-link it.",
+      "<b>Reshares you can tap</b> — the quoted post box inside a reshare now opens the <b>original post</b> (scrolls to it, highlights it). Names show as <b>Display name + @handle</b> instead of the bare email, and reshares made from now on remember the original post. Old reshares still open the author's profile; if the original was deleted, the box says so instead of lying.",
+      "<b>Settings, expanded</b> — besides the accents you get <b>Notifications</b> toggles, <b>Reduce motion</b>, <b>Compact posts</b>, <b>Hide emails on posts</b>, <b>Confirm deletes</b>, and <b>which tab your profile opens on</b>. Everything saves to your account instantly and follows you across devices.",
+      "<b>Font changer</b> — Settings → Typeface: Space Grotesk (house default), System, Inter, JetBrains Mono, Archivo, Sora, DM Sans or Syne — previewed live as you tap, applied site-wide.",
+      "<b>@handles, Instagram rules</b> — Edit profile now has an <b>@ Handle</b> field: lowercase letters, numbers, _ and . only, 3–30 chars, no spaces, unique to you. It's shown on bylines, reshares and the pill; your display name stays the pretty stage name. Everyone starts with their email local-part — claim yours before someone else does. (v30.1 adds the 30-day clock: one change per 30 days, old handle held for reclaim.)"
     ]
   },
   {
-    version: "v29 â€” Uploads work on every account, not just the owner's", date: "13 Dec 2026",
+    version: "v29 — Uploads work on every account, not just the owner's", date: "13 Dec 2026",
     items: [
-      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> â€” non-admin accounts (like khaylym condon) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed â€” and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require."
+      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> — non-admin accounts (like khaylym condon) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed — and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require."
     ]
   },
   {
-    version: "v28 â€” Verified tick shows on your own profile", date: "13 Dec 2026",
+    version: "v28 — Verified tick shows on your own profile", date: "13 Dec 2026",
     items: [
-      "<b>Your blue tick is back on your own views</b> â€” a verified non-admin account (like khaylym condon) wasn't seeing its tick on its own profile page, top-right pill, or Edit profile, even though everyone else could see it. Sign-in was stripping the tick out of what the page renders from. Fixed: the tick now survives sign-in everywhere it should â€” no re-verifying needed."
+      "<b>Your blue tick is back on your own views</b> — a verified non-admin account (like khaylym condon) wasn't seeing its tick on its own profile page, top-right pill, or Edit profile, even though everyone else could see it. Sign-in was stripping the tick out of what the page renders from. Fixed: the tick now survives sign-in everywhere it should — no re-verifying needed."
     ]
   },
   {
-    version: "v27 â€” Profile spacing + clean Singles tiles", date: "13 Dec 2026",
+    version: "v27 — Profile spacing + clean Singles tiles", date: "13 Dec 2026",
     items: [
-      "<b>Edit profile no longer touches the border</b> â€” the button rows under your stats (and on other people's profiles) used a popup-only padding class, so they sat flush against the card edge. They have their own in-page padding now, aligned with the stat tiles above them.",
-      "<b>Singles tiles rebuilt</b> â€” the meta line (5.3 MB Â· 7h) was accidentally styled like a stat tile (border box), and the play button dangled loose under the text. Tiles now show cover, a round play button on the cover, clean title + mono meta, and a full-width Delete single. Tapping play still opens the slim bottom player, cover included."
+      "<b>Edit profile no longer touches the border</b> — the button rows under your stats (and on other people's profiles) used a popup-only padding class, so they sat flush against the card edge. They have their own in-page padding now, aligned with the stat tiles above them.",
+      "<b>Singles tiles rebuilt</b> — the meta line (5.3 MB · 7h) was accidentally styled like a stat tile (border box), and the play button dangled loose under the text. Tiles now show cover, a round play button on the cover, clean title + mono meta, and a full-width Delete single. Tapping play still opens the slim bottom player, cover included."
     ]
   },
   {
-    version: "v26 â€” Ghost singles exorcised, real deletes reach Storage", date: "13 Dec 2026",
+    version: "v26 — Ghost singles exorcised, real deletes reach Storage", date: "13 Dec 2026",
     items: [
-      "<b>Deleted songs stop haunting your Singles tab</b> â€” Singles/Posts were two separate copies of a song, and deleting one left the other alive. Now they're linked: posting a song creates ONE single+post pair, and deleting either removes both. Those three â€œOFF THE METERâ€ zombies are its leftovers â€” hit <b>Delete single</b> on the tile (your profile â†’ Singles) and they're gone for good.",
-      "<b>Delete means delete â€” files included</b> â€” removing a single/post, a project song, a project cover, or replacing/removing your profile pic or banner now deletes the actual file from Storage too. Anything still referenced elsewhere (a reshare, a published single, the project file) is kept, so nothing on screen can break."
+      "<b>Deleted songs stop haunting your Singles tab</b> — Singles/Posts were two separate copies of a song, and deleting one left the other alive. Now they're linked: posting a song creates ONE single+post pair, and deleting either removes both. Those three “OFF THE METER” zombies are its leftovers — hit <b>Delete single</b> on the tile (your profile → Singles) and they're gone for good.",
+      "<b>Delete means delete — files included</b> — removing a single/post, a project song, a project cover, or replacing/removing your profile pic or banner now deletes the actual file from Storage too. Anything still referenced elsewhere (a reshare, a published single, the project file) is kept, so nothing on screen can break."
     ]
   },
   {
-    version: "v25 â€” Target edit button finally wired", date: "13 Dec 2026",
+    version: "v25 — Target edit button finally wired", date: "13 Dec 2026",
     items: [
-      "<b>âœŽ edit by the track target works now</b> â€” owners get the Min/Max form, editors get Suggest. v24's fix never actually ran: one line referenced a variable outside its block, so the button's wiring threw on every page load. Fixed at the root, plus the click handler now lives on the wrapper so repaints can't un-wire it."
+      "<b>✎ edit by the track target works now</b> — owners get the Min/Max form, editors get Suggest. v24's fix never actually ran: one line referenced a variable outside its block, so the button's wiring threw on every page load. Fixed at the root, plus the click handler now lives on the wrapper so repaints can't un-wire it."
     ]
   },
   {
-    version: "v24 â€” Team invite box fixed", date: "13 Dec 2026",
+    version: "v24 — Team invite box fixed", date: "13 Dec 2026",
     items: [
-      "<b>Team invite box clicks properly now</b> â€” the teammate email field and Editor/Viewer dropdown no longer flick on/off when you click them. The Team card was repainting itself in a loop and destroying the input mid-click; it loads profiles once now, and keeps anything you've typed if a snapshot repaints mid-edit."
+      "<b>Team invite box clicks properly now</b> — the teammate email field and Editor/Viewer dropdown no longer flick on/off when you click them. The Team card was repainting itself in a loop and destroying the input mid-click; it loads profiles once now, and keeps anything you've typed if a snapshot repaints mid-edit."
     ]
   },
   {
-    version: "v23 â€” Tip box gone, dead-click fix", date: "13 Dec 2026",
+    version: "v23 — Tip box gone, dead-click fix", date: "13 Dec 2026",
     items: [
-      "<b>Projects tip box removed</b> â€” the hint under the create form is gone; <b>LOAD EXAMPLE DEMO</b> still sits below it, so nothing's lost.",
-      "<b>Invite box clickable again</b> â€” an invisible leftover popup layer could sit over the top of tall pages swallowing clicks. v23 sweeps any leftover layer on page change, so bottom-of-page fields stay reachable."
+      "<b>Projects tip box removed</b> — the hint under the create form is gone; <b>LOAD EXAMPLE DEMO</b> still sits below it, so nothing's lost.",
+      "<b>Invite box clickable again</b> — an invisible leftover popup layer could sit over the top of tall pages swallowing clicks. v23 sweeps any leftover layer on page change, so bottom-of-page fields stay reachable."
     ]
   },
   {
-    version: "v22 â€” Labelled file pickers, profile tracker dissolves at 100%", date: "13 Dec 2026",
+    version: "v22 — Labelled file pickers, profile tracker dissolves at 100%", date: "13 Dec 2026",
     items: [
-      "<b>Song post + Singles pickers are labelled now</b> â€” the top Choose file reads <b>â™ª Song file (MP3)</b> and the second reads <b>â–£ Cover art (image, optional)</b>, so you can tell them apart at a glance. No more guessing which is which.",
-      "<b>Profile complete dissolves at 100% â€” for good</b> â€” the moment all 6 fields are filled, the tracker vanishes from your profile page, your top-right pill menu and the editor. Removing your banner later won't bring it back: once you've hit 100% it's done."
+      "<b>Song post + Singles pickers are labelled now</b> — the top Choose file reads <b>♪ Song file (MP3)</b> and the second reads <b>▣ Cover art (image, optional)</b>, so you can tell them apart at a glance. No more guessing which is which.",
+      "<b>Profile complete dissolves at 100% — for good</b> — the moment all 6 fields are filled, the tracker vanishes from your profile page, your top-right pill menu and the editor. Removing your banner later won't bring it back: once you've hit 100% it's done."
     ]
   },
   {
-    version: "v21 â€” Other people's public notes fixed, slim play button, profile counter unstuck", date: "13 Dec 2026",
+    version: "v21 — Other people's public notes fixed, slim play button, profile counter unstuck", date: "13 Dec 2026",
     items: [
-      "<b>Public notes on other people's profiles work again</b> â€” the tab now reads the public lane and filters to that person, instead of asking Firestore for notes it couldn't prove you may list (the red â€œNot allowedâ€ you saw on everyone else's profile).",
-      "<b>Song Files play button slimmed way down</b> â€” the chunky circle is now a small inline â–¶ sitting on the title line, no more bulky blob in the file row.",
-      "<b>Profile completeness actually moves now</b> â€” the meter was stuck at 83% because pasted image URLs that didn't start with https:// were silently saved as empty. Typed values now stick, and the counter counts what you actually filled in.",
-      "<b>No more Notify Me on your own profile</b> â€” mute toggles live on each person's profile (and Edit profile â†’ Notifications), not on yours."
+      "<b>Public notes on other people's profiles work again</b> — the tab now reads the public lane and filters to that person, instead of asking Firestore for notes it couldn't prove you may list (the red “Not allowed” you saw on everyone else's profile).",
+      "<b>Song Files play button slimmed way down</b> — the chunky circle is now a small inline ▶ sitting on the title line, no more bulky blob in the file row.",
+      "<b>Profile completeness actually moves now</b> — the meter was stuck at 83% because pasted image URLs that didn't start with https:// were silently saved as empty. Typed values now stick, and the counter counts what you actually filled in.",
+      "<b>No more Notify Me on your own profile</b> — mute toggles live on each person's profile (and Edit profile → Notifications), not on yours."
     ]
   },
   {
-    version: "v20 â€” Clickable followers, upload bar that clears, slim Song files", date: "13 Dec 2026",
+    version: "v20 — Clickable followers, upload bar that clears, slim Song files", date: "13 Dec 2026",
     items: [
-      "<b>Follower / following counts are clickable everywhere</b> â€” on your profile AND other people's. They open a list (Followers / Following tabs) and tapping a person opens their profile. Your Followers tab opens the same list.",
-      "<b>The upload bar clears for real now</b> â€” when idle the bottom bar hides itself completely (it used to linger as an empty shell), its âœ• actually dismisses it, and a late timer can never resurrect it after a cover or MP3 upload.",
-      "<b>Song files card: one dropdown drives it</b> â€” pick a track and the card shows that track's file (slim row, no cover art beside it): â–¶ beside the title, Publish as single / Remove file. The pick sticks through re-renders, and uploads attach to whatever track is picked. (The old per-file Coverâ€¦ button is gone in v21 â€” covers live on the project and on posted singles now.)"
+      "<b>Follower / following counts are clickable everywhere</b> — on your profile AND other people's. They open a list (Followers / Following tabs) and tapping a person opens their profile. Your Followers tab opens the same list.",
+      "<b>The upload bar clears for real now</b> — when idle the bottom bar hides itself completely (it used to linger as an empty shell), its ✕ actually dismisses it, and a late timer can never resurrect it after a cover or MP3 upload.",
+      "<b>Song files card: one dropdown drives it</b> — pick a track and the card shows that track's file (slim row, no cover art beside it): ▶ beside the title, Publish as single / Remove file. The pick sticks through re-renders, and uploads attach to whatever track is picked. (The old per-file Cover… button is gone in v21 — covers live on the project and on posted singles now.)"
     ]
   },
   {
-    version: "v19 â€” Play buttons by titles, covers that stay put", date: "13 Dec 2026",
+    version: "v19 — Play buttons by titles, covers that stay put", date: "13 Dec 2026",
     items: [
-      "<b>No more player blocks in the tracklist</b> â€” the big full-width player under a track is gone. Tracks with a song file attached now show a small â–¶ right beside the title; pressing it plays in the slim player at the bottom of the screen.",
-      "<b>Song files all in one card</b> â€” Coverâ€¦ / Publish as single / Remove file moved into the Song files card below the table, for attached and standalone files alike.",
-      "<b>Project covers fix</b> â€” uploading a cover now shows instantly (no refresh), and Save cover can only ever save a real URL â€” an empty box just hints and changes nothing. Removing still has its own button."
+      "<b>No more player blocks in the tracklist</b> — the big full-width player under a track is gone. Tracks with a song file attached now show a small ▶ right beside the title; pressing it plays in the slim player at the bottom of the screen.",
+      "<b>Song files all in one card</b> — Cover… / Publish as single / Remove file moved into the Song files card below the table, for attached and standalone files alike.",
+      "<b>Project covers fix</b> — uploading a cover now shows instantly (no refresh), and Save cover can only ever save a real URL — an empty box just hints and changes nothing. Removing still has its own button."
     ]
   },
   {
-    version: "v18 â€” One player, fixed covers, per-person mutes", date: "13 Dec 2026",
+    version: "v18 — One player, fixed covers, per-person mutes", date: "13 Dec 2026",
     items: [
-      "<b>Project covers no longer vanish</b> â€” hitting Save cover with an empty URL box used to wipe the cover. Now Save only saves a real URL (or an upload), and removing a cover has its own explicit <b>Remove cover</b> button.",
-      "<b>One player at the bottom</b> â€” songs in projects and singles on profiles now show a small â–¶ button beside the title. Press it and a slim player bar appears at the bottom of the screen and keeps playing while you navigate. The ugly white rectangle around the scrubber is gone everywhere.",
-      "<b>Mute people individually</b> â€” on anyone's profile, next to Follow, hit <b>ðŸ”• Muted</b> and you stop getting post alerts from them only. Unmute the same way, or from Edit profile â†’ Notifications â†’ Muted people. Your global notification types still apply on top."
+      "<b>Project covers no longer vanish</b> — hitting Save cover with an empty URL box used to wipe the cover. Now Save only saves a real URL (or an upload), and removing a cover has its own explicit <b>Remove cover</b> button.",
+      "<b>One player at the bottom</b> — songs in projects and singles on profiles now show a small ▶ button beside the title. Press it and a slim player bar appears at the bottom of the screen and keeps playing while you navigate. The ugly white rectangle around the scrubber is gone everywhere.",
+      "<b>Mute people individually</b> — on anyone's profile, next to Follow, hit <b>🔕 Muted</b> and you stop getting post alerts from them only. Unmute the same way, or from Edit profile → Notifications → Muted people. Your global notification types still apply on top."
     ]
   },
   {
-    version: "v17 â€” Storage uploads fixed properly + scrubber softened", date: "13 Dec 2026",
+    version: "v17 — Storage uploads fixed properly + scrubber softened", date: "13 Dec 2026",
     items: [
-      "<b>Project covers, songs, profile pic + banner uploads fixed</b> â€” the Storage rules are rewritten owner-first: your site-owner account now passes with NO database lookup, so the allowlist/project checks can never trip you up again..",
-      "<b>Player scrubber cleaned up</b> â€” the white rectangle around the seek thumb is gone; just a clean white dot on the acid bar.",
-      "<b>Profile counter fixed</b> â€” the completeness meter now moves when you fill the last field (it was stuck at 83% while the upload itself was failing)."
+      "<b>Project covers, songs, profile pic + banner uploads fixed</b> — the Storage rules are rewritten owner-first: your site-owner account now passes with NO database lookup, so the allowlist/project checks can never trip you up again..",
+      "<b>Player scrubber cleaned up</b> — the white rectangle around the seek thumb is gone; just a clean white dot on the acid bar.",
+      "<b>Profile counter fixed</b> — the completeness meter now moves when you fill the last field (it was stuck at 83% while the upload itself was failing)."
     ]
   },
   {
-    version: "v16 â€” Storage uploads fixed + player revamp", date: "13 Dec 2026",
+    version: "v16 — Storage uploads fixed + player revamp", date: "13 Dec 2026",
     items: [
-      "<b>Project covers and song uploads fixed</b> â€” the Storage rules now check your email case-insensitively and let the site owner upload to project covers/songs without tripping a membership lookup..",
-      "<b>Player revamped</b> â€” softer pill player that blends into profile cards (no more black block), centered SVG play/mute icons, and a thin acid seek bar."
+      "<b>Project covers and song uploads fixed</b> — the Storage rules now check your email case-insensitively and let the site owner upload to project covers/songs without tripping a membership lookup..",
+      "<b>Player revamped</b> — softer pill player that blends into profile cards (no more black block), centered SVG play/mute icons, and a thin acid seek bar."
     ]
   },
   {
-    version: "v15 â€” Profile menu fixed + clearer upload errors", date: "13 Dec 2026",
+    version: "v15 — Profile menu fixed + clearer upload errors", date: "13 Dec 2026",
     items: [
-      "<b>Profile pill works again</b> â€” clicking your name top-right now opens the dropdown (Edit profile, View public profile, What's New, Sign out). It was missing its click wiring in v14.",
-      "<b>Upload errors say the real reason</b> â€” Storage failures now name the cause: rules not published, not signed in, or no bucket yet.."
+      "<b>Profile pill works again</b> — clicking your name top-right now opens the dropdown (Edit profile, View public profile, What's New, Sign out). It was missing its click wiring in v14.",
+      "<b>Upload errors say the real reason</b> — Storage failures now name the cause: rules not published, not signed in, or no bucket yet.."
     ]
   },
   {
-    version: "v14 â€” Follow, notifications + upload fixes", date: "13 Dec 2026",
+    version: "v14 — Follow, notifications + upload fixes", date: "13 Dec 2026",
     items: [
-      "<b>Follow people</b> â€” Follow / Following buttons on profiles, plus Followers and Following counts. Anyone you follow shows in a <b>Followers</b> tab on your profile.",
-      "<b>Notification bell</b> â€” the bell up top counts unread alerts: new posts from people you follow, followers, likes, comments and reshares. Click it to read them all.",
-      "<b>Your inbox, your rules</b> â€” Edit profile â†’ Notifications: switch each type on or off â€” or mute everything. Changes apply straight away.",
-      "<b>Uploads fixed</b> â€” the progress bar is now one global bar that always clears (with your error shown if something fails). No more stuck at 0% or 100%.",
-      "<b>Project covers on your list</b> â€” your project cover now sits beside the project name on the Projects page, and the track target (10â€“12) is editable on the project page.",
-      "<b>Themed player</b> â€” audio players are now dark underground instead of the bright white browser default."
+      "<b>Follow people</b> — Follow / Following buttons on profiles, plus Followers and Following counts. Anyone you follow shows in a <b>Followers</b> tab on your profile.",
+      "<b>Notification bell</b> — the bell up top counts unread alerts: new posts from people you follow, followers, likes, comments and reshares. Click it to read them all.",
+      "<b>Your inbox, your rules</b> — Edit profile → Notifications: switch each type on or off — or mute everything. Changes apply straight away.",
+      "<b>Uploads fixed</b> — the progress bar is now one global bar that always clears (with your error shown if something fails). No more stuck at 0% or 100%.",
+      "<b>Project covers on your list</b> — your project cover now sits beside the project name on the Projects page, and the track target (10–12) is editable on the project page.",
+      "<b>Themed player</b> — audio players are now dark underground instead of the bright white browser default."
     ]
   },
   {
-    version: "v13 â€” MP3-only uploads (for now)", date: "13 Dec 2026",
+    version: "v13 — MP3-only uploads (for now)", date: "13 Dec 2026",
     items: [
-      "<b>Song uploads are MP3-only for now</b> â€” project songs, singles and song posts accept .mp3 (up to 50 MB). Picking a WAV/FLAC/OGG now explains itself instead of failing quietly later. Files you already uploaded in any format keep playing.",
-      "<b>Playing already streams</b> â€” press play and your browser streams the file from Storage; nobody has to download the whole track first. Cover art, avatars, banners and chat attachments are unchanged."
+      "<b>Song uploads are MP3-only for now</b> — project songs, singles and song posts accept .mp3 (up to 50 MB). Picking a WAV/FLAC/OGG now explains itself instead of failing quietly later. Files you already uploaded in any format keep playing.",
+      "<b>Playing already streams</b> — press play and your browser streams the file from Storage; nobody has to download the whole track first. Cover art, avatars, banners and chat attachments are unchanged."
     ]
   },
   {
-    version: "v12 â€” Firebase Storage (real song uploads)", date: "13 Dec 2026",
+    version: "v12 — Firebase Storage (real song uploads)", date: "13 Dec 2026",
     items: [
-      "<b>Real tracks now</b> â€” song files upload to <b>Firebase Storage</b> (up to 50 MB) instead of squeezing into the database. Full-length mp3s/wavs work, with an upload progress bar. Same for singles, song posts, covers, avatar/banner and chat attachments (10 MB).",
-      "<b>Nothing breaks</b> â€” songs you uploaded in v11 (short clips) still play exactly as before; new uploads just land in Storage."
+      "<b>Real tracks now</b> — song files upload to <b>Firebase Storage</b> (up to 50 MB) instead of squeezing into the database. Full-length mp3s/wavs work, with an upload progress bar. Same for singles, song posts, covers, avatar/banner and chat attachments (10 MB).",
+      "<b>Nothing breaks</b> — songs you uploaded in v11 (short clips) still play exactly as before; new uploads just land in Storage."
     ]
   },
   {
-    version: "v11 â€” Posts, songs & cover art", date: "13 Dec 2026",
+    version: "v11 — Posts, songs & cover art", date: "13 Dec 2026",
     items: [
-      "<b>Post from your profile</b> â€” thoughts, projects and songs, right from the Profile tab. Others can like, comment and reshare them, and reshares land on their own profile.",
-      "<b>Song files in projects</b> â€” open a project and hit Upload song file: attach the audio to a track, or add it unlisted. Play it back in the project, or publish it as a <b>single</b> on your profile.",
-      "<b>Cover art everywhere</b> â€” every song can carry its own artwork, and each project gets one cover shown on its page and in your project list. Upload an image or paste a URL.",
-      "<b>Public notes on profiles</b> â€” your public notes now sit on your profile page (and everyone else's), one tap from the note itself.",
-      "<b>Polished popups</b> â€” Edit profile closes on a clean click outside again (but never mid-drag while you're selecting text), the live preview is a compact mini row, and What's New scrolls properly from the top."
+      "<b>Post from your profile</b> — thoughts, projects and songs, right from the Profile tab. Others can like, comment and reshare them, and reshares land on their own profile.",
+      "<b>Song files in projects</b> — open a project and hit Upload song file: attach the audio to a track, or add it unlisted. Play it back in the project, or publish it as a <b>single</b> on your profile.",
+      "<b>Cover art everywhere</b> — every song can carry its own artwork, and each project gets one cover shown on its page and in your project list. Upload an image or paste a URL.",
+      "<b>Public notes on profiles</b> — your public notes now sit on your profile page (and everyone else's), one tap from the note itself.",
+      "<b>Polished popups</b> — Edit profile closes on a clean click outside again (but never mid-drag while you're selecting text), the live preview is a compact mini row, and What's New scrolls properly from the top."
     ]
   },
   {
-    version: "v10 â€” Profiles you can tap, share dropdown", date: "13 Dec 2026",
+    version: "v10 — Profiles you can tap, share dropdown", date: "13 Dec 2026",
     items: [
-      "<b>Tap anyone to see their profile</b> â€” names and avatars in Friends, search, requests, chats, project teams and note authors now open that person's public profile (banner, bio, socials) with a Message button, Add friend, and â€” for admins â€” a Verify shortcut.",
-      "<b>Message sharing got a dropdown</b> â€” inside any chat, hit <b>Share</b> to pick from your projects <i>and</i> your notes in one list, then send. Note shares land as a tappable card in the chat.",
-      "<b>Verify your own account</b> â€” admins can now tick themselves (Admin â†’ Verify accounts, or straight from your profile menu). Regular members still can't grant themselves a tick â€” the rules enforce it.",
-      "<b>Main link in one place</b> â€” it was showing twice on your profile; now it lives only in the facts line at the bottom, beside location and member status.",
-      "<b>Polished panels</b> â€” What's New lost its heavy white border, and dragging text in the Edit profile modal no longer closes it by accident (a clean click outside still does)."
+      "<b>Tap anyone to see their profile</b> — names and avatars in Friends, search, requests, chats, project teams and note authors now open that person's public profile (banner, bio, socials) with a Message button, Add friend, and — for admins — a Verify shortcut.",
+      "<b>Message sharing got a dropdown</b> — inside any chat, hit <b>Share</b> to pick from your projects <i>and</i> your notes in one list, then send. Note shares land as a tappable card in the chat.",
+      "<b>Verify your own account</b> — admins can now tick themselves (Admin → Verify accounts, or straight from your profile menu). Regular members still can't grant themselves a tick — the rules enforce it.",
+      "<b>Main link in one place</b> — it was showing twice on your profile; now it lives only in the facts line at the bottom, beside location and member status.",
+      "<b>Polished panels</b> — What's New lost its heavy white border, and dragging text in the Edit profile modal no longer closes it by accident (a clean click outside still does)."
     ]
   },
   {
-    version: "v9.1 â€” Verified tick", date: "13 Dec 2026",
+    version: "v9.1 — Verified tick", date: "13 Dec 2026",
     items: [
-      "<b>Blue verified tick</b> â€” authentic accounts get a blue âœ“ beside their name everywhere (profile pill, profile page, Friends, chats, team). It's granted by an admin only, from the <b>Admin â†’ Verify accounts</b> panel â€” nobody can tick themselves.",
-      "<b>Display names</b> â€” your stage name, shown beside your blue tick. Names can repeat â€” only the @handle is unique (that came later, in v30) â€” and a name just can't be empty or contain @.",
-      "<b>Everything from v9</b> â€” real social logos, instant profile updates, Main link that actually shows, thin divider, and this panel."
+      "<b>Blue verified tick</b> — authentic accounts get a blue ✓ beside their name everywhere (profile pill, profile page, Friends, chats, team). It's granted by an admin only, from the <b>Admin → Verify accounts</b> panel — nobody can tick themselves.",
+      "<b>Display names</b> — your stage name, shown beside your blue tick. Names can repeat — only the @handle is unique (that came later, in v30) — and a name just can't be empty or contain @.",
+      "<b>Everything from v9</b> — real social logos, instant profile updates, Main link that actually shows, thin divider, and this panel."
     ]
   },
   {
-    version: "v9 â€” Profile polish", date: "13 Dec 2026",
+    version: "v9 — Profile polish", date: "13 Dec 2026",
     items: [
-      "<b>Socials are real logos now</b> â€” Instagram, TikTok, X, YouTube, SoundCloud, Spotify and website show as proper brand icons (with your @handle beside them on your profile). No more IG/TT text chips.",
-      "<b>Socials update instantly</b> â€” save your profile and the new icons (plus your Main link) appear right away. No hard refresh needed.",
-      "<b>Main link finally shows</b> â€” paste a full URL <i>or</i> a bare domain like yoursite.com; it renders as a clickable link on your profile with the real address.",
-      "<b>Thinner divider</b> â€” the heavy line under your email in the profile popover and banner is now a light hairline.",
-      "<b>This What's New panel</b> â€” new updates land here first time you sign in after a release, and you can reopen it anytime from your profile pill (top right)."
+      "<b>Socials are real logos now</b> — Instagram, TikTok, X, YouTube, SoundCloud, Spotify and website show as proper brand icons (with your @handle beside them on your profile). No more IG/TT text chips.",
+      "<b>Socials update instantly</b> — save your profile and the new icons (plus your Main link) appear right away. No hard refresh needed.",
+      "<b>Main link finally shows</b> — paste a full URL <i>or</i> a bare domain like yoursite.com; it renders as a clickable link on your profile with the real address.",
+      "<b>Thinner divider</b> — the heavy line under your email in the profile popover and banner is now a light hairline.",
+      "<b>This What's New panel</b> — new updates land here first time you sign in after a release, and you can reopen it anytime from your profile pill (top right)."
     ]
   },
   {
-    version: "v8 â€” Notes + profile socials", date: "13 Dec 2026",
+    version: "v8 — Notes + profile socials", date: "13 Dec 2026",
     items: [
-      "<b>Notes delete instantly</b> â€” no more refreshing the page; the card vanishes and the list rebuilds live. Deletes also clean up the note's comments first.",
-      "<b>Public note share links</b> â€” make a note public and copy its link to send to friends; opening it lands on the highlighted note.",
-      "<b>Profile socials + spacing</b> â€” @handle fields for the major platforms, shown as clickable icons; display name and email now breathe properly everywhere."
+      "<b>Notes delete instantly</b> — no more refreshing the page; the card vanishes and the list rebuilds live. Deletes also clean up the note's comments first.",
+      "<b>Public note share links</b> — make a note public and copy its link to send to friends; opening it lands on the highlighted note.",
+      "<b>Profile socials + spacing</b> — @handle fields for the major platforms, shown as clickable icons; display name and email now breathe properly everywhere."
     ]
   }
 ];
@@ -5467,9 +5468,9 @@ function openWhatsNew(markSeen = true) {
   const wrap = document.createElement("div");
   wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `<div class="expbox wn-box" role="document">
-    <div class="wn-head"><div><div class="wn-kicker">Song Pool Â· Patch notes</div>
+    <div class="wn-head"><div><div class="wn-kicker">Song Pool · Patch notes</div>
       <h2 style="margin:4px 0 0">What's New</h2></div>
-      <button type="button" class="small wn-close" id="wnClose" aria-label="Close">Close âœ•</button></div>
+      <button type="button" class="small wn-close" id="wnClose" aria-label="Close">Close ✕</button></div>
     <div class="wn-body">
     ${WHATS_NEW.map(r => `<section class="wn-rel"><div class="wn-relhead"><span class="wn-badge">${esc(r.version)}</span><span class="wn-date">${esc(r.date)}</span></div>
       <ul class="wn-list">${r.items.map(i => `<li>${i}</li>`).join("")}</ul></section>`).join("")}
@@ -5510,7 +5511,7 @@ function renderLayout() {
         <a href="#/notes" data-nav="notes">Notes</a>
         ${access === "admin" ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}
       </nav>
-      <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications">ðŸ””<span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
+      <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications">🔔<span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
@@ -5519,7 +5520,7 @@ function renderLayout() {
   paintWho();
   const bell = $("#bellBtn");
   if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
-  /* v15: the profile pill was never wired in v14 â€” clicks did nothing.
+  /* v15: the profile pill was never wired in v14 — clicks did nothing.
      Toggle the menu on click; keep aria-expanded honest. */
   const pill = $("#whoPill");
   if (pill) pill.onclick = e => {
@@ -5553,7 +5554,7 @@ function wireBellBadge() {
 /* ---------- v30.8.20: message read states live in Firestore, ON YOUR
    PROFILE (users/{me}/dmReads/{partnerEmail}), not in this browser's
    localStorage. Reading a chat on your laptop therefore marks it read on
-   your phone instantly â€” and vice versa. The old per-browser stamps are
+   your phone instantly — and vice versa. The old per-browser stamps are
    migrated up exactly once (first signed-in load) so nothing resurrects
    as unread on another device. A live listener keeps this device's badge
    and outlines in step with writes from any other device. */
@@ -5567,7 +5568,7 @@ function dmReadSeen() {
 }
 function dmReadRef(other) { return doc(db, "users", email, "dmReads", dmKey(other)); }
 /* v30.8.12 stamp rule kept: newest seen message time (+1ms), never the
-   wall clock â€” a lagging device clock could land behind the server
+   wall clock — a lagging device clock could land behind the server
    timestamp and leave the thread unread forever. */
 function markDmRead(other, uptoMs) {
   if (!other || isSelfDm(other)) return;
@@ -5614,7 +5615,7 @@ function recountDmBadge() {
   let n = 0;
   dmBadgeDocs.forEach(t => {
     const other = (t.participants || []).find(x => x !== email);
-    /* v30.8.13: same dmThreadUnread() the row outline uses â€” count and
+    /* v30.8.13: same dmThreadUnread() the row outline uses — count and
        outline share one rule and can never disagree. */
     if (dmThreadUnread(other, t)) n++;
   });
@@ -5639,7 +5640,7 @@ function wireDmBadge() {
     if (typeof paintThreads === "function") { try { paintThreads(); } catch (_) {} }
   }, () => {}));
 }
-const NOTIF_ICONS = { posts: "âœŽ", likes: "â™¥", comments: "ðŸ’¬", reshares: "â†»", follows: "ðŸ‘¤" };
+const NOTIF_ICONS = { posts: "✎", likes: "♥", comments: "💬", reshares: "↻", follows: "👤" };
 /* v30.6.1: a notification opens WHAT IT'S ABOUT, not just a profile.
      likes/comments/reshares carry postId -> the post popup (reshares:
      the reshare itself, so you land on THEIR reshare of your post).
@@ -5654,7 +5655,7 @@ async function openNotifTarget(n) {
     if (type === "follows") { if (n.fromEmail) location.hash = profileHref(n.fromEmail); return; }
     const pid = n.postId || "";
     if (pid && type === "reshares") {
-      /* v30.6.1: you asked for THEIR reshare of your post â€” land on
+      /* v30.6.1: you asked for THEIR reshare of your post — land on
          the reshared card itself (their profile, scrolled + flashed),
          not your original post popup. */
       const author = n.fromEmail || "";
@@ -5687,7 +5688,7 @@ async function openNotifTarget(n) {
 }
 function notifLine(n) {
   const who = esc(n.fromName || n.fromEmail || "Someone");
-  const title = n.postTitle ? ` â€œ${esc(String(n.postTitle).slice(0, 60))}â€` : "";
+  const title = n.postTitle ? ` “${esc(String(n.postTitle).slice(0, 60))}”` : "";
   switch (n.type) {
     case "likes": return `${who} liked your post${title}`;
     case "comments": return `${who} commented on your post${title}`;
@@ -5704,7 +5705,7 @@ function toggleNotifPanel(anchorBtn) {
   const panel = document.createElement("div");
   panel.className = "notifpanel expbox popup";
   panel.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(360px,calc(100vw - 24px))`;
-  panel.innerHTML = `<div class="notif-head"><b>Notifications</b><button type="button" class="small" id="notifClear">Mark all read</button></div><div id="notifBody"><div class="empty">Loadingâ€¦</div></div>`;
+  panel.innerHTML = `<div class="notif-head"><b>Notifications</b><button type="button" class="small" id="notifClear">Mark all read</button></div><div id="notifBody"><div class="empty">Loading…</div></div>`;
   document.body.appendChild(panel);
   const cleanup = () => { panel.remove(); document.removeEventListener("mousedown", onDown2); };
   const onDown2 = e => { if (!panel.contains(e.target) && e.target !== anchorBtn && !anchorBtn.contains(e.target)) cleanup(); };
@@ -5712,8 +5713,8 @@ function toggleNotifPanel(anchorBtn) {
   const body = panel.querySelector("#notifBody");
   const unsub = onSnapshot(query(collection(db, "users", email, "notifications"), orderBy("createdAt", "desc"), limit(30)), snap => {
     const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (!items.length) { body.innerHTML = `<div class="empty">Nothing yet â€” when people you follow post, or someone likes, comments, reshares or follows you, it lands here.</div>`; return; }
-    body.innerHTML = items.map(n => `<button type="button" class="notifrow${n.read ? "" : " unread"}" data-nid="${esc(n.id)}"><span class="notif-ic">${NOTIF_ICONS[n.type] || "â€¢"}</span><span class="grow">${notifLine(n)}<small style="display:block;color:var(--mute)">${esc(fmtWhen(n.createdAt))}</small></span></button>`).join("");
+    if (!items.length) { body.innerHTML = `<div class="empty">Nothing yet — when people you follow post, or someone likes, comments, reshares or follows you, it lands here.</div>`; return; }
+    body.innerHTML = items.map(n => `<button type="button" class="notifrow${n.read ? "" : " unread"}" data-nid="${esc(n.id)}"><span class="notif-ic">${NOTIF_ICONS[n.type] || "•"}</span><span class="grow">${notifLine(n)}<small style="display:block;color:var(--mute)">${esc(fmtWhen(n.createdAt))}</small></span></button>`).join("");
     body.querySelectorAll("[data-nid]").forEach(a => a.onclick = async () => {
       const n = items.find(x => x.id === a.dataset.nid);
       cleanup();
@@ -5738,11 +5739,11 @@ function route() {
   if (!user || !access) return;
   if (!$("#view")) renderLayout();
   closeProfilePop();
-  /* v30: reshare tap-through lands on #/profile/<email>/post/<id> â€” stash
+  /* v30: reshare tap-through lands on #/profile/<email>/post/<id> — stash
      the target, render the author's profile, then scroll + flash to it. */
   /* v30.6: Settings is a centred popup, not a route. Navigating must
      never sweep #postPop or #settingsPop (both are .exp.open layers over
-     the page underneath) â€” closeSettingsPop runs only from its own
+     the page underneath) — closeSettingsPop runs only from its own
      Close/Escape/backdrop handlers, and openSettingsPop sweeps before
      opening. The #/settings deep-link branch below opens the popup over
      the current view instead of replacing it. */
@@ -5759,7 +5760,7 @@ function route() {
     if (p[2] === "post" && p[3]) focusPostById(p[3]);
     return;
   }
-  /* v30.6: #/settings deep-link (old bookmark) â€” open the centred popup
+  /* v30.6: #/settings deep-link (old bookmark) — open the centred popup
      over the home view; never replace the page underneath. */
   if (p[0] === "settings") { renderHome(); openSettingsPop(); return; }
   if (p[0] === "messages") return renderMessages(p[1] || null);
@@ -5792,7 +5793,7 @@ const hasManageRole = (p, em = email) => ["owner", "admin"].includes(roleOf(p, e
 const canShareInDm = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
 /* v30.8.14: land on the projects dashboard (home) after leaving a project.
    renderHome() paints it immediately; the hash is forced to "#/" (the
-   dashboard route â€” "#/projects" is not a route, it falls through to home).
+   dashboard route — "#/projects" is not a route, it falls through to home).
    If we are somehow already on "#/", route() is called explicitly so the
    repaint still happens. Leaving can no longer strand you on a dead page. */
 function goProjectsDashboard() {
@@ -5837,40 +5838,40 @@ function paintProjectList() {
     stats.innerHTML = projectsLoaded ? `
       <div class="m"><label>Projects</label><div class="v">${projects.length}</div><div class="h">${owned} owned by you</div></div>
       <div class="m"><label>Teammates</label><div class="v">${new Set(projects.flatMap(p => p.members || [])).size}</div><div class="h">across your projects</div></div>`
-      : '<div class="m"><label>Loading</label><div class="v">â€¦</div><div class="h">counting your projects</div></div>';
+      : '<div class="m"><label>Loading</label><div class="v">…</div><div class="h">counting your projects</div></div>';
   }
-  if (!projectsLoaded) { el.innerHTML = '<div class="empty">Loadingâ€¦</div>'; return; }
+  if (!projectsLoaded) { el.innerHTML = '<div class="empty">Loading…</div>'; return; }
   if (!projects.length) { el.innerHTML = '<div class="empty">No projects yet. Create your first one above.</div>'; return; }
   el.innerHTML = `<div class="grid">${projects.map(p => {
     const r = roleOf(p), n = (p.members || []).length;
-    /* v14: cover sits BESIDE the name (Commander request) â€” a thumb on the
-       left, name + member line tight on its right. No cover yet = â™ª tile. */
-    return `<a class="pcard" href="#/p/${esc(p.id)}"><span class="pcard-row">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'pcard-cover emptycover\\'>â™ª</span>'">` : `<span class="pcard-cover emptycover">â™ª</span>`}<span class="pcard-meta"><span class="pn">${esc(p.name)}</span>
+    /* v14: cover sits BESIDE the name (Commander request) — a thumb on the
+       left, name + member line tight on its right. No cover yet = ♪ tile. */
+    return `<a class="pcard" href="#/p/${esc(p.id)}"><span class="pcard-row">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'pcard-cover emptycover\\'>♪</span>'">` : `<span class="pcard-cover emptycover">♪</span>`}<span class="pcard-meta"><span class="pn">${esc(p.name)}</span>
       <span class="pm"><span class="badge ${r}">${r}</span> &nbsp;${n} member${n === 1 ? "" : "s"}</span></span></span></a>`;
   }).join("")}</div>`;
 }
 
-/* ---------- PROJECT PAGE â€” original PEREGRINE layout, live ---------- */
+/* ---------- PROJECT PAGE — original PEREGRINE layout, live ---------- */
 let pj = { id: null, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
 function renderProject(id) {
   const view = $("#view");
-  if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loadingâ€¦</div>'; return; }
+  if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const p = projects.find(x => x.id === id);
-  if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/">â† All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
+  if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/">← All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
   if (view.dataset.pid !== id || !$("#rows")) {
     pj = { id, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
     view.dataset.pid = id;
     /* v25 FIX: r is scoped to the whole function (was const inside this if-block,
        so wireTarget(p, r) at the bottom threw ReferenceError every paint and the
-       âœŽ edit button was never wired â€” the real reason it "did nothing"). */
+       ✎ edit button was never wired — the real reason it "did nothing"). */
     var r = roleOf(p);
     const canEdit = r === "owner" || r === "admin" || r === "editor";
     view.innerHTML = `
-      <a class="back" href="#/">â† All projects</a>
+      <a class="back" href="#/">← All projects</a>
       <div class="pj-head">
         <div><h1>${esc(p.name.toUpperCase())}</h1>
-        <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} Â· song pool &amp; tracklist picker Â· target <span id="targetWrap">${targetHTML(p, r)}</span> Â· <span class="badge ${r}">${r}</span></div></div>
-        <div class="falcon" aria-hidden="true">ðŸ¦…</div>
+        <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} · song pool &amp; tracklist picker · target <span id="targetWrap">${targetHTML(p, r)}</span> · <span class="badge ${r}">${r}</span></div></div>
+        <div class="falcon" aria-hidden="true">🦅</div>
         <div class="stamp" id="pjStamp">LOADING</div>
       </div>
 
@@ -5880,35 +5881,35 @@ function renderProject(id) {
       <div id="projectSongsSlot"></div>
 
       <section class="meters" aria-label="Pool meters">
-        <div class="m"><label>Kept tracks</label><div class="v warn-t" id="mKeep">â€“</div><div class="h" id="mKeepH">Loadingâ€¦</div>
+        <div class="m"><label>Kept tracks</label><div class="v warn-t" id="mKeep">–</div><div class="h" id="mKeepH">Loading…</div>
           <div class="bar"><i id="mKeepBar" style="width:0%"></i><b style="left:71.4%"></b><b style="left:85.7%"></b></div></div>
-        <div class="m"><label>Album length (kept)</label><div class="v" id="mLen">â€“</div><div class="h" id="mLenH">â€”</div></div>
-        <div class="m"><label>Pool size</label><div class="v" id="mPool">â€“</div><div class="h" id="mPoolH">â€”</div></div>
-        <div class="m"><label>Still to do</label><div class="v" id="mTodo">â€“</div><div class="h">tracks not made or not uploaded</div></div>
+        <div class="m"><label>Album length (kept)</label><div class="v" id="mLen">–</div><div class="h" id="mLenH">—</div></div>
+        <div class="m"><label>Pool size</label><div class="v" id="mPool">–</div><div class="h" id="mPoolH">—</div></div>
+        <div class="m"><label>Still to do</label><div class="v" id="mTodo">–</div><div class="h">tracks not made or not uploaded</div></div>
       </section>
 
       <div class="tools">
-        ${canEdit ? '<button id="addSong" class="hot">+ Add song</button>' : '<span class="badge">viewer â€” ask the owner for editor access to suggest songs</span>'}
+        ${canEdit ? '<button id="addSong" class="hot">+ Add song</button>' : '<span class="badge">viewer — ask the owner for editor access to suggest songs</span>'}
         <button id="expCsv">Download for Sheets (.csv)</button>
         <button id="expCopy">Copy table</button>
         <button id="expPrint">Print</button>
         <span class="filter" id="filters">
           <button data-f="all" class="on">All</button><button data-f="Keep">Keep</button><button data-f="Maybe">Maybe</button><button data-f="Cut">Cut</button>
         </span>
-        <span class="tip">${r === "owner" ? "Edits save live for the whole team. Producers: separate with â€œ x â€." : canEdit ? "Your edits go to the owner for approval (tray below). Producers: â€œ x â€." : "You can view the pool. Editorsâ€™ changes wait for the ownerâ€™s approval."}</span>
+        <span class="tip">${r === "owner" ? "Edits save live for the whole team. Producers: separate with “ x ”." : canEdit ? "Your edits go to the owner for approval (tray below). Producers: “ x ”." : "You can view the pool. Editors’ changes wait for the owner’s approval."}</span>
       </div>
 
       <div class="tablewrap"><table id="trackTable">
         <colgroup id="trackCols"></colgroup>
         <thead><tr><th>#</th><th>Track</th><th>Producer(s)</th><th>Feature</th><th>BPM</th><th>Key</th><th>Length</th><th>Status</th><th>Pick</th><th>Splits</th><th></th></tr></thead>
-        <tbody id="rows"><tr><td colspan="11" class="empty">Loading tracklistâ€¦</td></tr></tbody>
+        <tbody id="rows"><tr><td colspan="11" class="empty">Loading tracklist…</td></tr></tbody>
       </table></div>
-      <p class="note">Drag a columnâ€™s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
+      <p class="note">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
 
       <section class="lower">
         <div class="card flush"><h2><span id="checkTitle">${esc(checklistTitleFor(p))}</span> <small id="checkScope"></small></h2><div id="checklist"></div>
           <div id="checklistEditor"></div>
-          <p class="note">${canEdit ? (r === "owner" ? "Tick items off â€” saves live. Edit title/items below." : "Your checklist changes go to the owner for approval (tray above).") : "Checklist is read-only for viewers."}</p></div>
+          <p class="note">${canEdit ? (r === "owner" ? "Tick items off — saves live. Edit title/items below." : "Your checklist changes go to the owner for approval (tray above).") : "Checklist is read-only for viewers."}</p></div>
         <div class="card flush"><h2>Split rules</h2>
           <div class="rules">
             <div id="splitRulesView"></div>
@@ -5941,7 +5942,7 @@ function wireColumnResize() {
     cg.innerHTML = widths.map(w => `<col style="width:${Math.round(w)}px">`).join("");
     ths.forEach((th, i) => {
       if (!th.querySelector(".resizer")) {
-        const rz = document.createElement("span"); rz.className = "resizer"; rz.title = "Drag to resize Â· double-click to reset"; th.appendChild(rz);
+        const rz = document.createElement("span"); rz.className = "resizer"; rz.title = "Drag to resize · double-click to reset"; th.appendChild(rz);
       }
       th.style.position = "sticky";
     });
@@ -5986,7 +5987,7 @@ function wireProject(p) {
   $("#expCsv").onclick = () => downloadText(p.name.replace(/[^\w-]+/g,"-") + " song pool.csv", "text/csv", tracksTable().map(r => r.map(c => '"' + String(c).replace(/"/g,'""') + '"').join(",")).join("\n"));
   $("#expCopy").onclick = async e => {
     const txt = tracksTable().map(r => r.join("\t")).join("\n");
-    try { await navigator.clipboard.writeText(txt); e.target.textContent = "Copied âœ“"; }
+    try { await navigator.clipboard.writeText(txt); e.target.textContent = "Copied ✓"; }
     catch (_) { e.target.textContent = "Use Download CSV"; }
     setTimeout(() => { if (e.target.isConnected) e.target.textContent = "Copy table"; }, 2000);
   };
@@ -6004,13 +6005,13 @@ function wireProject(p) {
     if (!confirmClick(leaveBtn, "Leave?")) return;
     run(leaveBtn, async () => {
       const fresh = projects.find(x => x.id === id) || p;
-      if (roleOf(fresh) === "owner") { toast("Owners can't leave â€” use Delete project.", true); return; }
+      if (roleOf(fresh) === "owner") { toast("Owners can't leave — use Delete project.", true); return; }
       await updateDoc(doc(db, "projects", id), {
         members: (fresh.members || []).filter(x => x !== email),
         editors: (fresh.editors || []).filter(x => x !== email),
         admins: (fresh.admins || []).filter(x => x !== email)
       });
-      toast(`You left â€œ${fresh.name}â€.`);
+      toast(`You left “${fresh.name}”.`);
       goProjectsDashboard();
     });
   };
@@ -6040,12 +6041,12 @@ async function maybeSeed(id) {
       checklistTitle: isExample ? "Launch checklist" : "Before the Gold Coast move"
     });
     await b.commit();
-    toast(isExample ? "EXAMPLE loaded â€” 20 demo tracks, 12 chosen, mock checklist included."
-      : "PEREGRINE pool loaded â€” 12 tracks from your original tracker.");
+    toast(isExample ? "EXAMPLE loaded — 20 demo tracks, 12 chosen, mock checklist included."
+      : "PEREGRINE pool loaded — 12 tracks from your original tracker.");
   } catch (e) { console.warn("seed", e); }
 }
 /* ---------- v11: project song files + covers ----------
-   Audio lives in projects/{id}/songs (data URL, â‰¤SONG_MAX). A song linked
+   Audio lives in projects/{id}/songs (data URL, ≤SONG_MAX). A song linked
    to a tracklist row (trackId) renders in that row's audio strip; unlinked
    files list in the Song files card. Any song can be published as a single
    on the project owner's profile (copied to users/{owner}/singles + a song
@@ -6057,19 +6058,19 @@ function songLabel(s) {
 }
 function audioStripHTML(s, canEdit, focus = false) {
   /* v19: no inline player block (the Commander screenshot showed the old
-     full-width strip). Just a small play button beside the title â€” playback
+     full-width strip). Just a small play button beside the title — playback
      goes to the shared bottom bar, like singles/posts. */
   const src = audioSrcOf(s);
   return `<div class="songfilerow${focus ? " focus" : ""}" data-songstrip="${esc(s.id)}" data-songfocus="${focus ? "1" : ""}">
-    <!-- v20: no cover thumb here anymore â€” the row stays slim (title Â· â–¶ Â· file Â· actions) -->
-    <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> ${src ? spPlayBtnHTML(src, songLabel(s), JSON.stringify({ q: "project", pid: (curProject() || {}).id || "", sid: s.id })) : ""} <small>${esc(s.fileName || "")} Â· ${esc(fmtSize(s.fileSize || 0))}</small>
+    <!-- v20: no cover thumb here anymore — the row stays slim (title · ▶ · file · actions) -->
+    <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> ${src ? spPlayBtnHTML(src, songLabel(s), JSON.stringify({ q: "project", pid: (curProject() || {}).id || "", sid: s.id })) : ""} <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
     ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
       <button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button>
       <button type="button" class="small danger" data-song-del="${esc(s.id)}">Remove file</button></div>` : ""}
     </div></div>`;
 }
 async function setSongCoverFlow(songId, file) {
-  /* v21: per-file covers removed from Song files â€” covers now live on the
+  /* v21: per-file covers removed from Song files — covers now live on the
      PROJECT (project cover art) and on posted singles only. Kept as a no-op
      so nothing else in the app can resurrect a per-song cover write. */
   void songId; void file;
@@ -6080,7 +6081,7 @@ async function publishSongAsSingle(songId) {
   const owner = p.owner;
   try {
     /* v26: linked both ways (singleId/postId) so deleting the post OR the
-       single removes both â€” no more zombies in the other collection. */
+       single removes both — no more zombies in the other collection. */
         const sRef = await addDoc(collection(db, "users", owner, "singles"), {
       title: songLabel(song), fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0,
       dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: (song.coverURL || p.coverURL || ""), ownerEmail: owner, projectId: p.id, projectName: p.name,
@@ -6098,7 +6099,7 @@ function wireSongStripActions(rootEl, p, canEdit) {
   rootEl.querySelectorAll("[data-song-single]").forEach(b => b.onclick = async () => { await run(b, () => publishSongAsSingle(b.dataset.songSingle)); });
   rootEl.querySelectorAll("[data-song-del]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Remove file?")) return;
-    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); /* v26: Storage file goes too â€” but only if nothing else (a published single/post) still references it. */ if (gone && gone.storagePath) await deleteStoredPaths([gone.storagePath]); toast("Song file removed."); }
+    try { const gone = pj.songs.find(x => x.id === b.dataset.songDel); await deleteDoc(doc(db, "projects", p.id, "songs", b.dataset.songDel)); /* v26: Storage file goes too — but only if nothing else (a published single/post) still references it. */ if (gone && gone.storagePath) await deleteStoredPaths([gone.storagePath]); toast("Song file removed."); }
     catch (err) { toast(errText(err), true); }
   });
 }
@@ -6109,8 +6110,8 @@ function paintProjectSongs() {
   const orphans = pj.songs.filter(s => !s.trackId || !trackById(s.trackId));
   /* v20: ONE dropdown drives the whole card (the Commander's screenshot: the
      pick said INTRO while the block underneath showed OFF THE METER).
-       Â· "Attach uploads to" â€” the TRACK a new upload lands on (or Unlinked).
-       Â· The file list below shows every file as a slim row (â–¶ + title +
+       · "Attach uploads to" — the TRACK a new upload lands on (or Unlinked).
+       · The file list below shows every file as a slim row (▶ + title +
          Cover/Publish/Remove), no cover thumb, and changing the dropdown
          highlights the row for the file on that track. State lives in
          pj.songPick (trackId | "__none" | "all") and survives re-renders,
@@ -6128,11 +6129,11 @@ function paintProjectSongs() {
       <label style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink);display:flex;gap:8px;align-items:center">Show files for
         <select id="songAttachTrack" style="min-width:190px" aria-label="Show files for track">${pj.tracks.length ? `<option value="all"${pick === "all" ? " selected" : ""}>All tracks + unlinked (${pj.songs.length})</option>${trackOpts}<option value="__none"${pick === "__none" ? " selected" : ""}>Unlinked only (${orphans.length})</option>` : '<option value="all">(no tracks yet)</option>'}</select>
       </label>
-      ${canEdit ? `<button type="button" id="songUploadBtn" class="hot">â™ª Upload song file</button>
+      ${canEdit ? `<button type="button" id="songUploadBtn" class="hot">♪ Upload song file</button>
       <input type="file" id="songUploadFile" accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
-      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} Â· uploads attach to the track picked above (or stay unlinked).</span>` : ""}
+      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} · uploads attach to the track picked above (or stay unlinked).</span>` : ""}
     </div>
-    <div id="songList" data-songlist>${visibleSongs.length ? visibleSongs.map(s => audioStripHTML(s, canEdit, s.id === focusId)).join("") : `<div class="empty">${canEdit ? "No song file for this pick yet â€” upload one above." : "No song files."}</div>`}</div>
+    <div id="songList" data-songlist>${visibleSongs.length ? visibleSongs.map(s => audioStripHTML(s, canEdit, s.id === focusId)).join("") : `<div class="empty">${canEdit ? "No song file for this pick yet — upload one above." : "No song files."}</div>`}</div>
   </div>`;
   const pickSel = slot.querySelector("#songAttachTrack");
   if (pickSel) pickSel.onchange = () => { pj.songPick = pickSel.value; paintProjectSongs(); };
@@ -6164,8 +6165,8 @@ function paintProjectCover() {
   const p = curProject(); if (!p) return;
   const canEdit = hasEditRole(p);
   slot.innerHTML = `<div class="projcover-edit">${coverHTML(p)}
-    <div class="grow" style="min-width:200px"><b>Project cover</b><div class="note" style="margin:2px 0 0">One cover for the whole project â€” shown here and in your project list.</div></div>
-    ${canEdit ? `<input type="text" id="projCoverUrl" placeholder="Cover image URLâ€¦" value="${esc(p.coverURL || "")}" style="flex:1;min-width:180px" aria-label="Project cover URL">
+    <div class="grow" style="min-width:200px"><b>Project cover</b><div class="note" style="margin:2px 0 0">One cover for the whole project — shown here and in your project list.</div></div>
+    ${canEdit ? `<input type="text" id="projCoverUrl" placeholder="Cover image URL…" value="${esc(p.coverURL || "")}" style="flex:1;min-width:180px" aria-label="Project cover URL">
       <input type="file" id="projCoverFile" accept="image/*" style="display:none" aria-label="Project cover file">
       <button type="button" class="small" id="projCoverUpload">Upload image</button>
       <button type="button" class="small hot" id="projCoverSave">Save cover</button>
@@ -6173,7 +6174,7 @@ function paintProjectCover() {
   </div>`;
   const up = slot.querySelector("#projCoverUpload"), fi = slot.querySelector("#projCoverFile");
   if (up && fi) up.onclick = () => fi.click();
-  /* v19 â€” two cover bugs, both fixed at the root:
+  /* v19 — two cover bugs, both fixed at the root:
      (1) STALE PREVIEW: paintProjectCover() re-renders on every realtime
          snapshot of the projects list. If the FIRST snapshot after the
          upload lands BEFORE the coverURL write commits (or the "light"
@@ -6184,20 +6185,20 @@ function paintProjectCover() {
          the URL input so it shows the saved URL without a refresh.
      (2) SAVE WIPES IT: when the (stale) URL box reads empty, Save used to
          write coverURL:"". v18 toasted instead, but the stale/blank box made
-         the whole control feel broken. Now: Save is a pure setter â€” it only
+         the whole control feel broken. Now: Save is a pure setter — it only
          ever writes a non-empty, validated URL; an empty box is a friendly
          no-op toast and NEVER touches the stored cover. Removal is only via
          the explicit Remove cover button. */
   const saveCoverUrl = async url => {
     const clean = safeUrl(String(url || "").trim());
-    if (!clean) { toast("Paste an image URL (https://â€¦) or use Upload image â€” your current cover is unchanged.", true); return false; }
+    if (!clean) { toast("Paste an image URL (https://…) or use Upload image — your current cover is unchanged.", true); return false; }
     if (roleOf(p) === "editor" || roleOf(p) === "admin") {
       await submitProposal(p, { type: "cover", trackId: null, data: { coverURL: clean }, summary: "Set project cover" });
       return true;
     }
     await updateDoc(doc(db, "projects", p.id), { coverURL: clean });
     p.coverURL = clean; /* optimistic: the very same object the previews read */
-    paintProjectCover(); /* instant repaint â€” no waiting for the snapshot */
+    paintProjectCover(); /* instant repaint — no waiting for the snapshot */
     toast("Project cover saved.");
     return true;
   };
@@ -6210,7 +6211,7 @@ function paintProjectCover() {
     await run(saveBtn, async () => {
       const prepped = await prepareCover(f);
       const url = await uploadCover(prepped, `covers/projects/${p.id}`, slot);
-      if (!url) throw new Error("Upload returned no URL â€” try again, or paste an image URL instead.");
+      if (!url) throw new Error("Upload returned no URL — try again, or paste an image URL instead.");
       /* instant preview from the just-uploaded blob, then save */
       const preview = slot.querySelector(".projcover-edit .songcover, .projcover-edit .emptycover");
       if (preview) {
@@ -6221,7 +6222,7 @@ function paintProjectCover() {
       const inp = slot.querySelector("#projCoverUrl"); if (inp) inp.value = url;
       await saveCoverUrl(url); /* validates (Storage URLs pass), writes, repaints with the saved URL */
     }); };
-  /* v18: removing a cover is now its own explicit button (confirm-gated) â€”
+  /* v18: removing a cover is now its own explicit button (confirm-gated) —
      Save cover can no longer clear it by accident. */
   const rmBtn = slot.querySelector("#projCoverRemove");
   if (rmBtn) rmBtn.onclick = () => {
@@ -6244,7 +6245,7 @@ function tracksTable() {
 }
 function downloadText(name, type, text) {
   try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type})); a.download = name; document.body.appendChild(a); a.click(); a.remove(); }
-  catch (e) { toast("Download blocked â€” use Copy table instead.", true); }
+  catch (e) { toast("Download blocked — use Copy table instead.", true); }
 }
 function paintTracks() {
   const tb = $("#rows"); if (!tb) return;
@@ -6252,7 +6253,7 @@ function paintTracks() {
   const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const pendingIds = new Set(pj.proposals.filter(x => x.trackId).map(x => x.trackId));
   if (!pj.tracks.length) {
-    tb.innerHTML = `<tr><td colspan="11"><div class="empty">${p.owner === email && String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Loading the original PEREGRINE poolâ€¦" : "Pool is empty."}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
+    tb.innerHTML = `<tr><td colspan="11"><div class="empty">${p.owner === email && String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Loading the original PEREGRINE pool…" : "Pool is empty."}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
   } else {
     tb.innerHTML = "";
     pj.tracks.forEach((row, i) => {
@@ -6264,7 +6265,7 @@ function paintTracks() {
       const sp = splitsFor(row, rules);
       const locked = !canEdit;
       /* v19: a tiny play button right after the title when this track has a
-         song file â€” playback hands off to the shared bottom bar. The old
+         song file — playback hands off to the shared bottom bar. The old
          full-width audio strip row under the track is GONE; file management
          (cover / publish as single / remove) lives in the Song files card. */
       const rowSongs = pj.songs.filter(s => s.trackId === row.id);
@@ -6278,10 +6279,10 @@ function paintTracks() {
         <td style="width:76px"><input data-k="len" value="${esc(row.len)}" placeholder="m:ss" ${locked ? "disabled" : ""} aria-label="Length"></td>
         <td style="width:190px"><select data-k="s" ${locked ? "disabled" : ""} aria-label="Status">${STATUSES.map(s => `<option${s === row.s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></td>
         <td><div class="pick">${['Keep','Maybe','Cut'].map(pk => `<button class="${pk[0].toLowerCase()}${row.pick === pk ? " on" : ""}" data-pick="${pk}" ${locked ? "disabled" : ""}>${pk}</button>`).join("")}</div></td>
-        <td class="split" data-split>${Object.entries(sp).map(([n,v]) => n === 'mdnight' ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" Â· ")}</td>
-        <td>${pendingIds.has(row.id) ? '<span class="prowtag">approval</span>' : ""}${canEdit ? '<button class="del" title="Remove track">âœ•</button>' : ""}</td>`;
+        <td class="split" data-split>${Object.entries(sp).map(([n,v]) => n === 'mdnight' ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · ")}</td>
+        <td>${pendingIds.has(row.id) ? '<span class="prowtag">approval</span>' : ""}${canEdit ? '<button class="del" title="Remove track">✕</button>' : ""}</td>`;
       tr.querySelectorAll("[data-k]").forEach(el => {
-        el.addEventListener("input", () => { row[el.dataset.k] = el.value; paintStats(); const cell = tr.querySelector("[data-split]"); if (cell) { const s2 = splitsFor(row, splitRulesFor(p)); cell.innerHTML = Object.entries(s2).map(([n,v]) => n === splitRulesFor(p).artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" Â· "); } });
+        el.addEventListener("input", () => { row[el.dataset.k] = el.value; paintStats(); const cell = tr.querySelector("[data-split]"); if (cell) { const s2 = splitsFor(row, splitRulesFor(p)); cell.innerHTML = Object.entries(s2).map(([n,v]) => n === splitRulesFor(p).artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · "); } });
         el.addEventListener("change", () => saveTrackField(p, row, el.dataset.k, el.value));
       });
       tr.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => saveTrackField(p, row, "pick", b.dataset.pick));
@@ -6301,7 +6302,7 @@ async function saveTrackField(p, row, key, value) {
     try { await updateDoc(doc(db, "projects", p.id, "tracks", row.id), { ...data, updatedBy: email, updatedAt: serverTimestamp() }); }
     catch (err) { toast(errText(err), true); }
   } else if (r === "editor" || r === "admin") {
-    await submitProposal(p, { type: "edit", trackId: row.id, data: { t: row.t||"", p: row.p||"", f: row.f||"", bpm: row.bpm||"", k: row.k||"", len: row.len||"", s: row.s||"", pick: row.pick||"Maybe" }, summary: `Edit â€œ${row.t || "track"}â€ â€” ${key} â†’ â€œ${value || "â€”"}â€` });
+    await submitProposal(p, { type: "edit", trackId: row.id, data: { t: row.t||"", p: row.p||"", f: row.f||"", bpm: row.bpm||"", k: row.k||"", len: row.len||"", s: row.s||"", pick: row.pick||"Maybe" }, summary: `Edit “${row.t || "track"}” — ${key} → “${value || "—"}”` });
   }
 }
 async function addSongFlow(id) {
@@ -6311,7 +6312,7 @@ async function addSongFlow(id) {
     try { await addDoc(collection(db, "projects", id, "tracks"), { ...fresh, createdAt: serverTimestamp(), updatedBy: email }); }
     catch (err) { toast(errText(err), true); }
   } else {
-    await submitProposal(p, { type: "add", trackId: null, data: fresh, summary: "Add new song â€œNEW SONGâ€ to the pool" });
+    await submitProposal(p, { type: "add", trackId: null, data: fresh, summary: "Add new song “NEW SONG” to the pool" });
   }
 }
 async function deleteTrackFlow(p, row, btn) {
@@ -6321,7 +6322,7 @@ async function deleteTrackFlow(p, row, btn) {
     try { await deleteDoc(doc(db, "projects", p.id, "tracks", row.id)); toast("Track removed."); }
     catch (err) { toast(errText(err), true); }
   } else {
-    await submitProposal(p, { type: "delete", trackId: row.id, data: { t: row.t||"" }, summary: `Remove â€œ${row.t || "track"}â€ from the pool` });
+    await submitProposal(p, { type: "delete", trackId: row.id, data: { t: row.t||"" }, summary: `Remove “${row.t || "track"}” from the pool` });
   }
 }
 async function submitProposal(p, prop) {
@@ -6342,19 +6343,19 @@ function targetRange(p) {
 }
 function targetHTML(p, role) {
   const { lo, hi } = targetRange(p);
-  const label = lo === hi ? `${lo} tracks` : `${lo}â€“${hi} tracks`;
+  const label = lo === hi ? `${lo} tracks` : `${lo}–${hi} tracks`;
   /* v24: the hidden form now uses a class, not an inline style. v23 hid it with
-     style="display:none" and toggled by reading that style â€” but the `.inline`
+     style="display:none" and toggled by reading that style — but the `.inline`
      class sets display:flex, so after the first paint the inline style and the
      computed style disagreed and the toggle could set "none" forever: edit
      looked clickable, nothing opened. Class toggle can never desync. */
-  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">âœŽ edit</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
-  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">âœŽ suggest</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">✎ edit</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">✎ suggest</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
   return `<b>${esc(label)}</b>`;
 }
 function wireTarget(p, role) {
   const btn = $("#targetEditBtn"); if (!btn) return;
-  /* v25: delegation on the wrapper â€” survives renderProject repaints and the
+  /* v25: delegation on the wrapper — survives renderProject repaints and the
      wrap.innerHTML swaps after save. Only one listener (guarded). */
   const wrapEl = $("#targetWrap") || btn.parentElement;
   if (wrapEl && !wrapEl.dataset.targetWired) {
@@ -6382,7 +6383,7 @@ function wireTarget(p, role) {
           p.targetMin = lo; p.targetMax = hi;
           const wrap = $("#targetWrap"); if (wrap) wrap.innerHTML = targetHTML(p, role);
           wireTarget(p, role); paintStats();
-          toast(`Target set to ${lo}â€“${hi} tracks.`);
+          toast(`Target set to ${lo}–${hi} tracks.`);
         } catch (err2) { toast(errText(err2), true); }
       });
       return;
@@ -6390,7 +6391,7 @@ function wireTarget(p, role) {
     await run(form.querySelector("button[type=submit]"), async () => {
       try {
         await addDoc(collection(db, "projects", p.id, "proposals"), {
-          type: "target", label: `Change target to ${lo}â€“${hi} tracks`,
+          type: "target", label: `Change target to ${lo}–${hi} tracks`,
           targetMin: lo, targetMax: hi,
           byEmail: email, byName: myName || email, createdAt: serverTimestamp()
         });
@@ -6407,13 +6408,13 @@ function paintStats() {
   const { lo: tLo, hi: tHi } = targetRange(curProject());
   const mk = $("#mKeep"); if (mk) mk.className = "v " + (n >= tLo && n <= tHi ? "ok-t" : n > tHi ? "bad-t" : "warn-t");
   set("mKeep", n);
-  set("mKeepH", n < tLo ? `Need ${tLo-n}â€“${tHi-n} more to hit ${tLo}â€“${tHi}` : n > tHi ? `${n-tHi} over the max of ${tHi}` : `In the ${tLo}â€“${tHi} sweet spot`);
+  set("mKeepH", n < tLo ? `Need ${tLo-n}–${tHi-n} more to hit ${tLo}–${tHi}` : n > tHi ? `${n-tHi} over the max of ${tHi}` : `In the ${tLo}–${tHi} sweet spot`);
   const bar = $("#mKeepBar"); if (bar) bar.style.width = Math.min(100, n/14*100) + "%";
   let known = 0, est = 0; kept.forEach(r => { const s = secs(r.len); if (s == null) est++; else known += s; });
   set("mLen", (est ? "~" : "") + fmt(known + est*AVG));
   set("mLenH", est ? `${est} without a length yet, estimated at 2:39 each` : "All lengths entered");
   set("mPool", pj.tracks.length);
-  set("mPoolH", `${pj.tracks.filter(r => r.pick === "Maybe").length} maybe Â· ${pj.tracks.filter(r => r.pick === "Cut").length} cut`);
+  set("mPoolH", `${pj.tracks.filter(r => r.pick === "Maybe").length} maybe · ${pj.tracks.filter(r => r.pick === "Cut").length} cut`);
   set("mTodo", pj.tracks.filter(r => ['Not made','Being made','Not uploaded'].includes(r.s)).length);
   const sh = $("#shares"); if (!sh) return;
   const list = pj.tracks.filter(r => r.pick !== "Cut");
@@ -6465,9 +6466,9 @@ function paintSplitRules() {
   const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
   const R = splitRulesFor(p);
   view.innerHTML = `
-    <div><b>1 producer</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} Â· producer ${+R.prodPct.toFixed(1)}</span></div>
-    <div><b>2+ producers</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} Â· producers split ${+R.prodPct.toFixed(1)}</span></div>
-    <div><b>+ any feature</b><span>${esc(R.artist)} ${+R.artistFeatPct.toFixed(1)} Â· feature ${+R.featPct.toFixed(1)} Â· producers split ${+R.prodFeatPct.toFixed(1)}</span></div>`;
+    <div><b>1 producer</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} · producer ${+R.prodPct.toFixed(1)}</span></div>
+    <div><b>2+ producers</b><span>${esc(R.artist)} ${+R.artistPct.toFixed(1)} · producers split ${+R.prodPct.toFixed(1)}</span></div>
+    <div><b>+ any feature</b><span>${esc(R.artist)} ${+R.artistFeatPct.toFixed(1)} · feature ${+R.featPct.toFixed(1)} · producers split ${+R.prodFeatPct.toFixed(1)}</span></div>`;
   const ed = $("#splitRulesEditor"); if (!ed) return;
   if (!canEdit) { ed.innerHTML = '<p class="note">Only the owner can change split rules. Editors can propose a change.</p>'; return; }
   ed.innerHTML = `
@@ -6489,7 +6490,7 @@ function paintSplitRules() {
     const afp = rulePct($("#srArtistFeatPct").value, R.artistFeatPct);
     const fp = rulePct($("#srFeatPct").value, R.featPct);
     const pp = Math.max(0, 100 - ap), pfp = Math.max(0, 100 - afp - fp);
-    $("#splitPreview").textContent = `Solo: ${a} ${ap}% Â· producer ${pp}% â€” With feature: ${a} ${afp}% Â· feature ${fp}% Â· producers ${pfp}%`;
+    $("#splitPreview").textContent = `Solo: ${a} ${ap}% · producer ${pp}% — With feature: ${a} ${afp}% · feature ${fp}% · producers ${pfp}%`;
     $("#splitPreview").classList.toggle("bad", afp + fp > 100);
   };
   ["srArtist", "srArtistPct", "srArtistFeatPct", "srFeatPct"].forEach(id => $("#" + id).addEventListener("input", preview));
@@ -6500,13 +6501,13 @@ function paintSplitRules() {
     const artistFeatPct = rulePct($("#srArtistFeatPct").value, NaN);
     const featPct = rulePct($("#srFeatPct").value, NaN);
     if (!artist || !isFinite(artistPct) || !isFinite(artistFeatPct) || !isFinite(featPct)) return toast("Fill in the artist name and all three percentages.", true);
-    if (artistFeatPct + featPct > 100) return toast("With-feature percentages add up to more than 100%. Producers take the rest â€” lower artist or feature %.", true);
+    if (artistFeatPct + featPct > 100) return toast("With-feature percentages add up to more than 100%. Producers take the rest — lower artist or feature %.", true);
     await saveSplitRules(p, { artist, artistPct, artistFeatPct, featPct });
   }); };
 }
 /* ---------- split-rules helpers ---------- */
 function splitRulesSummary(R) {
-  return `${esc(R.artist)} ${+R.artistPct.toFixed(1)} solo Â· ${esc(R.artist)} ${+R.artistFeatPct.toFixed(1)} + feature ${+R.featPct.toFixed(1)} (producers take the rest)`;
+  return `${esc(R.artist)} ${+R.artistPct.toFixed(1)} solo · ${esc(R.artist)} ${+R.artistFeatPct.toFixed(1)} + feature ${+R.featPct.toFixed(1)} (producers take the rest)`;
 }
 async function saveSplitRules(p, rules) {
   const r = roleOf(p);
@@ -6514,7 +6515,7 @@ async function saveSplitRules(p, rules) {
     try { await updateDoc(doc(db, "projects", p.id), { splitRules: rules }); toast("Split rules saved."); }
     catch (err) { toast(errText(err), true); }
   } else if (r === "editor" || r === "admin") {
-    await submitProposal(p, { type: "splitRules", trackId: null, data: { splitRules: rules }, summary: `Split rules â†’ ${rules.artist} ${rules.artistPct}% solo, ${rules.artistFeatPct}% + feature ${rules.featPct}%` });
+    await submitProposal(p, { type: "splitRules", trackId: null, data: { splitRules: rules }, summary: `Split rules → ${rules.artist} ${rules.artistPct}% solo, ${rules.artistFeatPct}% + feature ${rules.featPct}%` });
   }
 }
 function paintChecklist() {
@@ -6543,15 +6544,15 @@ function paintChecklist() {
           <div id="ckRows">${rows.map((c, i) => `
             <div class="ck-row">
               <input type="checkbox" data-ckdone="${i}" ${c.done ? "checked" : ""} aria-label="Mark done">
-              <input data-cktext="${i}" maxlength="220" value="${esc(c.text)}" placeholder="Checklist item ${i + 1}â€¦" aria-label="Checklist item ${i + 1}">
-              <button type="button" class="small danger" data-ckdel="${i}" title="Remove item">âœ•</button>
+              <input data-cktext="${i}" maxlength="220" value="${esc(c.text)}" placeholder="Checklist item ${i + 1}…" aria-label="Checklist item ${i + 1}">
+              <button type="button" class="small danger" data-ckdel="${i}" title="Remove item">✕</button>
             </div>`).join("")}</div>
           <div class="ck-actions">
             <button type="button" class="small" id="ckAdd">+ Add item</button>
             <button type="button" class="small hot" id="ckSave">${r === "owner" ? "Save checklist" : "Send to owner"}</button>
             <button type="button" class="small" id="ckCancel">Cancel</button>
           </div>
-          <p class="note" style="margin-top:6px">Ticking an item in the list above still saves instantly â€” this editor is for the wording and order of items.</p>`;
+          <p class="note" style="margin-top:6px">Ticking an item in the list above still saves instantly — this editor is for the wording and order of items.</p>`;
         const collect = () => rows.map((c, i) => ({ text: ($("#ckRows").querySelector(`[data-cktext="${i}"]`) || {}).value ?? c.text, done: ($("#ckRows").querySelector(`[data-ckdone="${i}"]`) || {}).checked ?? c.done }));
         ed.querySelectorAll("[data-ckdel]").forEach(b => b.onclick = () => { rows = collect(); rows.splice(+b.dataset.ckdel, 1); if (!rows.length) rows = [{ text: "", done: false }]; renderRows(); });
         $("#ckAdd").onclick = () => { rows = collect(); rows.push({ text: "", done: false }); renderRows(); const last = ed.querySelectorAll("[data-cktext]"); if (last.length) last[last.length - 1].focus(); };
@@ -6570,10 +6571,10 @@ function paintChecklist() {
     <label class="checkline ${c.done ? "done" : ""}" style="text-transform:none;letter-spacing:0;color:var(--ink);font-size:14px;margin:0">
       <input type="checkbox" data-i="${i}" ${c.done ? "checked" : ""} ${canEdit ? "" : "disabled"}><span>${esc(c.text)}</span>
     </label>`).join("")
-    : (canEdit ? '<div class="empty">No checklist yet â€” hit Edit checklist to add the first item.</div>' : '<div class="empty">No checklist yet for this project.</div>');
+    : (canEdit ? '<div class="empty">No checklist yet — hit Edit checklist to add the first item.</div>' : '<div class="empty">No checklist yet for this project.</div>');
   el.querySelectorAll("input[data-i]").forEach(cb => cb.onchange = async () => {
     const next = currentChecklist(p).map((c, i) => i === +cb.dataset.i ? { ...c, done: cb.checked } : c);
-    await saveChecklist(p, next, { summary: `Checklist: â€œ${next[+cb.dataset.i].text}â€ â†’ ${cb.checked ? "done" : "not done"}` });
+    await saveChecklist(p, next, { summary: `Checklist: “${next[+cb.dataset.i].text}” → ${cb.checked ? "done" : "not done"}` });
   });
 }
 function paintTray() {
@@ -6585,10 +6586,10 @@ function paintTray() {
   const list = showAll ? pj.proposals : mine;
   if (!list.length) { slot.innerHTML = ""; return; }
   slot.innerHTML = `<div class="tray">
-    <h3>${showAll ? `Approval tray â€” ${list.length} waiting` : `Your suggestions â€” ${list.length} waiting on the owner`}</h3>
-    <p class="note" style="margin-top:0">${showAll ? "Editorsâ€™ tracklist changes land here. Nothing changes in the pool until you approve." : "The owner sees these in their approval tray. The pool stays unchanged until they approve."}</p>
+    <h3>${showAll ? `Approval tray — ${list.length} waiting` : `Your suggestions — ${list.length} waiting on the owner`}</h3>
+    <p class="note" style="margin-top:0">${showAll ? "Editors’ tracklist changes land here. Nothing changes in the pool until you approve." : "The owner sees these in their approval tray. The pool stays unchanged until they approve."}</p>
     ${list.map(pr => `<div class="prop">
-      <div><b>${esc(pr.summary || pr.type)}</b> <small style="color:var(--mute)">by ${esc(pr.byName || pr.by)} Â· ${pr.createdAt && pr.createdAt.toDate ? esc(pr.createdAt.toDate().toLocaleString()) : ""}</small></div>
+      <div><b>${esc(pr.summary || pr.type)}</b> <small style="color:var(--mute)">by ${esc(pr.byName || pr.by)} · ${pr.createdAt && pr.createdAt.toDate ? esc(pr.createdAt.toDate().toLocaleString()) : ""}</small></div>
       ${pr.type !== "delete" && pr.data ? `<div class="diff">${propDiff(pr)}</div>` : ""}
       ${showAll ? `<div class="acts"><button class="small ok" data-approve="${esc(pr.id)}">Approve</button><button class="small danger" data-reject="${esc(pr.id)}">Reject</button></div>` : ""}
     </div>`).join("")}
@@ -6600,21 +6601,21 @@ function propDiff(pr) {
   const d = pr.data || {};
   if (pr.type === "checklist") {
     const items = d.checklist || [];
-    const head = d.checklistTitle ? `â€œ${esc(d.checklistTitle)}â€ â€” ` : "";
-    const lines = items.map(c => `${c.done ? "â˜‘" : "â˜"} ${esc(c.text)}`).join("<br>");
-    return `${head}Checklist becomes ${items.filter(c => c.done).length} done Â· ${items.length} total${lines ? `<br>${lines}` : ""}`;
+    const head = d.checklistTitle ? `“${esc(d.checklistTitle)}” — ` : "";
+    const lines = items.map(c => `${c.done ? "☑" : "☐"} ${esc(c.text)}`).join("<br>");
+    return `${head}Checklist becomes ${items.filter(c => c.done).length} done · ${items.length} total${lines ? `<br>${lines}` : ""}`;
   }
   if (pr.type === "splitRules") {
     const R = splitRulesFor({ splitRules: d.splitRules });
     return `Split rules become: ${splitRulesSummary(R)}`;
   }
-  if (pr.type === "songfile") return `Song file: <b>${esc(d.fileName || "file")}</b> (${esc(fmtSize(d.fileSize || 0))})${pr.trackId ? "" : " Â· unlisted"}`;
+  if (pr.type === "songfile") return `Song file: <b>${esc(d.fileName || "file")}</b> (${esc(fmtSize(d.fileSize || 0))})${pr.trackId ? "" : " · unlisted"}`;
   if (pr.type === "cover") return d.coverURL ? `Project cover becomes the new artwork.` : `Project cover is removed.`;
-  if (pr.type === "lyrics") { const ls = Array.isArray(d.lyrics) ? d.lyrics : []; return "Timed lyrics: <b>" + ls.length + " line" + (ls.length === 1 ? "" : "s") + "</b>" + (ls.length ? "<br>" + ls.slice(0, 3).map(l => "[" + fmtClock(Number(l.t) || 0) + "] " + esc(l.text || "")).join("<br>") + (ls.length > 3 ? "<br>â€¦" : "") : ""); }
-  if (pr.type === "target") return `Track target becomes <b>${esc(pr.targetMin)}â€“${esc(pr.targetMax)} tracks</b>`;
+  if (pr.type === "lyrics") { const ls = Array.isArray(d.lyrics) ? d.lyrics : []; return "Timed lyrics: <b>" + ls.length + " line" + (ls.length === 1 ? "" : "s") + "</b>" + (ls.length ? "<br>" + ls.slice(0, 3).map(l => "[" + fmtClock(Number(l.t) || 0) + "] " + esc(l.text || "")).join("<br>") + (ls.length > 3 ? "<br>…" : "") : ""); }
+  if (pr.type === "target") return `Track target becomes <b>${esc(pr.targetMin)}–${esc(pr.targetMax)} tracks</b>`;
   const parts = [];
   [['t','Track'],['p','Producer(s)'],['f','Feature'],['bpm','BPM'],['k','Key'],['len','Length'],['s','Status'],['pick','Pick']].forEach(([k,label]) => { if (d[k] !== undefined && d[k] !== "") parts.push(`${label}: <b>${esc(d[k])}</b>`); });
-  return parts.join(" Â· ") || esc(JSON.stringify(d));
+  return parts.join(" · ") || esc(JSON.stringify(d));
 }
 async function decideProposal(p, propId, approve) {
   const pr = pj.proposals.find(x => x.id === propId); if (!pr) return;
@@ -6631,13 +6632,13 @@ async function decideProposal(p, propId, approve) {
       else if (pr.type === "lyrics" && d.songId) await updateDoc(doc(db, "projects", p.id, "songs", d.songId), { lyrics: d.lyrics || [], lyricsText: d.lyricsText || "", lyricsUpdatedAt: serverTimestamp(), lyricsUpdatedBy: pr.by });
     }
     await updateDoc(doc(db, "projects", p.id, "proposals", propId), { status: approve ? "approved" : "rejected", reviewedBy: email, reviewedAt: serverTimestamp() });
-    toast(approve ? "Approved â€” applied." : "Rejected.");
+    toast(approve ? "Approved — applied." : "Rejected.");
   } catch (err) { toast(errText(err), true); }
 }
 let teamProfiles = {};
 let teamProfilesPromise = null, teamProfilesFor = "";
 /* v30.8.15: team rows show display name + @handle, NEVER a raw email.
-     (subLabel() still prints emails on Friends/DM rows â€” those are being
+     (subLabel() still prints emails on Friends/DM rows — those are being
      tidied separately; the Team card is the privacy-sensitive surface:
      it lists everyone on a project.) */
 function teamSublabel(m, profiles) {
@@ -6645,7 +6646,7 @@ function teamSublabel(m, profiles) {
   const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : "";
   if (h) return h;
   /* No profile loaded yet / legacy handle: fall back to the tidied
-     local-part handle (same rule handleOf uses) â€” never the email. */
+     local-part handle (same rule handleOf uses) — never the email. */
   const local = String(m || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
   return local ? "@" + local : "";
 }
@@ -6655,7 +6656,7 @@ function paintTeam(id) {
   const r = roleOf(p);
   /* v24: load profiles ONCE per project. v23 called loadProfiles().then(paintTeam)
      on every paint, so each repaint spawned a fresh Firestore read whose
-     completion repainted again â€” an endless rebuild loop. The invite input
+     completion repainted again — an endless rebuild loop. The invite input
      and role dropdown were destroyed/recreated mid-click ("clicks and clicks
      off"). Now: fetch once, repaint once with the loaded names. */
   const loadKey = email + "|" + id;
@@ -6687,10 +6688,10 @@ function paintTeam(id) {
   const keepRole = $("#inviteRole") ? $("#inviteRole").value : "";
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
     ${canManage ? `<form id="inviteF" class="inline" style="position:relative">
-      <span class="invite-pick"><input id="inviteHandle" type="text" placeholder="Teammateâ€™s @handleâ€¦" aria-label="Invite by @handle" autocomplete="off" spellcheck="false"><span id="inviteSug" class="suggest invite-sug" style="display:none"></span></span>
-      <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role"><option value="admin">Admin â€” editor + team + send in Messages</option><option value="editor">Editor â€” can suggest changes</option><option value="viewer">Viewer â€” can only look</option></select>
+      <span class="invite-pick"><input id="inviteHandle" type="text" placeholder="Teammate’s @handle…" aria-label="Invite by @handle" autocomplete="off" spellcheck="false"><span id="inviteSug" class="suggest invite-sug" style="display:none"></span></span>
+      <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role"><option value="admin">Admin — editor + team + send in Messages</option><option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
       <button class="hot">Invite</button></form>
-      <p class="note">Invite by <b>@handle</b> â€” start typing theirs (e.g. <b>@henny</b>) and pick them from the list. Emails stay private and are never shown on the team. Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
+      <p class="note">Invite by <b>@handle</b> — start typing theirs (e.g. <b>@henny</b>) and pick them from the list. Emails stay private and are never shown on the team. Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
     : `<p class="note">Only the owner or an admin can manage this team. Message them from Messages to ask for access.</p>`}`;
   if (keepEmail) { const ie = $("#inviteHandle"); if (ie) ie.value = keepEmail; }
   if (keepRole) { const ir = $("#inviteRole"); if (ir) ir.value = keepRole; }
@@ -6705,19 +6706,19 @@ function paintTeam(id) {
     try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${nm || m} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
     catch (err) { toast(errText(err), true); }
   }));
-  /* v30.8.13: Leave â€” a non-owner member removes ONLY themselves from
+  /* v30.8.13: Leave — a non-owner member removes ONLY themselves from
      members/editors/admins (rules pin each list to old-minus-me). The
      realtime projects snapshot drops the card, and we route home. Owners
      never see this (they keep Delete project below the team card). */
   const leaveProject = async () => {
     const fresh = projects.find(x => x.id === p.id) || p;
-    if (roleOf(fresh) === "owner") { toast("Owners can't leave â€” Delete project is below instead.", true); return; }
+    if (roleOf(fresh) === "owner") { toast("Owners can't leave — Delete project is below instead.", true); return; }
     await updateDoc(doc(db, "projects", fresh.id), {
       members: (fresh.members || []).filter(x => x !== email),
       editors: (fresh.editors || []).filter(x => x !== email),
       admins: (fresh.admins || []).filter(x => x !== email)
     });
-    toast(`You left â€œ${fresh.name}â€.`);
+    toast(`You left “${fresh.name}”.`);
     goProjectsDashboard();
   };
   card.querySelectorAll("[data-leave]").forEach(b => b.onclick = () => { if (confirmClick(b, "Leave?")) run(b, leaveProject); });
@@ -6728,7 +6729,7 @@ function paintTeam(id) {
       if (hasManageRole(p)) {
         await updateDoc(doc(db, "projects", p.id), { members: (p.members||[]).filter(x => x !== m), editors: (p.editors||[]).filter(x => x !== m), admins: (p.admins||[]).filter(x => x !== m) });
       } else {
-        /* Editors may only remove themselves (members/editors lane â€” the
+        /* Editors may only remove themselves (members/editors lane — the
            rules forbid an editor writing the admins list). */
         await updateDoc(doc(db, "projects", p.id), { members: (p.members||[]).filter(x => x !== m), editors: (p.editors||[]).filter(x => x !== m) });
       }
@@ -6739,7 +6740,7 @@ function paintTeam(id) {
      loadProfiles above) to people whose @handle/display name matches;
      picking one fills the field with their @handle and remembers the
      resolved email. Submit resolves handle -> email (emailForHandle,
-     which now REJECTS a pasted email â€” invites are handle-only) and
+     which now REJECTS a pasted email — invites are handle-only) and
      writes the SAME email-keyed member lists the rules/query expect.
      The email never renders anywhere in this card. */
   const hInp = $("#inviteHandle"), hSug = $("#inviteSug");
@@ -6774,12 +6775,12 @@ function paintTeam(id) {
   const f = $("#inviteF");
   if (f) f.onsubmit = ev => { ev.preventDefault(); run(f.querySelector("button"), async () => {
     const raw = $("#inviteHandle").value.trim();
-    /* A pasted email is rejected outright â€” invites are @handle only, so
+    /* A pasted email is rejected outright — invites are @handle only, so
        nobody's email is ever typed, stored in the card, or shown. */
-    if (/^\S+@\S+\.\S+$/.test(raw)) return toast("Invite by @handle, not email â€” emails stay private. Type their @handle and pick them from the list.", true);
+    if (/^\S+@\S+\.\S+$/.test(raw)) return toast("Invite by @handle, not email — emails stay private. Type their @handle and pick them from the list.", true);
     const em = (inviteResolved && hInp && hInp.value.trim().toLowerCase() === handleOf(inviteResolved, teamProfiles).toLowerCase()) ? inviteResolved : emailForHandle(raw, teamProfiles);
-    if (!em) return toast("No one with that @handle yet â€” check the spelling, or find them in Friends first.", true);
-    if (isSelfDm(em)) return toast("That's you â€” you're already on this team.", true);
+    if (!em) return toast("No one with that @handle yet — check the spelling, or find them in Friends first.", true);
+    if (isSelfDm(em)) return toast("That's you — you're already on this team.", true);
     if ((p.members||[]).some(x => String(x).toLowerCase() === em.toLowerCase())) return toast("Already on this team.");
     const members = [...(p.members||[]), em];
     const wantRole = $("#inviteRole").value;
@@ -6804,17 +6805,17 @@ async function loadProfiles() {
 }
 function renderFriends() {
   $("#view").innerHTML = `
-    <h2>Friends</h2><p class="sub">Find teammates by display name or email Â· add friends Â· message or share projects</p>
+    <h2>Friends</h2><p class="sub">Find teammates by display name or email · add friends · message or share projects</p>
     <div class="grid2">
       <div class="card flush"><h3>Search people <small>live</small></h3>
-        <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Display name or emailâ€¦" aria-label="Search people by display name or email" autocomplete="off"><button>Search</button></form>
+        <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Display name or email…" aria-label="Search people by display name or email" autocomplete="off"><button>Search</button></form>
         <div id="suggest" class="suggest" style="display:none"></div>
-        <div id="results"><div class="empty">Start typing â€” matches appear as you type, or press Search.</div></div>
+        <div id="results"><div class="empty">Start typing — matches appear as you type, or press Search.</div></div>
         <p class="note">Profile settings live in the pill at the top-right, not here. <button type="button" class="link" id="editProfFromFriends">Edit your profile</button></p>
       </div>
       <div>
-        <div class="card flush"><h3>Friend requests <small id="reqCount"></small></h3><div id="incoming"><div class="empty">Loadingâ€¦</div></div></div>
-        <div class="card"><h3>Your friends</h3><div id="friends"><div class="empty">Loadingâ€¦</div></div></div>
+        <div class="card flush"><h3>Friend requests <small id="reqCount"></small></h3><div id="incoming"><div class="empty">Loading…</div></div></div>
+        <div class="card"><h3>Your friends</h3><div id="friends"><div class="empty">Loading…</div></div></div>
       </div>
     </div>`;
   $("#editProfFromFriends").onclick = openProfileEditor;
@@ -6836,7 +6837,7 @@ function renderFriends() {
     el.innerHTML = (inc.map(r => `<div class="row">${avatarFor(r.from, profiles)}
         <div class="grow"><b>${nameLink(r.from, profiles)}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
         <button class="small ok" data-accept="${esc(r.from)}">Accept</button><button class="small" data-decline="${esc(r.from)}">Decline</button></div>`).join("")
-      + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${nameLink(r.to, profiles)}</b><small>request sent${subLabel(r.to, profiles) ? " Â· " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
+      + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${nameLink(r.to, profiles)}</b><small>request sent${subLabel(r.to, profiles) ? " · " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
       || '<div class="empty">No requests waiting.</div>';
     el.querySelectorAll("[data-accept]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept)));
     el.querySelectorAll("[data-decline]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
@@ -6857,7 +6858,7 @@ function renderFriends() {
   $("#searchF").onsubmit = async ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
     const q = $("#q").value.trim().toLowerCase(); const out = $("#results");
     if (!q) return;
-    out.innerHTML = '<div class="empty">Searchingâ€¦</div>';
+    out.innerHTML = '<div class="empty">Searching…</div>';
     let all = {};
     try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => all[d.id] = d.data()); } catch (err) { out.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; return; }
     Object.assign(profiles, all);
@@ -6893,7 +6894,7 @@ function renderFriends() {
     if (!hits.length) { sugEl.style.display = "none"; return; }
     /* v10: suggestion tap opens their public profile (search still runs on
        Enter/Search; the small "view" affordance is the personlink href). */
-    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || u.email)}</b><small>${esc(u.email)}</small></span><span class="pf-helper" style="margin-left:auto">view â€º</span></button>`).join("");
+    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || u.email)}</b><small>${esc(u.email)}</small></span><span class="pf-helper" style="margin-left:auto">view ›</span></button>`).join("");
     sugEl.style.display = "";
     sugEl.querySelectorAll("[data-sug]").forEach(b => b.onclick = () => { sugEl.style.display = "none"; location.hash = profileHref(b.dataset.sug); });
   };
@@ -6915,17 +6916,17 @@ function renderMyProfilePage() {
       ${bannerHTML(p)}
       <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
         <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
-      ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet â€” add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
+      ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
-        ${p.location ? `<span>â—Ž ${esc(p.location)}</span>` : ""}
+        ${p.location ? `<span>◎ ${esc(p.location)}</span>` : ""}
         ${mainLinkHTML(p)}
-        <span>member Â· ${esc(access || "")}</span>
+        <span>member · ${esc(access || "")}</span>
       </div>
       <section class="meters pf-meters" aria-label="Profile stats">
         ${(!p.profileCompleteDismissed && comp.pct < 100) ? `<div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>` : ""}
         <div class="m"><label>Projects</label><div class="v">${myProjects}</div><div class="h">on your list</div></div>
-        <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">â€”</div><div class="h">owned by you</div></div>
-        <div class="m"><label>Messages</label><div class="v" id="pfDmCount">â€”</div><div class="h">open conversations</div></div>
+        <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
+        <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
       </section>
       <!-- v27: own class, not .exp-pad (which only pads inside popups, so this
            row sat flush against the card border). -->
@@ -6936,7 +6937,7 @@ function renderMyProfilePage() {
         <a class="button" href="#/notes"><button>Notes</button></a>
       </div>
       <div class="pf-followline">
-        <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">â€” followers</button><span class="dotsep">Â·</span><button type="button" class="link" id="fcFollowingMine">â€” following</button></span>
+        <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowingMine">— following</button></span>
         <span id="pfFollowMuteSlot"></span>
       </div>
       ${profileSectionsHTML(email, true)}
@@ -6945,7 +6946,7 @@ function renderMyProfilePage() {
   const bioLink = $("#bioEditLink"); if (bioLink) bioLink.onclick = openProfileEditor;
   wireProfileSections(email, { isMine: true, profiles: { [email]: p } });
   /* v20: wire my own follower/following counts (they rendered as dead buttons
-     before â€” only the Followers TAB below did anything). */
+     before — only the Followers TAB below did anything). */
   const fcFm = $("#fcFollowersMine"), fcFg = $("#fcFollowingMine");
   if (fcFm) fcFm.onclick = () => openFollowList(email, "followers");
   if (fcFg) fcFg.onclick = () => openFollowList(email, "following");
@@ -6959,7 +6960,7 @@ function renderMyProfilePage() {
       if (slot) {
         /* v21: no mute toggles on your OWN profile (you can't mute yourself,
            and per-person mutes live on each person's profile + Edit profile
-           â†’ Notifications). The slot stays as the counts' right-hand cell. */
+           → Notifications). The slot stays as the counts' right-hand cell. */
         slot.innerHTML = "";
       }
     } catch (_) {}
@@ -6978,9 +6979,9 @@ function renderMyProfilePage() {
 /* ---------- v11: profile feed sections ----------
    Shared by my profile and public profiles. Each section subscribes live:
    posts (where authorEmail==target), singles (users/{target}/singles),
-   public notes (where ownerEmail==target â€” filtered client-side to visible public). */
+   public notes (where ownerEmail==target — filtered client-side to visible public). */
 function profileSectionsHTML(target, isMine) {
-  /* v30: my own profile opens on the tab picked in Settings â†’ Profile
+  /* v30: my own profile opens on the tab picked in Settings → Profile
      opens on (defaultTab). Other people's profiles always open on Posts. */
   const startTab = isMine ? (mySprefs().defaultTab || "posts") : "posts";
   const on = t => startTab === t ? " on" : "";
@@ -6991,44 +6992,44 @@ function profileSectionsHTML(target, isMine) {
       <button type="button" data-ptab="notes" class="${on("notes").trim()}">Public notes</button>
       ${isMine ? `<button type="button" data-ptab="followers">Followers</button>` : ""}
     </div>
-    ${isMine ? `<div class="pf-sec" data-psec="followers" style="display:none"><div data-followlist><div class="empty">Loadingâ€¦</div></div></div>` : ""}
+    ${isMine ? `<div class="pf-sec" data-psec="followers" style="display:none"><div data-followlist><div class="empty">Loading…</div></div></div>` : ""}
     <div class="pf-sec" data-psec="posts"${disp("posts")}>
       ${isMine ? composerHTML() : ""}
-      <div data-postlist><div class="empty">Loading postsâ€¦</div></div>
+      <div data-postlist><div class="empty">Loading posts…</div></div>
     </div>
     <div class="pf-sec" data-psec="singles"${disp("singles")}>
       ${isMine ? `<div class="composer"><h3 style="margin-top:0">Publish a single</h3>
         <input type="text" data-single-title maxlength="120" placeholder="Single title (defaults to file name)" style="width:100%;margin-bottom:10px">
-        <div class="filepick"><span class="filepick-label">â™ª Song file (MP3)</span><input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Song file (MP3)" style="width:100%"></div>
-        <div class="filepick"><span class="filepick-label">â–£ Cover art (image, optional)</span><div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-single-coverurl placeholder="â€¦or cover image URL" style="flex:1;min-width:150px"></div></div>
+        <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Song file (MP3)" style="width:100%"></div>
+        <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-single-coverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
         <div data-single-prev></div>
-        <div class="c-row" style="margin-top:11px"><button type="button" class="hot" data-single-post>Publish single</button><span class="note" style="margin:0">MP3 only Â· up to ${esc(fmtSize(SONG_MAX))} Â· cover optional.</span></div>
+        <div class="c-row" style="margin-top:11px"><button type="button" class="hot" data-single-post>Publish single</button><span class="note" style="margin:0">MP3 only · up to ${esc(fmtSize(SONG_MAX))} · cover optional.</span></div>
       </div>` : ""}
-      <div data-singlelist><div class="empty">Loading singlesâ€¦</div></div>
+      <div data-singlelist><div class="empty">Loading singles…</div></div>
     </div>
     <div class="pf-sec" data-psec="notes"${disp("notes")}>
-      <div data-notelist><div class="empty">Loading public notesâ€¦</div></div>
+      <div data-notelist><div class="empty">Loading public notes…</div></div>
     </div>`;
 }
-/* v27 (suggested by Claude, finished here): one clean tile row for singles â€”
+/* v27 (suggested by Claude, finished here): one clean tile row for singles —
    cover, a proper round play button, title + mono meta, delete. The play
    button carries the cover so the shared bottom bar shows it too. */
 function singleTileHTML(s, isMine) {
   const title = s.title || s.fileName || "Untitled";
   const src = audioSrcOf(s);
     const play = src ? `<button type="button" class="songtile-play" data-playbtn data-src="${esc(src)}" data-title="${esc(title)}" data-cover="${esc(coverOf(s) || "")}" aria-label="Play ${esc(title)}"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: s.ownerEmail || "", pidDoc: s.postId || "", sid: s.id || "" }))}"></span>${spIco(SP_PLAY)}</button>` : "";
-  return `<div class="songtile">${coverHTML(s)}${play}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} Â· ${esc(fmtWhen(s.createdAt))}</div>${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
+  return `<div class="songtile">${coverHTML(s)}${play}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
 }
 function noteCardHTML(n, profiles = {}) {
   return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
-    <div class="meta">ðŸŒ public Â· by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || n.ownerName || n.ownerEmail)} Â· ${esc(fmtWhen(n.createdAt))}</div>
+    <div class="meta">🌐 public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || n.ownerName || n.ownerEmail)} · ${esc(fmtWhen(n.createdAt))}</div>
     <h4>${esc(n.title || "Untitled")}</h4>
     <div class="prev">${esc(n.body || "")}</div></a>`;
 }
 function wireProfileSections(target, opts = {}) {
   const isMine = !!opts.isMine;
   /* v30.6.2: profile posts/comments need EVERYONE'S profile docs, not just
-     the profile owner's â€” with only {owner: pr} every name falls back to the
+     the profile owner's — with only {owner: pr} every name falls back to the
      raw email and verifiedTick() gets undefined, so commenters' names + ticks
      vanished on the profile page (the popup worked because it awaits
      loadProfiles()). Enrich the one map once; paintPosts repaints with it. */
@@ -7053,7 +7054,7 @@ function wireProfileSections(target, opts = {}) {
   const paintPosts = () => {
     if (!postList) return;
     registerPosts(postListData);
-    if (!postListData.length) { postList.innerHTML = `<div class="empty">${isMine ? "Nothing posted yet â€” write your first thought above." : "No posts yet."}</div>`; return; }
+    if (!postListData.length) { postList.innerHTML = `<div class="empty">${isMine ? "Nothing posted yet — write your first thought above." : "No posts yet."}</div>`; return; }
     postList.innerHTML = postListData.map(p => postCardHTML(p, profiles)).join("");
     wirePostCards(postList, profiles, paintPosts);
   };
@@ -7071,7 +7072,7 @@ function wireProfileSections(target, opts = {}) {
   let singles = [];
   const delSingleDoc = async s => {
     /* v26: deleting a single removes its linked post (if any) AND the actual
-       Storage files â€” ref-checked, so a reshare or the project song file
+       Storage files — ref-checked, so a reshare or the project song file
        pointing at the same audio keeps it alive. */
     try { await deleteDoc(doc(db, "users", target, "singles", s.id)); } catch (_) {}
     if (s.postId) { try { await deleteDoc(doc(db, "posts", s.postId)); } catch (_) {} }
@@ -7079,16 +7080,16 @@ function wireProfileSections(target, opts = {}) {
   };
   const paintSingles = () => {
     if (!singleList) return;
-    if (!singles.length) { singleList.innerHTML = `<div class="empty">${isMine ? "No singles yet â€” publish one above and it'll live here." : "No singles published yet."}</div>`; return; }
+    if (!singles.length) { singleList.innerHTML = `<div class="empty">${isMine ? "No singles yet — publish one above and it'll live here." : "No singles published yet."}</div>`; return; }
     /* v27: clean tiles via singleTileHTML (the old inline row put the bare
        .m stat-tile class on the meta line and dropped the play button loose
-       with no placement â€” the "messed up" tile in the Commander's shot). */
+       with no placement — the "messed up" tile in the Commander's shot). */
     singleList.innerHTML = `<div class="songgrid">${singles.map(s => singleTileHTML(s, isMine)).join("")}</div>`;
     wirePlayer(singleList);
     if (isMine) singleList.querySelectorAll("[data-delsingle]").forEach(b => b.onclick = async () => {
       if (!confirmClick(b, "Delete this single?")) return;
       const s = singles.find(x => x.id === b.dataset.delsingle); if (!s) return;
-      try { await delSingleDoc(s); toast("Single deleted â€” file removed from storage too."); paintSingles(); }
+      try { await delSingleDoc(s); toast("Single deleted — file removed from storage too."); paintSingles(); }
       catch (err) { toast(errText(err), true); }
     });
   };
@@ -7107,7 +7108,7 @@ function wireProfileSections(target, opts = {}) {
     const sCi = document.querySelector("[data-single-coverimg]");
     const showC = u => { if (sCi) { sCi.src = u || ""; sCi.style.display = u ? "" : "none"; } };
     if (sFile) sFile.onchange = async () => { const f = sFile.files && sFile.files[0]; if (!f) return;
-      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${prevPlayerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} Â· ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
+      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${prevPlayerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
       catch (err) { toast(err.message || String(err), true); sFile.value = ""; sData = null; } };
     if (sCf) sCf.onchange = async () => { const f = sCf.files && sCf.files[0]; if (!f) return;
       try { sCover = await prepareCover(f); if (sCu) sCu.value = ""; showC(coverPreviewUrl(sCover)); } catch (err) { toast(err.message || String(err), true); } };
@@ -7120,7 +7121,7 @@ function wireProfileSections(target, opts = {}) {
         const cover = sCover || safeUrl(sCu ? sCu.value.trim() : "");
         const coverUrl = (sCover && typeof sCover === "object") ? await uploadCover(sCover, `covers/singles/${email.replace(/[^a-z0-9@.]/gi, "_")}`) : cover;
         /* v26: single + post written as ONE linked pair (singleId/postId), so
-           deleting either removes both â€” and the Storage file with them. */
+           deleting either removes both — and the Storage file with them. */
         const sRef = await addDoc(collection(db, "users", email, "singles"), {
           title, fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "",
           coverURL: coverUrl, ownerEmail: email, createdAt: serverTimestamp()
@@ -7134,7 +7135,7 @@ function wireProfileSections(target, opts = {}) {
       });
     };
   }
-  /* public notes â€” v21: query the PUBLIC lane (provable by the list rule),
+  /* public notes — v21: query the PUBLIC lane (provable by the list rule),
      then filter to this person client-side. The old query filtered by
      ownerEmail==target on SOMEONE ELSE's profile, which no list rule can
      prove from the query alone, so Firestore denied the whole listener
@@ -7149,16 +7150,16 @@ function wireProfileSections(target, opts = {}) {
     const pub = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(n => n.visibility === "public" && (n.ownerEmail || "").toLowerCase() === String(target).toLowerCase()).sort((a, b) => tsOf(b) - tsOf(a));
     if (!noteList) return;
     noteList.innerHTML = pub.length ? pub.map(n => noteCardHTML(n, profiles)).join("")
-      : `<div class="empty">${isMine ? "No public notes yet â€” make one public in Notes and it'll show up here." : "No public notes yet."}</div>`;
+      : `<div class="empty">${isMine ? "No public notes yet — make one public in Notes and it'll show up here." : "No public notes yet."}</div>`;
   }, e => { if (noteList) noteList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsubNotes);
-  /* v14: my Followers tab â€” live list of who follows me and who I follow */
+  /* v14: my Followers tab — live list of who follows me and who I follow */
   if (isMine) {
     const fl = document.querySelector("[data-followlist]");
     if (fl) {
       const row = (em, kind) => `<div class="followrow">${avatarLink(em, profiles)}<div class="grow"><b>${nameLink(em, profiles)}</b><small>${esc(em)}</small></div><span class="badge">${kind}</span><a class="button" href="${esc(profileHref(em))}" style="text-decoration:none"><button class="small" type="button">View</button></a></div>`;
       const renderFollowList = (followers, following) => {
-        if (!followers.length && !following.length) { fl.innerHTML = `<div class="empty">No followers yet â€” share your profile so people can find and follow you. When someone follows you, it shows here (and in your ðŸ”” bell).</div>`; return; }
+        if (!followers.length && !following.length) { fl.innerHTML = `<div class="empty">No followers yet — share your profile so people can find and follow you. When someone follows you, it shows here (and in your 🔔 bell).</div>`; return; }
         fl.innerHTML =
           (followers.length ? `<h4 class="fl-h">Followers (${followers.length})</h4>` + followers.map(em => row(em, "follows you")).join("") : "")
           + (following.length ? `<h4 class="fl-h">Following (${following.length})</h4>` + following.map(em => row(em, "you follow")).join("") : "");
@@ -7175,15 +7176,15 @@ function wireProfileSections(target, opts = {}) {
    Clicking anyone (Friends rows/search/requests, DM threads + chat header,
    project Team, note authors) lands here: banner, avatar, verified tick,
    bio, location + Main link in the SAME facts line as your own page (the
-   one spot at the bottom), social icons with handles, and actions â€”
+   one spot at the bottom), social icons with handles, and actions —
    Message (always), Add friend / Request sent / Accept when relevant,
    and an admin Verify shortcut. Your own email redirects to #/profile. */
 function renderPublicProfile(rawEmail) {
   const target = String(rawEmail || "").trim().toLowerCase();
   const view = $("#view"); view.dataset.pid = "";
-  const back = `<a class="back" href="#/friends">â† Friends</a>`;
+  const back = `<a class="back" href="#/friends">← Friends</a>`;
   if (!target || target === email) { location.hash = "#/profile"; return; }
-  view.innerHTML = `${back}<div class="empty">Loading profileâ€¦</div>`;
+  view.innerHTML = `${back}<div class="empty">Loading profile…</div>`;
   (async () => {
     let pr = null;
     try { const snap = await getDoc(doc(db, "users", target)); if (snap.exists()) pr = snap.data(); } catch (_) {}
@@ -7204,7 +7205,7 @@ function renderPublicProfile(rawEmail) {
         if (r.to === email && r.from === target) pendIn = true; });
     } catch (_) {}
     const friendBtn = isFriend
-      ? `<span class="badge editor">friend âœ“</span>`
+      ? `<span class="badge editor">friend ✓</span>`
       : pendOut ? `<span class="badge pending">request sent</span>`
       : pendIn ? `<button class="small ok" id="ppAccept">Accept request</button>`
       : `<button class="small hot" id="ppAdd">Add friend</button>`;
@@ -7216,22 +7217,22 @@ function renderPublicProfile(rawEmail) {
           <div class="pf-roleline">${isAdminRole ? `<span class="badge admin">admin</span>` : ""}<span class="pf-helper">member</span></div></div></div>
         ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
         <div class="pf-facts">
-          ${pr.location ? `<span>â—Ž ${esc(pr.location)}</span>` : ""}
+          ${pr.location ? `<span>◎ ${esc(pr.location)}</span>` : ""}
           ${mainLinkHTML(pr)}
           <span>member</span>
         </div>
         <div class="pf-followline">
-          <span class="followcounts"><button type="button" class="link" id="fcFollowers">â€” followers</button><span class="dotsep">Â·</span><button type="button" class="link" id="fcFollowing">â€” following</button></span>
-          <span id="followSlot"><span class="note" style="margin:0">â€¦</span></span>
+          <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button></span>
+          <span id="followSlot"><span class="note" style="margin:0">…</span></span>
         </div>
-        <!-- v27: same fix as my profile â€” .pf-actions pads correctly in-page. -->
+        <!-- v27: same fix as my profile — .pf-actions pads correctly in-page. -->
         <div class="pf-actions" style="align-items:center">
-          <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">âœ‰ Message</button></a>
+          <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>
           ${followBtnHTML(false, target)}
           ${mutedBtnHTML(target, isMutedFor(myProfile, target))}
           ${friendBtn}
           <a class="button" href="#/friends"><button>All friends</button></a>
-          ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "âœ“ Verified â€” tap to remove" : "Verify âœ“ (admin)"}</button>` : ""}
+          ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
         </div>
         ${profileSectionsHTML(target, false)}
       </div>`;
@@ -7259,7 +7260,7 @@ function renderPublicProfile(rawEmail) {
     const verB = $("#ppVerify");
     if (verB) verB.onclick = e => run(e.currentTarget, async () => {
       const on = pr.verified !== true;
-      try { await updateDoc(doc(db, "users", target), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() }); toast(on ? `${nm} verified âœ“` : "Tick removed."); renderPublicProfile(target); }
+      try { await updateDoc(doc(db, "users", target), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() }); toast(on ? `${nm} verified ✓` : "Tick removed."); renderPublicProfile(target); }
       catch (err) { toast(errText(err), true); }
     });
   })();
@@ -7270,14 +7271,14 @@ function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
-    <h2>Messages</h2><p class="sub">Direct messages Â· use <b>Share</b> in a chat to send a project or a note</p>
+    <h2>Messages</h2><p class="sub">Direct messages · use <b>Share</b> in a chat to send a project or a note</p>
     <div class="dmgrid">
       <div>
-        <div class="card flush"><h3>Conversations <small id="dmUnreadTotal"></small></h3><div id="threads"><div class="empty">Loadingâ€¦</div></div></div>
+        <div class="card flush"><h3>Conversations <small id="dmUnreadTotal"></small></h3><div id="threads"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Start a chat</h3>
           <form id="newDm" class="inline" style="margin-top:0"><input id="newHandle" type="text" required placeholder="@handle" aria-label="Handle to message" autocomplete="off" spellcheck="false"><button class="hot">Open</button></form>
           <div id="dmSuggest" class="suggest" style="display:none"></div>
-          <p class="note">Message by <b>@handle</b> â€” no email needed. Or add them as a friend in <a href="#/friends">Friends</a> first.</p></div>
+          <p class="note">Message by <b>@handle</b> — no email needed. Or add them as a friend in <a href="#/friends">Friends</a> first.</p></div>
       </div>
       <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
     </div>`;
@@ -7291,7 +7292,7 @@ function renderMessages(openWith = null) {
       const isSelfRow = dmKey(other) === dmKey(email);
       const pr = profOf(other, profiles);
       const title = isSelfRow ? "You (old self-chat)" : dmTitle(other, profiles);
-      const sub = (isSelfRow ? "Delete this to clear it" : handleOf(other, profiles)) + (t.lastMessage ? " Â· " + String(t.lastMessage).slice(0, 40) : "");
+      const sub = (isSelfRow ? "Delete this to clear it" : handleOf(other, profiles)) + (t.lastMessage ? " · " + String(t.lastMessage).slice(0, 40) : "");
       /* v10: chat button opens the thread; the small avatar+name link beside
          it opens their public profile (a link can't nest inside a button). */
       /* v30.8.12: photo + display name lead the row; @handle and the last
@@ -7302,7 +7303,7 @@ function renderMessages(openWith = null) {
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
   };
-  // v4 fix retained: no orderBy (which needed a composite index nobody created) â€” sort in browser.
+  // v4 fix retained: no orderBy (which needed a composite index nobody created) — sort in browser.
   routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
     threads = snap.docs.map(d => d.data()).filter(t => { const ps = t.participants || []; const o = ps.find(x => dmKey(x) !== dmKey(email)) || ps[0]; return o && !dmIsHidden(o, t); }).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
     paintThreads();
@@ -7343,7 +7344,7 @@ function renderMessages(openWith = null) {
   $("#newDm").onsubmit = ev => { ev.preventDefault();
     const raw = $("#newHandle").value.trim();
     const em = emailForHandle(raw, profiles);
-    if (!em) return toast("No one with that @handle yet â€” check the spelling, or find them in Friends.", true);
+    if (!em) return toast("No one with that @handle yet — check the spelling, or find them in Friends.", true);
     if (isSelfDm(em)) return toast("You can't message yourself.", true);
     active = em; location.hash = "#/messages/" + encodeURIComponent(em); paintThreads(); paintChat(true);
   };
@@ -7357,40 +7358,40 @@ function renderMessages(openWith = null) {
     const otherName = displayLabel(active, profiles);
     box.innerHTML = `
       <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small></div><span style="margin-left:auto;display:flex;gap:8px;align-items:center"><a class="small" href="${esc(profileHref(active))}" style="text-decoration:none"><button class="small" type="button">Profile</button></a><button type="button" class="small danger" id="delChatBtn" title="Delete this conversation (for you only)">Delete</button></span></div>
-      <div class="msgs" id="msgs"><div class="empty">Loadingâ€¦</div></div>
+      <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <div class="chatform chatbar-share">
         <div class="sharedd" id="shareDd">
-          <button type="button" class="sharedd-btn" id="shareDdBtn" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">â‡ª</span><span class="grow" id="shareDdLabel">Share a project or noteâ€¦</span><span aria-hidden="true">â–¾</span></button>
+          <button type="button" class="sharedd-btn" id="shareDdBtn" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">⇪</span><span class="grow" id="shareDdLabel">Share a project or note…</span><span aria-hidden="true">▾</span></button>
           <div class="sharedd-menu" id="shareDdMenu" role="listbox" style="display:none"></div>
         </div>
       </div>
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
-        <button type="button" id="attachBtn" title="Attach a file â€” images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)">ðŸ“Ž</button>
+        <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)">📎</button>
         <span id="attachName" class="attach-name"></span>
-        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(handleOf(active, profiles))}â€¦" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
+        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(handleOf(active, profiles))}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
       </form>`;
     if (chatUnsub) { chatUnsub(); chatUnsub = null; }
     chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
       const el = $("#msgs"); if (!el) return;
       const msgs = snap.docs.map(d => d.data());
-      const stamp = m => `${nameLink(m.from, profiles)} Â· ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
+      const stamp = m => `${nameLink(m.from, profiles)} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
       el.innerHTML = msgs.length ? msgs.map(m => {
         const cls = `bubble ${m.from === email ? "me" : "them"}`;
-        if (m.type === "project") return `<div class="${cls}">ðŸ“ sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
-        if (m.type === "note") return `<div class="${cls}">ðŸ“ shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
+        if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
+        if (m.type === "note") return `<div class="${cls}">📝 shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
         if (m.type === "file" && fileSrcOf(m)) {
           const inner = m.isImage
             ? `<img class="chat-img" src="${esc(fileSrcOf(m))}" alt="${esc(m.fileName || "image")}">`
-            : `<a class="chat-file" href="${esc(fileSrcOf(m))}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">â¬‡ ${esc(m.fileName || "file")}<small>${esc(m.fileType || "")} Â· ${fmtSize(m.fileSize || 0)}</small></a>`;
+            : `<a class="chat-file" href="${esc(fileSrcOf(m))}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">⬇ ${esc(m.fileName || "file")}<small>${esc(m.fileType || "")} · ${fmtSize(m.fileSize || 0)}</small></a>`;
           return `<div class="${cls}">${inner}${m.text ? `<div class="chat-cap">${esc(m.text)}</div>` : ""}<small>${stamp(m)}</small></div>`;
         }
         return `<div class="${cls}">${esc(m.text)}<small>${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`;
       }).join("")
-        : '<div class="empty">No messages yet â€” say hi below.</div>';
+        : '<div class="empty">No messages yet — say hi below.</div>';
       el.scrollTop = el.scrollHeight;
       /* v30.8.20: a message landing while this chat is open is read by
-         definition â€” stamp it (Firestore-backed) so it can't light the
+         definition — stamp it (Firestore-backed) so it can't light the
          badge on another device. */
       const newest = msgs.reduce((mx, m) => { const t = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0; return t > mx ? t : mx; }, 0);
       if (newest) markDmRead(active, newest);
@@ -7404,25 +7405,25 @@ function renderMessages(openWith = null) {
        repainted underneath while it was open. */
     const shareDd = $("#shareDd"), shareMenu = $("#shareDdMenu"), shareBtn = $("#shareDdBtn");
     let shareNotes = null, shareOpen = false;
-    const noteVisLabel = n => n.visibility === "draft" ? "ðŸ“ draft â€” sharing publishes it"
-      : n.visibility === "public" ? "ðŸŒ public"
-      : n.visibility === "shared" ? (n.sharedWith === active ? "âœ‰ shared with them" : "âœ‰ shared â€” re-sharing moves it")
-      : "ðŸ”’ private";
+    const noteVisLabel = n => n.visibility === "draft" ? "📝 draft — sharing publishes it"
+      : n.visibility === "public" ? "🌐 public"
+      : n.visibility === "shared" ? (n.sharedWith === active ? "✉ shared with them" : "✉ shared — re-sharing moves it")
+      : "🔒 private";
     const renderShareMenu = () => {
       const parts = [];
-      parts.push(`<div class="sharedd-group">ðŸ“ Projects</div>`);
+      parts.push(`<div class="sharedd-group">📁 Projects</div>`);
       if (mine.length) mine.forEach(p => {
         const member = isMember(p, active);
         const mineRole = roleOf(p);
-        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>ðŸ“</span><span class="grow"><b>${esc(p.name)}</b><small>${mineRole === "owner" ? "yours â€” owner" : "yours â€” admin"}${member ? ` Â· ${handleOf(active, profiles)} already has access` : ` Â· sends as editor`}</small></span></button>`);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>📁</span><span class="grow"><b>${esc(p.name)}</b><small>${mineRole === "owner" ? "yours — owner" : "yours — admin"}${member ? ` · ${handleOf(active, profiles)} already has access` : ` · sends as editor`}</small></span></button>`);
       });
-      else parts.push(`<div class="sharedd-empty">No projects you own or admin yet â€” create one from Projects first.</div>`);
-      parts.push(`<div class="sharedd-group">ðŸ“ Notes</div>`);
-      if (shareNotes === null) parts.push(`<div class="sharedd-empty">Loading your notesâ€¦</div>`);
-      else if (!shareNotes.length) parts.push(`<div class="sharedd-empty">No notes yet â€” write one in Notes first.</div>`);
+      else parts.push(`<div class="sharedd-empty">No projects you own or admin yet — create one from Projects first.</div>`);
+      parts.push(`<div class="sharedd-group">📝 Notes</div>`);
+      if (shareNotes === null) parts.push(`<div class="sharedd-empty">Loading your notes…</div>`);
+      else if (!shareNotes.length) parts.push(`<div class="sharedd-empty">No notes yet — write one in Notes first.</div>`);
       else shareNotes.forEach(n => {
         const prev = String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 80);
-        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-note="${esc(n.id)}"><span>ðŸ“</span><span class="grow"><b>${esc(n.title || "Untitled note")}</b><small>${noteVisLabel(n)}${prev ? ` Â· ${esc(prev)}` : ""}</small></span></button>`);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-note="${esc(n.id)}"><span>📝</span><span class="grow"><b>${esc(n.title || "Untitled note")}</b><small>${noteVisLabel(n)}${prev ? ` · ${esc(prev)}` : ""}</small></span></button>`);
       });
       shareMenu.innerHTML = parts.join("");
     };
@@ -7441,23 +7442,23 @@ function renderMessages(openWith = null) {
           const editors = [...new Set([...(proj.editors || []), active])];
           await updateDoc(doc(db, "projects", proj.id), { members, editors });
         }
-        await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: `Shared â€œ${proj.name}â€ with you as editor.` });
+        await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: `Shared “${proj.name}” with you as editor.` });
         setShareOpen(false);
-        toast(`â€œ${proj.name}â€ sent to ${active}.`);
+        toast(`“${proj.name}” sent to ${active}.`);
       }));
       shareMenu.querySelectorAll("[data-share-note]").forEach(b => b.onclick = () => run(b, async () => {
         const n = (shareNotes || []).find(x => x.id === b.dataset.shareNote); if (!n) return;
         if (!canShareNoteInDm(n)) { toast("You can only send notes you own.", true); return; }
         /* Sending a note flips it to shared-with-them (the DM card links to
-           #/notes/<id>, which only opens for owner/public/sharedWith) â€”
+           #/notes/<id>, which only opens for owner/public/sharedWith) —
            drafts get published as shared, matching the Notes share panel. */
         if (!(n.visibility === "shared" && n.sharedWith === active)) {
           await updateDoc(doc(db, "notes", n.id), { visibility: "shared", sharedWith: active, updatedAt: serverTimestamp() });
           n.visibility = "shared"; n.sharedWith = active;
         }
-        await sendDm(id, { type: "note", noteId: n.id, noteTitle: n.title || "Untitled note", notePreview: String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 120), text: `Shared a note with you: â€œ${n.title || "Untitled note"}â€.` });
+        await sendDm(id, { type: "note", noteId: n.id, noteTitle: n.title || "Untitled note", notePreview: String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 120), text: `Shared a note with you: “${n.title || "Untitled note"}”.` });
         setShareOpen(false);
-        toast(`Note â€œ${n.title || "Untitled note"}â€ sent to ${active}.`);
+        toast(`Note “${n.title || "Untitled note"}” sent to ${active}.`);
       }));
     };
     const loadShareNotes = async () => {
@@ -7481,7 +7482,7 @@ function renderMessages(openWith = null) {
     if (attachBtn && fileInp) attachBtn.onclick = () => fileInp.click();
     if (fileInp) fileInp.onchange = () => {
       const f = fileInp.files && fileInp.files[0];
-      if (attachName) attachName.textContent = f ? `${f.name} Â· ${fmtSize(f.size)}` : "";
+      if (attachName) attachName.textContent = f ? `${f.name} · ${fmtSize(f.size)}` : "";
     };
     $("#chatF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button.hot"), async () => {
       const txt = $("#chatTxt").value.trim();
@@ -7506,15 +7507,15 @@ function renderMessages(openWith = null) {
     unhideDm(active);
     const dmRef = doc(db, "dms", id);
     const batch = writeBatch(db);
-    const last = msg.type === "project" ? "ðŸ“ " + msg.projectName
-      : msg.type === "file" ? "ðŸ“Ž " + (msg.fileName || "file")
+    const last = msg.type === "project" ? "📁 " + msg.projectName
+      : msg.type === "file" ? "📎 " + (msg.fileName || "file")
       : msg.text;
-    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "note" ? "ðŸ“ " + (msg.noteTitle || "note") : last, updatedAt: serverTimestamp() }, { merge: true });
+    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "note" ? "📝 " + (msg.noteTitle || "note") : last, updatedAt: serverTimestamp() }, { merge: true });
     const mref = doc(collection(db, "dms", id, "messages"));
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
     await batch.commit();
   }
-  /* v30.8.12: delete a conversation for ME only â€” per-user hide in
+  /* v30.8.12: delete a conversation for ME only — per-user hide in
      localStorage, no shared-doc delete. The other person keeps their
      copy; a new message from them (updatedAt after the hide time)
      resurrects the thread here (see dmIsHidden). */
@@ -7553,7 +7554,7 @@ function renderMessages(openWith = null) {
         }
         paintThreads();
         /* v30.8.13: rebuild the open pane only when we're actually on the
-           messages route â€” paintChat() paints into #chatbox, which the
+           messages route — paintChat() paints into #chatbox, which the
            project/feed routes don't render. */
         if (active && $("#chatbox")) paintChat();
         recountDmBadge();
@@ -7569,7 +7570,7 @@ function renderMessages(openWith = null) {
    button on your own cards opens an inline panel: pick a person (live
    search by display name or email, avatars shown), unshare, make public,
    or make private. The document model is unchanged (visibility +
-   sharedWith), so the v6 rules already allow these writes â€” owners
+   sharedWith), so the v6 rules already allow these writes — owners
    updating their own notes. */
 const NOTE_CATEGORIES = ["General", "Lyrics", "Session", "Business", "Promo"];
 function parseTags(s) {
@@ -7577,13 +7578,13 @@ function parseTags(s) {
 }
 function renderNotes(openId = null) {
   $("#view").innerHTML = `
-    <h2>Notes</h2><p class="sub">Private to you, public to everyone approved, or shared with one person Â· pin, tag and link notes to projects</p>
+    <h2>Notes</h2><p class="sub">Private to you, public to everyone approved, or shared with one person · pin, tag and link notes to projects</p>
     <div class="grid2">
       <div class="card flush"><h3 id="noteFormTitle">New note</h3>
         <form id="noteF">
           <input type="hidden" id="nId">
-          <label>Title<input id="nTitle" maxlength="120" required placeholder="Give your note a titleâ€¦"></label>
-          <label>Note<textarea id="nBody" rows="5" maxlength="4000" required placeholder="Write it hereâ€¦"></textarea></label>
+          <label>Title<input id="nTitle" maxlength="120" required placeholder="Give your note a title…"></label>
+          <label>Note<textarea id="nBody" rows="5" maxlength="4000" required placeholder="Write it here…"></textarea></label>
           <div class="inline" style="margin:0 0 10px">
             <label style="flex:1;min-width:140px;margin:0">Category
               <select id="nCat">${NOTE_CATEGORIES.map(c => `<option>${c}</option>`).join("")}</select></label>
@@ -7592,7 +7593,7 @@ function renderNotes(openId = null) {
           </div>
           <label>Tags (space or comma separated)<input id="nTags" maxlength="120" placeholder="e.g. hook, demo, gw"></label>
           <label>Who can see it?
-            <select id="nVis"><option value="private">Private â€” only me</option><option value="public">Public â€” everyone on the site</option><option value="shared">Shared â€” one person (below)</option><option value="draft">Draft â€” only me, not finished</option></select></label>
+            <select id="nVis"><option value="private">Private — only me</option><option value="public">Public — everyone on the site</option><option value="shared">Shared — one person (below)</option><option value="draft">Draft — only me, not finished</option></select></label>
           <label id="nToWrap" style="display:none">Share with (email)<input id="nTo" type="email" placeholder="teammate@example.com"></label>
           <div class="links" style="margin-top:4px">
             <button type="button" class="link" id="nCancelEdit" style="display:none">Cancel edit</button>
@@ -7604,19 +7605,19 @@ function renderNotes(openId = null) {
       </div>
       <div>
         <div class="inline" style="margin:0 0 6px">
-          <input id="noteSearch" type="search" placeholder="Search notes â€” title, body, tagsâ€¦" aria-label="Search notes">
+          <input id="noteSearch" type="search" placeholder="Search notes — title, body, tags…" aria-label="Search notes">
           <select id="noteCatF" aria-label="Filter by category" style="flex:0 1 150px;min-width:120px">
             <option value="">All categories</option>${NOTE_CATEGORIES.map(c => `<option>${c}</option>`).join("")}
           </select>
         </div>
         <div class="tabs" id="noteTabs" style="margin-top:4px">
-          <button data-t="all" class="on">All I can see</button><button data-t="pinned">ðŸ“Œ Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button><button data-t="drafts">Drafts</button>
+          <button data-t="all" class="on">All I can see</button><button data-t="pinned">📌 Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button><button data-t="drafts">Drafts</button>
         </div>
-        <div id="noteList"><div class="empty">Loading notesâ€¦</div></div>
+        <div id="noteList"><div class="empty">Loading notes…</div></div>
       </div>
     </div>`;
   /* v8: public-note link helpers. A public note's link is this page URL with
-     #/notes/<id> appended â€” anyone approved who opens it lands here with that
+     #/notes/<id> appended — anyone approved who opens it lands here with that
      note scrolled into view (and expanded). No unauthenticated access: the
      link still requires sign-in + allowlist, like every other page. */
   const noteLink = id => location.origin + location.pathname + "#/notes/" + encodeURIComponent(id);
@@ -7647,7 +7648,7 @@ function renderNotes(openId = null) {
   };
   // v6 FIX: the old handler called run(form.querySelector("button[type=submit]"))
   // but the save button had no explicit type and (inside the form) the lookup
-  // happened against the form element, not #noteF's button â€” in the shipped
+  // happened against the form element, not #noteF's button — in the shipped
   // build the selector returned null and run() threw before any write, so
   // Save silently did nothing. The button is now #nSaveBtn with type="submit"
   // and referenced directly; every failure now surfaces via toast either way.
@@ -7672,7 +7673,7 @@ function renderNotes(openId = null) {
     setDraftHint();
   };
   /* v8 delete: remove comments first (so nothing is orphaned under a note
-     only its owner could read), then the note itself â€” and drop it from the
+     only its owner could read), then the note itself — and drop it from the
      local map immediately so the card vanishes without a page refresh while
      the realtime listeners catch up. */
   const deleteNoteFlow = async (btn, noteId) => {
@@ -7734,7 +7735,7 @@ function renderNotes(openId = null) {
     notes.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || tsOf(b) - tsOf(a));
     el.innerHTML = notes.length ? notes.map(n => `
       <article class="note-card ${n.pinned ? "pinned" : ""}" data-note="${esc(n.id)}">
-        <div class="meta">${n.pinned ? "ðŸ“Œ pinned Â· " : ""}${n.visibility === "public" ? "ðŸŒ public" : n.visibility === "shared" ? "âœ‰ shared with " + esc(n.sharedWith || "") : isDraft(n) ? "ðŸ“ draft" : "ðŸ”’ private"} Â· ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` Â· ðŸ“ <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} Â· by ${esc(n.ownerName || n.ownerEmail)}${n.createdAt && n.createdAt.toDate ? " Â· " + esc(n.createdAt.toDate().toLocaleString()) : ""}${n.updatedAt && n.updatedAt.toDate ? " Â· edited " + esc(n.updatedAt.toDate().toLocaleString()) : ""}</div>
+        <div class="meta">${n.pinned ? "📌 pinned · " : ""}${n.visibility === "public" ? "🌐 public" : n.visibility === "shared" ? "✉ shared with " + esc(n.sharedWith || "") : isDraft(n) ? "📝 draft" : "🔒 private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · 📁 <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerName || n.ownerEmail)}${n.createdAt && n.createdAt.toDate ? " · " + esc(n.createdAt.toDate().toLocaleString()) : ""}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(n.updatedAt.toDate().toLocaleString()) : ""}</div>
         <h3>${esc(n.title)}</h3>
         <div class="note-body">${esc(n.body)}</div>
         ${tagsOf(n).length ? `<div class="note-tags">${tagsOf(n).map(t => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
@@ -7742,8 +7743,8 @@ function renderNotes(openId = null) {
         <div class="links" style="margin-top:10px">
           <button class="small" data-open="${esc(n.id)}">Comments</button>
           ${(() => { const oe = String(n.ownerEmail || "").toLowerCase(); return (oe && oe !== email) ? `<a class="button" href="${esc(profileHref(oe))}"><button class="small" type="button">View author</button></a>` : ""; })()}
-          ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "ðŸ“Œ Pin"}</button>
-          <button class="small ${n.visibility === "shared" ? "hot" : ""}" data-share="${esc(n.id)}">${n.visibility === "shared" ? "âœ‰ Shared â€” manage" : "Share"}</button>
+          ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "📌 Pin"}</button>
+          <button class="small ${n.visibility === "shared" ? "hot" : ""}" data-share="${esc(n.id)}">${n.visibility === "shared" ? "✉ Shared — manage" : "Share"}</button>
           <button class="small" data-edit="${esc(n.id)}">Edit</button>
           ${isDraft(n) ? `<button class="small ok" data-publish="${esc(n.id)}">Publish</button>` : ""}
           <button class="small danger" data-del="${esc(n.id)}">Delete</button>` : ""}
@@ -7751,11 +7752,11 @@ function renderNotes(openId = null) {
         <div data-sharepanel="${esc(n.id)}" style="display:none"></div>
         <div data-comments="${esc(n.id)}" style="display:none"></div>
       </article>`).join("")
-      : `<div class="empty">${q || catF ? "No notes match that search." : tab === "drafts" ? "No drafts yet â€” pick Draft in the form to park one here." : tab === "pinned" ? "Nothing pinned yet â€” pin a note to keep it at the top." : "No notes here yet. Write your first one on the left."}</div>`;
+      : `<div class="empty">${q || catF ? "No notes match that search." : tab === "drafts" ? "No drafts yet — pick Draft in the form to park one here." : tab === "pinned" ? "Nothing pinned yet — pin a note to keep it at the top." : "No notes here yet. Write your first one on the left."}</div>`;
     el.querySelectorAll("[data-del]").forEach(b => b.onclick = () => deleteNoteFlow(b, b.dataset.del));
     el.querySelectorAll("[data-copylink]").forEach(b => b.onclick = async () => {
       const ok = await copyText(noteLink(b.dataset.copylink));
-      toast(ok ? "Link copied â€” send it to a friend." : "Copy failed â€” long-press the link above to copy it.", !ok);
+      toast(ok ? "Link copied — send it to a friend." : "Copy failed — long-press the link above to copy it.", !ok);
     });
     el.querySelectorAll("[data-share]").forEach(b => b.onclick = () => toggleSharePanel(b.dataset.share));
     el.querySelectorAll("[data-pin]").forEach(b => b.onclick = async () => {
@@ -7774,7 +7775,7 @@ function renderNotes(openId = null) {
   /* v8: each listener now REBUILDS its own lane instead of only adding.
      The old code only ever set() docs, so a deleted note lingered in the
      map until a full page refresh (Commander's report). docChanges() is
-     not used because three listeners feed one map â€” each lane tracks its
+     not used because three listeners feed one map — each lane tracks its
      own id set and pruning is exact per lane. */
   const sub = (lane, q) => {
     const seen = new Set();
@@ -7792,7 +7793,7 @@ function renderNotes(openId = null) {
   sub("shared", query(collection(db, "notes"), where("sharedWith", "==", email)));
   /* v8 deep link: also fetch the linked note directly, so landing on
      #/notes/<id> works even when it matches none of the three lanes above
-     (e.g. it's your own public note already in "mine" â€” harmless duplicate). */
+     (e.g. it's your own public note already in "mine" — harmless duplicate). */
   if (openId) {
     getDoc(doc(db, "notes", openId)).then(snap => {
       if (snap.exists()) byId.set(snap.id, { id: snap.id, ...snap.data(), _t: tsOf(snap.data()) });
@@ -7810,7 +7811,7 @@ function renderNotes(openId = null) {
     const vis = $("#nVis").value;
     const sharedWith = vis === "shared" ? $("#nTo").value.trim().toLowerCase() : null;
     if (vis === "shared" && !/^\S+@\S+\.\S+$/.test(sharedWith || "")) return toast("Type the email of the person you're sharing with.", true);
-    if (vis === "shared" && sharedWith === email) return toast("That's you â€” pick Private instead.", true);
+    if (vis === "shared" && sharedWith === email) return toast("That's you — pick Private instead.", true);
     const title = $("#nTitle").value.trim();
     const body = $("#nBody").value.trim();
     if (!title || !body) return toast("Give the note a title and some content first.", true);
@@ -7879,7 +7880,7 @@ function renderNotes(openId = null) {
           : n.visibility === "public" ? `<p class="note" style="margin-top:0">This note is <b>public</b> \u2014 every approved member can see it. Sharing with one person makes it private to just them.</p>`
           : isDraft(n) ? `<p class="note" style="margin-top:0">Drafts stay private until published. Share one and it leaves Drafts as a shared note.</p>`
           : `<p class="note" style="margin-top:0">Currently private \u2014 only you can see it.</p>`}
-        ${n.visibility === "public" ? `<div class="note-linkrow" style="margin:10px 0 2px"><span class="note-link">${esc(noteLink(n.id))}</span><button type="button" class="small" data-copylink2>Copy link</button></div><p class="note" style="margin-top:6px">Send that link to a friend â€” anyone approved who opens it lands right here on this note. It still needs a Song Pool sign-in.</p>` : ""}
+        ${n.visibility === "public" ? `<div class="note-linkrow" style="margin:10px 0 2px"><span class="note-link">${esc(noteLink(n.id))}</span><button type="button" class="small" data-copylink2>Copy link</button></div><p class="note" style="margin-top:6px">Send that link to a friend — anyone approved who opens it lands right here on this note. It still needs a Song Pool sign-in.</p>` : ""}
         <form class="shareform">
           <input type="search" data-shareq placeholder="Search display name or email\u2026" aria-label="Search people to share with" autocomplete="off">
           <button type="submit" class="hot">Share</button>
@@ -7924,7 +7925,7 @@ function renderNotes(openId = null) {
     if (un) un.onclick = async () => { await setNoteSharing(n.id, { visibility: "private", sharedWith: null }, "Unshared \u2014 back to private."); closeSharePanel(n.id); };
     const pub = panel.querySelector("[data-make-public]");
     if (pub) pub.onclick = async () => {
-      const ok = await setNoteSharing(n.id, { visibility: "public", sharedWith: null }, "Note is now public â€” copy its link from the card to send it to a friend.");
+      const ok = await setNoteSharing(n.id, { visibility: "public", sharedWith: null }, "Note is now public — copy its link from the card to send it to a friend.");
       if (ok) {
         const got = await copyText(noteLink(n.id));
         if (got) toast("Public link copied to your clipboard.");
@@ -7936,8 +7937,8 @@ function renderNotes(openId = null) {
     const cp2 = panel.querySelector("[data-copylink2]");
     if (cp2) cp2.onclick = async () => {
       const ok = await copyText(noteLink(n.id));
-      if (ok) setMsg("Link copied â€” paste it to a friend.", false);
-      else setMsg("Copy failed â€” long-press the link above to copy it.");
+      if (ok) setMsg("Link copied — paste it to a friend.", false);
+      else setMsg("Copy failed — long-press the link above to copy it.");
     };
     const msgBtn = panel.querySelector("[data-share-msg]");
     if (msgBtn) msgBtn.onclick = () => {
@@ -7947,7 +7948,7 @@ function renderNotes(openId = null) {
       else setMsg("Pick a person first, then open Messages.");
     };
     /* v7.1 FIX: this used to re-call renderSharePanel from inside its own
-       .then() â€” every render queued another render, rebuilding the panel
+       .then() — every render queued another render, rebuilding the panel
        DOM forever, so clicks never landed (frozen "pressable" cursor).
        Now the profiles refresh runs exactly once per Notes visit and
        repaints whichever panel is open at that moment. */
@@ -7974,12 +7975,12 @@ function renderNotes(openId = null) {
     const wrap = document.querySelector(`[data-comments="${CSS.escape(noteId)}"]`); if (!wrap) return;
     if (wrap.style.display !== "none") { wrap.style.display = "none"; wrap.innerHTML = ""; return; }
     wrap.style.display = "";
-    wrap.innerHTML = `<div class="empty">Loading commentsâ€¦</div>
-      <form class="commentform" data-cform="${esc(noteId)}"><input maxlength="1000" required placeholder="Comment on this noteâ€¦" aria-label="Comment"><button class="hot">Post</button></form>`;
+    wrap.innerHTML = `<div class="empty">Loading comments…</div>
+      <form class="commentform" data-cform="${esc(noteId)}"><input maxlength="1000" required placeholder="Comment on this note…" aria-label="Comment"><button class="hot">Post</button></form>`;
     const listEl = document.createElement("div"); listEl.dataset.clist = noteId; wrap.prepend(listEl);
     const unsub = onSnapshot(query(collection(db, "notes", noteId, "comments"), orderBy("createdAt", "asc")), snap => {
       const items = snap.docs.map(d => d.data());
-      listEl.innerHTML = items.length ? items.map(c => `<div class="comment"><b>${esc(c.authorName || c.authorEmail)}</b> <small>${c.createdAt && c.createdAt.toDate ? esc(c.createdAt.toDate().toLocaleString()) : ""}</small><br>${esc(c.text)}</div>`).join("") : '<div class="empty">No comments yet â€” be the first.</div>';
+      listEl.innerHTML = items.length ? items.map(c => `<div class="comment"><b>${esc(c.authorName || c.authorEmail)}</b> <small>${c.createdAt && c.createdAt.toDate ? esc(c.createdAt.toDate().toLocaleString()) : ""}</small><br>${esc(c.text)}</div>`).join("") : '<div class="empty">No comments yet — be the first.</div>';
       const f = wrap.querySelector("form[data-cform]");
       if (f && !f.dataset.wired) { f.dataset.wired = "1"; f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
         try { await addDoc(collection(db, "notes", noteId, "comments"), { text: inp.value.trim(), authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = ""; }
@@ -8000,21 +8001,21 @@ function renderAdmin() {
     </div>
     <div id="adminPeople">
     <div class="grid2">
-      <div class="card flush"><h3>Access requests <small id="rc"></small></h3><div id="reqs"><div class="empty">Loadingâ€¦</div></div></div>
+      <div class="card flush"><h3>Access requests <small id="rc"></small></h3><div id="reqs"><div class="empty">Loading…</div></div></div>
       <div class="card flush"><h3>Approved people</h3>
         <form id="addf" class="inline" style="margin-top:0"><input id="aem" type="email" placeholder="email to approve" required><button class="hot">Approve</button></form>
-        <div id="allow"><div class="empty">Loadingâ€¦</div></div>
+        <div id="allow"><div class="empty">Loading…</div></div>
       </div>
     </div>
     <p class="note">Only people on this list can see anything. Removing someone doesn't delete their projects, it just locks them out. Your own account can't be removed or demoted.</p>
     </div>
     <div id="adminVerify" style="display:none">
-      <div class="card flush"><h3>Verify accounts <small>admins only â€” the blue tick</small></h3>
-        <p class="note" style="margin-top:0">Search by display name or email, then hit <b>Verify</b>. Verified accounts show a blue tick beside their name everywhere. Only admins can grant or remove it â€” a regular member can't tick themselves, and the rules enforce that even if someone tampers with the app. As an admin you <b>can</b> verify your own account too.</p>
-        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Display name or emailâ€¦" aria-label="Search accounts to verify"><button class="hot">Search</button></form>
-        <div id="vresults"><div class="empty">Search above â€” try part of a name or an email.</div></div>
+      <div class="card flush"><h3>Verify accounts <small>admins only — the blue tick</small></h3>
+        <p class="note" style="margin-top:0">Search by display name or email, then hit <b>Verify</b>. Verified accounts show a blue tick beside their name everywhere. Only admins can grant or remove it — a regular member can't tick themselves, and the rules enforce that even if someone tampers with the app. As an admin you <b>can</b> verify your own account too.</p>
+        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Display name or email…" aria-label="Search accounts to verify"><button class="hot">Search</button></form>
+        <div id="vresults"><div class="empty">Search above — try part of a name or an email.</div></div>
       </div>
-      <div class="card"><h3>Verified accounts</h3><div id="vlist"><div class="empty">Loadingâ€¦</div></div></div>
+      <div class="card"><h3>Verified accounts</h3><div id="vlist"><div class="empty">Loading…</div></div></div>
     </div>`;
   $("#adminTabs").onclick = ev => {
     const b = ev.target.closest("button[data-atab]"); if (!b) return;
@@ -8054,7 +8055,7 @@ function renderAdmin() {
     if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
     if (allowed.some(a => a.email === em)) return toast("Already approved.");
     try { await approve(em); $("#aem").value = ""; toast(`${em} approved.`); } catch (err) { toast(errText(err), true); } };
-  /* v9.1: Verify accounts â€” search by display name or email, toggle the tick. */
+  /* v9.1: Verify accounts — search by display name or email, toggle the tick. */
   const vRes = $("#vresults"), vList = $("#vlist");
   let vProfiles = {};
   const renderVList = () => {
@@ -8080,7 +8081,7 @@ function renderAdmin() {
   }, () => {}));
   $("#verifyF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
     const q = $("#vq").value.trim().toLowerCase(); if (!q) return;
-    vRes.innerHTML = '<div class="empty">Searchingâ€¦</div>';
+    vRes.innerHTML = '<div class="empty">Searching…</div>';
     try { vProfiles = await loadProfiles(); } catch (err) { vRes.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; return; }
     renderVList();
     const hits = Object.entries(vProfiles)
@@ -8090,7 +8091,7 @@ function renderAdmin() {
     if (!hits.length) { vRes.innerHTML = '<div class="empty">No approved accounts match that. They need a profile first (sign in once).</div>'; return; }
     vRes.innerHTML = hits.map(({ em, p }) => {
       const isV = p.verified === true;
-      /* v10: admins MAY verify their own account â€” the old "that's you"
+      /* v10: admins MAY verify their own account — the old "that's you"
          badge blocked it (Commander's report). The rules already allow an
          admin editing their own doc to move the tick; regular members
          still can't grant themselves one. */
@@ -8098,14 +8099,14 @@ function renderAdmin() {
         <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b><small>${esc(em)}</small>${p.verifiedBy ? `<small>verified by ${esc(p.verifiedBy)}</small>` : ""}</div>
         ${isV
           ? `<button class="small" data-unverify2="${esc(em)}">Remove tick</button>`
-          : `<button class="small hot" data-verify="${esc(em)}">Verify âœ“</button>`}</div>`;
+          : `<button class="small hot" data-verify="${esc(em)}">Verify ✓</button>`}</div>`;
     }).join("");
     const toggleV = async (target, on) => {
       await updateDoc(doc(db, "users", target), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() });
       if (target === email) { myProfile.verified = on; paintWho(); }
       if (vProfiles[target]) vProfiles[target].verified = on;
       renderVList();
-      toast(on ? `${(vProfiles[target] && vProfiles[target].displayName) || target} verified âœ“` : "Tick removed.");
+      toast(on ? `${(vProfiles[target] && vProfiles[target].displayName) || target} verified ✓` : "Tick removed.");
     };
     vRes.querySelectorAll("[data-verify]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.verify, true)));
     vRes.querySelectorAll("[data-unverify2]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.unverify2, false)));
