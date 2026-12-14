@@ -937,20 +937,21 @@ function spOpenFull(open) {
   document.body.classList.toggle("sp-full-open", want);
   if (want) { paintSpBar(); paintSpQueue(); paintSpLyrics(); paintSpFeedback(); }
 }
-function spLyricsBoxKeydown(ev) {
-  const box = $("#spLyrics");
-  if (!box || box.hidden || !spSyncOn || spSyncIdx < 0) return;
-  const tag = (ev.target && ev.target.tagName) || "";
-  const typing = tag === "INPUT" || tag === "TEXTAREA" || (ev.target && ev.target.isContentEditable);
-  /* Live sync: Space stamps; Enter stamps too (v30.9.9 - tapping the big
-     button every line is slow). Enter also stamps from a timestamp input,
-     so you can type a fix and stamp without leaving the row. */
-  if (ev.key === "Enter" && tag === "INPUT" && ev.target && ev.target.classList && ev.target.classList.contains("sp-lyr-timein")) { ev.preventDefault(); spStampAtPlayhead(spSyncIdx); return; }
-  if (!typing && (ev.key === " " || ev.code === "Space" || ev.key === "Enter")) { ev.preventDefault(); spStampAtPlayhead(spSyncIdx); }
+function spLiveSyncEnterKeydown(ev) {
+  if (!spSyncOn || spSyncIdx < 0 || ev.key !== "Enter") return;
+  const t = ev.target;
+  const tag = (t && t.tagName) || "";
+  if (tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+  const bar = $("#spBar"); const lyr = bar ? bar.querySelector("#spLyrics") : null;
+  if (!bar || bar.hidden || !lyr || lyr.hidden) return;
+  ev.preventDefault(); ev.stopPropagation();
+  spStampAtPlayhead(spSyncIdx);
 }
+document.addEventListener("keydown", spLiveSyncEnterKeydown, { capture: true });
 /* v30.9.4: Space = play/pause, everywhere on the site (when a track is
-   loaded and you're not typing). While Live sync is on, the Lyrics box
-   handler above stamps instead — that path runs first inside the box.
+   loaded and you're not typing). v30.9.10: Enter is the Live sync stamp key
+   (spLiveSyncEnterKeydown above) and Space stays play/pause even while
+   syncing, so pausing mid-sync never stamps a line by accident.
    Space on a focused BUTTON still clicks that button (native behaviour),
    so this only fires from neutral targets; range sliders keep native
    arrow keys. */
@@ -962,9 +963,6 @@ function spSpacePlayPause(ev) {
   const tag = (el && el.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA" || (el && el.isContentEditable)) return;
   if (tag === "BUTTON" || tag === "A" || (el && el.closest && el.closest("button,a"))) return;
-  /* Live-sync stamping owns Space inside the lyrics editor. */
-  const lyr = bar.querySelector("#spLyrics");
-  if (lyr && !lyr.hidden && spSyncOn && spSyncIdx >= 0 && lyr.contains(el)) return;
   ev.preventDefault();
   if (au.paused) { const pr = au.play(); if (pr && pr.catch) pr.catch(() => {}); }
   else { try { au.pause(); } catch (_) {} }
@@ -1185,8 +1183,6 @@ function wireSpBar(bar) {
     metaTap.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); spOpenFull(true); } };
   }
   bar.querySelectorAll("[data-sptab]").forEach(b => { b.onclick = () => spSetTab(b.dataset.sptab); });
-  const lyrBox = bar.querySelector("#spLyrics");
-  if (lyrBox) lyrBox.addEventListener("keydown", spLyricsBoxKeydown);
   if (closeBtn) closeBtn.onclick = () => hideSpBar(true);
   au.addEventListener("loadedmetadata", paint);
   au.addEventListener("timeupdate", paint);
@@ -1474,10 +1470,9 @@ function spLyricsHighlight() {
 }
 /* ---- audio-file transcriber (v30.9.9: ranged pieces cached per piece) ----
    Runs Transformers.js Whisper (tiny.en) in the browser, on the track loaded
-   in the player. Read lane (v30.9.9): the track's own Storage object is
+   in the player. Read lane (v30.9.10): the track's own Storage object is
    downloaded in bounded 1 MB Range pieces, each a SEPARATE short GET stored
-   in Cache Storage under its OWN synthetic URL
-   (https://sp.local/api/track-piece/<name>/<startOffset>), so finished
+   in Cache Storage under the real track URL plus a #sp= marker, so finished
    pieces survive retries, tab closes and whole sessions, and a re-run
    resumes at the first missing piece instead of re-reading the song.
    A whole-file fetch is used ONLY when the endpoint answers a Range
@@ -1506,35 +1501,82 @@ function spTranscribeReadError(e) {
 function spSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
 const SP_TRACK_PIECE = 1024 * 1024; /* 1 MB pieces: each finishes well inside any retry window, so a failure costs seconds, never the whole song */
 const SP_TRACK_PIECE_TIMEOUT_MS = 45000; /* per-piece budget covering headers AND body; a healthy piece never gets near this */
-function spTrackPieceSynth(name, start) {
-  /* THE cache key for one piece - identical string for put and match, always. */
-  return "https://sp.local/api/track-piece/" + encodeURIComponent(name || "") + "/" + start;
+function spTrackPieceUrl(url, start, endInclusive) {
+  /* v30.9.10: piece keys are the REAL track URL with a #sp= marker fragment
+     (start-end). The synthetic https://sp.local/... keys of v30.9.9 were
+     allowed by cache.put but REJECTED by cache.match (the Cache Storage API
+     enforces response rules against the key URL), so every piece re-fetched
+     and the first fetch died instantly ("Failed to fetch") with the read
+     never starting. A fragment on the real URL has no network meaning and
+     is ignored by the match/put rules. */
+  return String(url || "") + "#sp=" + start + "-" + endInclusive;
 }
-function spTrackWholeSynth(name) {
-  return "https://sp.local/api/track-whole/" + encodeURIComponent(name || "");
+function spTrackWholeUrl(url) { return String(url || "") + "#sp=whole"; }
+function spTrackDbOpen() {
+  /* IndexedDB backup store for track pieces: used only when Cache Storage
+     is unavailable, so a read always has somewhere durable to resume from. */
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise(res => {
+    let req;
+    try { req = indexedDB.open("sp-track-bytes-db", 1); } catch (_) { res(null); return; }
+    req.onupgradeneeded = () => { try { req.result.createObjectStore("pieces"); } catch (_) {} };
+    req.onsuccess = () => res(req.result);
+    req.onerror = () => res(null);
+  });
+}
+async function spTrackDbGet(db, key) {
+  if (!db) return null;
+  return new Promise(res => {
+    try {
+      const rq = db.transaction("pieces", "readonly").objectStore("pieces").get(key);
+      rq.onsuccess = () => res(rq.result || null);
+      rq.onerror = () => res(null);
+    } catch (_) { res(null); }
+  });
+}
+async function spTrackDbPut(db, key, buf) {
+  if (!db || !buf) return false;
+  return new Promise(res => {
+    try {
+      const rq = db.transaction("pieces", "readwrite").objectStore("pieces").put(buf, key);
+      rq.onsuccess = () => res(true);
+      rq.onerror = () => res(false);
+    } catch (_) { res(false); }
+  });
 }
 async function spTrackCacheOpen() {
-  try { return ("caches" in window) ? await caches.open("sp-track-bytes-v1") : null; } catch (_) { return null; }
+  /* v2 cache: v1 stored pieces under synthetic sp.local keys whose matches
+     always miss (see spTrackPieceUrl), so v1 entries are dead weight. */
+  try { return ("caches" in window) ? await caches.open("sp-track-bytes-v2") : null; } catch (_) { return null; }
 }
 function spTrackBufToArrayBuffer(u8) {
   /* slices (cache hits, subarrays) are not the buffer's start - detach once */
   const b = u8.buffer;
   return (b.byteOffset === 0 && b.byteLength === u8.byteLength) ? b : u8.slice(0).buffer;
 }
-async function spFetchRangePiece(url, start, endInclusive, cache, synthUrl, wholeSynthUrl) {
-  /* One bounded Range GET. Cache-first under synthUrl. Returns
+async function spFetchRangePiece(url, start, endInclusive, cache, synthUrl, wholeSynthUrl, db) {
+  /* One bounded Range GET, cache-first under the real-URL piece key. Returns
      { u8, whole } - whole:true means the server ignored Range and u8 is
-     the entire file (cached under wholeSynthUrl when named). Throws on
-     HTTP error, network failure, timeout or a short piece, so the caller
-     retries THIS piece only. The timeout spans headers and body. */
+     the entire file (cached too). Throws on HTTP error, network failure,
+     timeout or a short piece, so the caller retries THIS piece only.
+     The timeout spans headers and body. No keepalive: it is a page-unload
+     hint and per-piece keepalive requests can fail the fetch outright on
+     some browsers. The piece is written to Cache Storage AND verified by
+     reading it straight back before success is reported. */
+  const want = endInclusive - start + 1;
   if (cache && synthUrl) {
     try {
       const hit = await cache.match(new Request(synthUrl));
       if (hit) {
-        const hab = await hit.arrayBuffer();
-        const hu8 = new Uint8Array(hab);
-        if (hu8.byteLength === endInclusive - start + 1) return { u8: hu8, whole: false, fromCache: true };
+        const hu8 = new Uint8Array(await hit.arrayBuffer());
+        if (hu8.byteLength === want) return { u8: hu8, whole: false, fromCache: true };
       }
+    } catch (_) {}
+  }
+  if (db && synthUrl) {
+    try {
+      const du = await spTrackDbGet(db, "piece|" + synthUrl);
+      if (du && du.byteLength === want) return { u8: new Uint8Array(du), whole: false, fromCache: true };
     } catch (_) {}
   }
   let ctrl = null;
@@ -1544,24 +1586,32 @@ async function spFetchRangePiece(url, start, endInclusive, cache, synthUrl, whol
       ctrl = new AbortController();
       timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, SP_TRACK_PIECE_TIMEOUT_MS);
     }
-    const init = { mode: "cors", credentials: "omit", cache: "no-store", keepalive: true, headers: { Range: "bytes=" + start + "-" + endInclusive } };
+    const init = { mode: "cors", credentials: "omit", cache: "no-store", headers: { Range: "bytes=" + start + "-" + endInclusive } };
     if (ctrl) init.signal = ctrl.signal;
     const resp = await fetch(url, init);
     if (resp.status === 206) {
-      const clone = (cache && synthUrl) ? resp.clone() : null;
       const ab = await resp.arrayBuffer();
       const u8 = new Uint8Array(ab);
-      const want = endInclusive - start + 1;
       if (u8.byteLength !== want) throw new Error("track piece at " + start + " came back short (" + u8.byteLength + " of " + want + " bytes)");
-      if (clone) { try { await cache.put(new Request(synthUrl), clone); } catch (_) {} }
+      if (cache && synthUrl) {
+        try {
+          await cache.put(new Request(synthUrl), new Response(u8.slice(0)));
+          const back = await cache.match(new Request(synthUrl));
+          if (!back) throw new Error("track piece at " + start + " could not be stored");
+          const bk = new Uint8Array(await back.arrayBuffer());
+          if (bk.byteLength !== want) throw new Error("track piece at " + start + " stored short (" + bk.byteLength + " of " + want + " bytes)");
+        } catch (_) { await spTrackDbPut(db, "piece|" + synthUrl, u8.slice(0)); }
+      } else { await spTrackDbPut(db, "piece|" + synthUrl, u8.slice(0)); }
       return { u8, whole: false, fromCache: false };
     }
     if (resp.status === 200) {
-      const cloneWhole = (cache && wholeSynthUrl) ? resp.clone() : null;
       const ab = await resp.arrayBuffer();
       const u8 = new Uint8Array(ab);
       if (!u8.byteLength) throw new Error("track piece at " + start + " came back empty");
-      if (cloneWhole) { try { await cache.put(new Request(wholeSynthUrl), cloneWhole); } catch (_) {} }
+      if (cache && wholeSynthUrl) {
+        try { await cache.put(new Request(wholeSynthUrl), new Response(u8.slice(0))); }
+        catch (_) { await spTrackDbPut(db, "whole|" + wholeSynthUrl, u8.slice(0)); }
+      } else if (wholeSynthUrl) { await spTrackDbPut(db, "whole|" + wholeSynthUrl, u8.slice(0)); }
       return { u8, whole: true, fromCache: false };
     }
     throw new Error("HTTP " + resp.status + " while reading the track file");
@@ -1569,28 +1619,30 @@ async function spFetchRangePiece(url, start, endInclusive, cache, synthUrl, whol
     if (timer) clearTimeout(timer);
   }
 }
-async function spRunRangedTrackRead(url, expected, cache, name, onProgress) {
+async function spRunRangedTrackRead(url, expected, cache, name, onProgress, db) {
   /* Every piece - piece 0 included - gets the same retry treatment.
      A 200 whole-file answer at any piece returns the whole file at once
-     (already cached by spFetchRangePiece): never a buffer wipe. */
+     (already cached by spFetchRangePiece): never a buffer wipe.
+     Piece keys are the real URL plus a #sp= fragment (see
+     spTrackPieceUrl); the name param is kept for the dedupe lane only. */
   const total = expected || 0;
   if (!total) {
-    const whole = await spFetchWholeCached(url, cache, name);
+    const whole = await spFetchWholeCached(url, cache, name, db);
     return { u8: whole, total: whole.length, resumed: true, ranged: false };
   }
-  const wholeSynth = name ? spTrackWholeSynth(name) : "";
+  const wholeSynth = spTrackWholeUrl(url);
   const chunks = [];
   let got = 0;
   for (let start = 0; start < total; start += SP_TRACK_PIECE) {
     const end = Math.min(total, start + SP_TRACK_PIECE) - 1;
-    const synthUrl = name ? spTrackPieceSynth(name, start) : "";
+    const synthUrl = spTrackPieceUrl(url, start, end);
     let piece = null;
     let wholeU8 = null;
     let lastErr = null;
     for (let attempt = 0; attempt < 4 && !piece && !wholeU8; attempt++) {
       if (attempt) await spSleep(Math.min(4000, 500 * attempt));
       try {
-        const r = await spFetchRangePiece(url, start, end, cache, synthUrl, wholeSynth);
+        const r = await spFetchRangePiece(url, start, end, cache, synthUrl, wholeSynth, db);
         if (r.whole) wholeU8 = r.u8; else piece = r.u8;
       } catch (e) { lastErr = e; }
     }
@@ -1609,54 +1661,72 @@ async function spRunRangedTrackRead(url, expected, cache, name, onProgress) {
   chunks.forEach(c => { out.set(c, off); off += c.length; });
   return { u8: out, total, resumed: chunks.length > 1, ranged: true };
 }
-async function spFetchWholeCached(url, cache, name) {
+async function spFetchWholeCached(url, cache, name, db) {
   /* Whole-file lane (unknown length, or a Range-refusing endpoint):
      one GET through the promise cache so a repeat tap is free, stored
-     under the SAME synth URL for match and put. */
-  const synth = name ? spTrackWholeSynth(name) : "";
-  if (cache && synth) {
+     under a real-URL key (see spTrackPieceUrl), verified on write. */
+  const synth = spTrackWholeUrl(url);
+  if (cache) {
     try {
       const hit = await cache.match(new Request(synth));
       if (hit) { const hab = await hit.arrayBuffer(); if (hab && hab.byteLength) return new Uint8Array(hab); }
     } catch (_) {}
   }
+  if (db) {
+    try {
+      const du = await spTrackDbGet(db, "whole|" + synth);
+      if (du && du.byteLength) return new Uint8Array(du);
+    } catch (_) {}
+  }
+  let dbRef = db;
+  if (!dbRef) { try { dbRef = await spTrackDbOpen(); } catch (_) {} }
+  const synthLive = synth;
   if (!spTrackBytesCache) spTrackBytesCache = {};
   const dedupeKey = synth ? ("whole|" + synth) : ("whole-url|" + url);
   if (spTrackBytesCache[dedupeKey]) {
     try { return await spTrackBytesCache[dedupeKey]; } catch (_) { delete spTrackBytesCache[dedupeKey]; }
   }
   const p = (async () => {
-    const resp = await fetch(url, { mode: "cors", credentials: "omit", cache: "no-store", keepalive: true });
+    const resp = await fetch(url, { mode: "cors", credentials: "omit", cache: "no-store" });
     if (!resp.ok) throw new Error("HTTP " + resp.status + " while reading the track file");
-    const clone = (cache && synth) ? resp.clone() : null;
     const ab = await resp.arrayBuffer();
-    if (clone) { try { await cache.put(new Request(synth), clone); } catch (_) {} }
-    return new Uint8Array(ab.slice(0));
+    const u8 = new Uint8Array(ab);
+    if (cache) {
+      try {
+        await cache.put(new Request(synthLive), new Response(u8.slice(0)));
+        const back = await cache.match(new Request(synthLive));
+        if (back) { const bk = new Uint8Array(await back.arrayBuffer()); if (bk.byteLength === u8.byteLength) return u8; }
+      } catch (_) {}
+    }
+    await spTrackDbPut(dbRef, "whole|" + synthLive, u8.slice(0));
+    return u8;
   })();
   spTrackBytesCache[dedupeKey] = p;
   try { return await p; }
   catch (e) { delete spTrackBytesCache[dedupeKey]; throw e; }
 }
 async function spReadTrackBytes(url, expected, cacheName, onProgress) {
-  /* v30.9.9 entry point: shared promise cache (same track re-tapped while
+  /* v30.9.10 entry point: shared promise cache (same track re-tapped while
      a read runs - or after it finished this session - costs zero network),
      ranged 1 MB pieces with per-piece retries + Cache Storage persistence
-     across sessions, whole-file GET only when the server refuses Range. */
+     across sessions (real-URL keys, verified writes, IndexedDB backup),
+     whole-file GET only when the server refuses Range. */
   const totalHint = expected || 0;
   const cache = await spTrackCacheOpen();
+  const db = await spTrackDbOpen();
   if (!cacheName && !totalHint) {
-    const whole = await spFetchWholeCached(url, cache, "");
+    const whole = await spFetchWholeCached(url, cache, "", db);
     return { u8: whole, total: whole.length, resumed: true, ranged: false };
   }
-  if (!cacheName) return spRunRangedTrackRead(url, totalHint, cache, "", onProgress);
+  if (!cacheName) return spRunRangedTrackRead(url, totalHint, cache, "", onProgress, db);
   if (!spTrackBytesCache) spTrackBytesCache = {};
   const key = cacheName + "|" + (totalHint || 0);
   if (spTrackBytesCache[key]) {
     try { return await spTrackBytesCache[key]; } catch (_) { delete spTrackBytesCache[key]; }
   }
   const p = (async () => {
-    if (totalHint) return spRunRangedTrackRead(url, totalHint, cache, cacheName, onProgress);
-    const whole = await spFetchWholeCached(url, cache, cacheName);
+    if (totalHint) return spRunRangedTrackRead(url, totalHint, cache, cacheName, onProgress, db);
+    const whole = await spFetchWholeCached(url, cache, cacheName, db);
     return { u8: whole, total: whole.length, resumed: true, ranged: false };
   })();
   spTrackBytesCache[key] = p;
@@ -1701,6 +1771,13 @@ async function spTranscribeAudioFile() {
       const refNow = sref(storage, storedPath);
       let dlUrl = "";
       let expected = 0;
+      const hbStart = Date.now();
+      const hb = setInterval(() => {
+        if (spTranscribing) {
+          spTranscribeStatus = "Reading the audio track... (" + Math.max(1, Math.round((Date.now() - hbStart) / 1000)) + "s)";
+          paintSpLyrics();
+        }
+      }, 1000);
       try { dlUrl = await getDownloadURL(refNow); } catch (e) { readErr = new Error(spTranscribeErrText(e)); }
       try { const md = await getMetadata(refNow); expected = (md && md.size) || 0; } catch (_) {}
       if (dlUrl) {
@@ -1718,6 +1795,7 @@ async function spTranscribeAudioFile() {
           if (ab && expected && ab.byteLength < expected) ab = null; /* truncated - do not decode a partial file */
         } catch (e) { readErr = e; }
       }
+      clearInterval(hb);
       if (!ab) throw new Error(readErr ? spTranscribeErrText(readErr) : "could not read the track file from Storage - check you are signed in, then retry");
     }
     if (!ab && /^data:audio\//i.test(trackUrl)) {
@@ -1860,7 +1938,7 @@ function paintSpLyrics() {
     html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
   if (spSyncOn) {
     const cur = spLyrics[spSyncIdx];
-        html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line · Space or Enter stamps</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>⏭ Next line — stamp here</button></div>`;
+        html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line · Enter stamps (Space pauses)</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>⏭ Next line — stamp here</button></div>`;
   }
   if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Transcribe audio file for a rough draft.</div>`;
     else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
@@ -1872,7 +1950,7 @@ function paintSpLyrics() {
   const syncBtn = box.querySelector("#spLyrSyncToggle");
   if (syncBtn) syncBtn.onclick = () => {
     spSyncOn = !spSyncOn;
-    if (spSyncOn) { spSyncIdx = spNextUnstamped(); if (spSyncIdx < 0) spSyncIdx = 0; toast("Live sync on — play the track and press Enter (or Space) on each line to stamp it."); }
+    if (spSyncOn) { spSyncIdx = spNextUnstamped(); if (spSyncIdx < 0) spSyncIdx = 0; toast("Live sync on — play the track and press Enter on each line to stamp it. Space just pauses."); }
     paintSpLyrics();
   };
   const saveBtn = box.querySelector("#spLyrSave");
@@ -1909,7 +1987,7 @@ function paintSpLyrics() {
     } catch (_) { toast("Could not read that file.", true); }
   };
   const stampNext = box.querySelector("#spLyrStampNext");
-  if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); };
+  if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); try { stampNext.blur(); } catch (_) {} }; /* v30.9.10: blur so a later Enter stamps once, never double-fires this button */
   box.querySelectorAll("[data-lyrtext]").forEach(inp => { inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (spLyrics[i]) spLyrics[i].text = inp.value; }; });
   box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
     box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? fmtClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
@@ -4880,8 +4958,16 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.9";
+const APP_VERSION = "v30.9.10";
 const WHATS_NEW = [
+  {
+    "version": "v30.9.10 — Transcribe reads the track again, and Enter stamps in Live sync (Space stays play/pause)",
+    "date": "15 Dec 2026",
+    "items": [
+      "<b>Transcribe audio file reads the track again.</b> The last build kept dying instantly with “Failed to fetch” when it tried to save downloaded pieces: every piece was stored under a fake web address, and while that is allowed, the browser still applied the whole-file rules when it was later read and rejected it — so the very first piece failed before a single byte arrived, every time. Pieces are now saved under their real track address, written pieces are verified before the read moves on (with a second, on-disk backup if browser storage is unavailable), and the progress counter ticks the moment the read starts. No more fake addresses, no more instant failures.",
+      "<b>Enter stamps in Live sync — and it really works now.</b> Pressing Enter stamps the highlighted lyric line at the playhead and moves to the next line. It works from anywhere in the full player (not just when a box in the editor is focused), including while you are typing in a lyric or timestamp box, so you can fix a line and press Enter to stamp it. The big “Next line” button does the same thing.<br><b>Space is play/pause again, everywhere.</b> Space no longer stamps — it pauses and resumes playback like it always should, even during Live sync, so pausing mid-sync never stamps a line by accident. The sync bar now says “Enter stamps”, and pressing Space while syncing just pauses the track."
+    ]
+  },
   {
     version: "v30.9.9 — Transcriber downloads the track piece by piece and remembers it (plus Enter to stamp)", date: "15 Dec 2026",
     items: [
