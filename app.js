@@ -110,7 +110,7 @@ function bannerHTML(p, id) {
   const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ');transform-origin:' + c.x + '% ' + c.y + '%">' : "";
   return '<div class="pf-banner"' + (id ? ' id="' + id + '"' : "") + ">" + inner + "</div>";
 }
-function avatarHTML(pr, label, cls = "") {
+function avatarHTML(pr, label, cls = "", myAv = false) {
   const url = pr && safeUrl(pr.photoURL);
   /* v30.8.13: "None" — no avatar accent at all (accent cleared). The bubble
      renders neutral dark; initials stay readable. Detected by an explicitly
@@ -123,12 +123,15 @@ function avatarHTML(pr, label, cls = "") {
   const locked = !!(pr && isHex6(pr.accent) && pr.pfaccentfollow === false);
   const bg = locked ? `background:${pr.accent};border-color:${pr.accent}` : "";
   const fg = locked && pr.accent.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
-  return `<span class="pf-avatar${noneCls} ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
+  /* v30.8.15: avatarFor passes myAv for my own bubbles (see below). */
+  return `<span class="pf-avatar${noneCls} ${esc(cls)}"${myAv ? ' data-myav="1"' : ""} style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
 }
 function avatarFor(em, profiles = {}, cls = "") {
   const pr = profOf(em, profiles);
   const label = (pr && pr.displayName) || (dmKey(em) === dmKey(email) ? myName : "") || String(em || "").split("@")[0] || em;
-  return avatarHTML(pr, label, cls);
+  /* v30.8.15: my own bubble (friends rows, DM rows, team, post cards)
+     carries the repaint marker — pr comes from myProfile via profOf. */
+  return avatarHTML(pr, label, cls, !!(pr && pr === myProfile));
 }
 function subLabel(em, profiles = {}) {
   const name = displayLabel(em, profiles);
@@ -198,7 +201,11 @@ function dmTitle(em, profiles = {}) {
 function emailForHandle(raw, profiles = {}) {
   const q = String(raw || "").trim().toLowerCase().replace(/^@/, "");
   if (!q) return "";
-  if (/^\S+@\S+\.\S+$/.test(q)) return q;
+  /* v30.8.15: a pasted email no longer resolves — lookups are @handle
+     only (DM composer, invites). Legacy #/messages/<email> deep links
+     still work because they carry the email as the route param directly,
+     they never pass through here. */
+  if (/^\S+@\S+\.\S+$/.test(q)) return "";
   for (const [em, u] of Object.entries(profiles || {})) {
     const h = normHandle((u && u.handle) || "");
     if (h && h === q) return String(u.email || em).toLowerCase();
@@ -2296,8 +2303,7 @@ async function saveMyProfile(patch) {
      removing the accent (None) — or any pick — shows instantly on the
      pill, popovers and profile head. Previously the editor closed and the
      stale bubble lingered until a realtime snapshot/refresh re-rendered it. */
-  try { repaintMyAvatarBubbles(1); } catch (_) {}
-  try { const pp0 = parts(); if (pp0[0] === "profile" && !pp0[1]) renderMyProfilePage(); } catch (_) {}
+  try { applyAvAccent({ reset: true }); } catch (_) {}
   /* v9: repaint the open profile page + profile popover live, so new socials
      and the Main link show immediately — v8 left the stale page under the
      editor until a hard refresh. */
@@ -2511,7 +2517,12 @@ function avatarHTMLSwatch(pr, label, cls = "") {
   const sw = explicit;
   const bg = locked ? `background:${sw};border-color:${sw}` : "";
   const fg = locked && sw.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
-  return `<span class="pf-avatar${noneCls} ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
+  /* v30.8.15: stamp MY OWN bubbles so the accent repaint finds them by
+     identity, not by matching initials (which cross-paints same-initial
+     users and misses renamed bubbles). pr === myProfile covers the pill,
+     popovers, profile head and editor previews. */
+  const mine = pr && (pr === myProfile || pr._mine === true) ? ' data-myav="1"' : "";
+  return `<span class="pf-avatar${noneCls} ${esc(cls)}"${mine} style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
 }
 
 /* v30.8.10: live-repaint my OWN initials bubbles after an accent change.
@@ -2519,40 +2530,84 @@ function avatarHTMLSwatch(pr, label, cls = "") {
    behind initials anyway). My locked pick paints inline; following the
    app accent inherits --acid, so the inline colour clears instead. */
 function repaintMyAvatarBubbles(epoch) {
+  /* v30.8.15 THE DELAY FIX: the old epoch early-returns skipped any bubble
+     whose inline style already matched the target state — but a FOLLOWING
+     bubble's style is always empty (its colour is the --acid CSS var), so
+     the else-branch guard fired on EVERY call
+     and the bubble kept its frozen server-rendered style forever: pick a
+     colour (or tap None) and the bubble only changed after a refresh.
+     Painting is idempotent and the element count is tiny, so the guards are
+     gone — every call now paints to the current myProfile state. Bubbles
+     are found by the data-myav="1" marker stamped at paint time (my own
+     bubbles only); the initials match stays as a safety net for bubbles
+     painted before this build (e.g. in a stale snapshot) — and a marked
+     bubble whose initials no longer match (renamed) still repaints. */
   const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
   /* v30.8.13: None — repaint adds the neutral class, clears any inline
      colour, and picks the initials colour the contrast rule gives. */
   const noneNow = !!(myProfile && myProfile.accent === "");
   const noneFg = noneNow && isHex6(myAppAccent()) ? (myAppAccent().toLowerCase() === "#f2f2e9" ? "#0a0a0b" : "") : "";
   const label = myName || email || "?";
-  document.querySelectorAll(".pf-avatar").forEach(el => {
+  const wantInit = initialsOf(label);
+  document.querySelectorAll('.pf-avatar[data-myav="1"], .pf-avatar').forEach(el => {
     if (el.querySelector("img")) return;
-    if (!el.textContent || el.textContent.trim() !== initialsOf(label)) return;
-    const cur = (el.getAttribute("style") || "").trim();
+    const marked = el.dataset.myav === "1";
+    const txt = (el.textContent || "").trim();
+    if (!marked && txt !== wantInit) return;
     if (noneNow) {
       el.classList.add("pf-av-none");
-      if (epoch !== undefined && cur === "" && (!noneFg || el.style.color === noneFg)) return;
       el.style.background = ""; el.style.borderColor = "";
       el.style.color = noneFg;
     } else if (lockedNow) {
       el.classList.remove("pf-av-none");
       const h = String(myProfile.accent).toLowerCase();
-      if (epoch !== undefined && cur === "background:" + h + ";border-color:" + h + (h === "#f2f2e9" ? ";color:#0a0a0b;" : ";")) return;
       el.style.background = h; el.style.borderColor = h;
       el.style.color = h === "#f2f2e9" ? "#0a0a0b" : "";
     } else {
       el.classList.remove("pf-av-none");
-      if (epoch !== undefined && !cur) return;
       el.style.background = ""; el.style.borderColor = ""; el.style.color = "";
     }
-    el.textContent = initialsOf(label);
+    if (marked || txt) el.textContent = wantInit;
   });
+  /* v30.8.15: bubbles painted by avatarFor from a STALE profiles snapshot
+     (friends/DM/team lists were rendered before myProfile loaded) carry no
+     marker — sweep the pill and home stats too, then repaint any unmarked
+     bubble whose initials now match mine. Home/DM lists re-render on their
+     own snapshots and pick the marker up from avatarFor. */
+  paintWho();
+  try { const hs = $("#homeStats"); if (hs && projectsLoaded) paintProjectList(); } catch (_) {}
+}
+/* v30.8.15: ONE entry point for every avatar-accent change. Sets the local
+   profile state and repaints every one of my bubbles IMMEDIATELY (optimistic
+   — the debounced Firestore write behind it catches up), so a pick, a None
+   tap, Follow app, an app-accent change, an editor preview pick and an
+   editor save all show on the pill, popovers, profile head and lists the
+   instant you tap — no refresh, no waiting on a snapshot. reset:true
+   re-renders the home list + profile head from the new state. */
+function pickAvState(patch) {
+  /* v30.8.15: extract just the accent fields from a profile patch so the
+     post-write repaint only touches accent state. */
+  const out = {};
+  if (patch && "accent" in patch) out.accent = patch.accent;
+  if (patch && "pfaccentfollow" in patch) out.pfaccentfollow = patch.pfaccentfollow;
+  if (patch && "appAccent" in patch) out.appAccent = patch.appAccent;
+  return out;
+}
+function applyAvAccent(state) {
+  if (!myProfile) myProfile = {};
+  if (state && "accent" in state) myProfile.accent = state.accent;
+  if (state && "pfaccentfollow" in state) myProfile.pfaccentfollow = state.pfaccentfollow;
+  if (state && "appAccent" in state) myProfile.appAccent = state.appAccent;
+  repaintMyAvatarBubbles(state && state.reset ? 1 : 0);
+  if (state && state.reset) {
+    try { const pp0 = parts(); if (pp0[0] === "profile" && !pp0[1]) renderMyProfilePage(); } catch (_) {}
+  }
 }
 
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name)}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">▾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">▾</span>`;
 }
 /* ---------- v9.1: verified tick (v30.8: display names no longer unique) ---------- */
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
@@ -2598,6 +2653,8 @@ function personLink(em, innerHTML, profiles = {}) {
   return `<a class="personlink" href="${esc(profileHref(target))}" title="View profile">${innerHTML}</a>`;
 }
 function avatarLink(em, profiles = {}, cls = "") {
+  /* v30.8.15: personLink passes my own email through unwrapped, so the
+     marker from avatarFor survives on team rows too. */
   return personLink(em, avatarFor(em, profiles, cls), profiles);
 }
 function nameLink(em, profiles = {}) {
@@ -2748,10 +2805,6 @@ function profileEditorHTML() {
       </div>
       <label style="margin-top:14px">Avatar accent</label>
         <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings — it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
-        /* v30.8.14: Edit profile now renders the avatar row through the exact same
-        swatchRowHTML() Settings uses (labels, .setsw.on ring, None chip,
-        Follow button) — one source of truth, so the two can never drift
-        apart again. */
         <span id="pfSwatches">${swatchRowHTML("avatar", myAvatarAccent(), p.pfaccentfollow === false)}</span>
       <div class="pf-notif-edit">
         <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
@@ -2826,9 +2879,9 @@ function openProfileEditor() {
     /* v11: preview shrinks to a compact mini row — small avatar, name +
      email on ONE line each (email truncated), social icons only (no
      handles). The v10 full-size pill spilled past the strip. */
-    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow, _mine: true }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
-    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow }, nm, "lg");
+    if (headAv) headAv.outerHTML = avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow, _mine: true }, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
     /* v10: Main link shows ONLY in the profile facts line ("the one spot at
        the bottom") — removed from under the email here and on the profile
@@ -2853,7 +2906,7 @@ function openProfileEditor() {
       const val = wrap.querySelector(".pf-strip-val");
       if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
       const prev = $("#pfPrevPill");
-      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch({ photoURL: $("#pfPhoto") ? $("#pfPhoto").value.trim() : "", accent: pickedAccent, _preview: true, pfaccentfollow: pickedFollow, _mine: true }, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     }
   };
   $("#pfPhoto").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
@@ -2895,6 +2948,8 @@ function openProfileEditor() {
     if (b.dataset.setswatch === "avatar:none") {
       pickedAccent = ""; wrap._pickedAccent = pickedAccent;
       pickedFollow = true; wrap._pickedFollow = true;
+      /* v30.8.15: removal shows instantly everywhere, pre-Save too. */
+      applyAvAccent({ accent: "", pfaccentfollow: true });
       wrap.querySelectorAll("[data-setswatch]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
       const fb2 = $("#pfFollowBtn"); if (fb2) { fb2.textContent = "None — tap to follow app"; fb2.classList.remove("on"); fb2.setAttribute("aria-pressed", "false"); }
       paintEditorPreview();
@@ -2902,6 +2957,9 @@ function openProfileEditor() {
     }
     pickedAccent = b.dataset.setswatch.slice("avatar:".length); wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
+    /* v30.8.15: live — my real bubbles (pill behind the editor, profile
+       head) change the instant I pick, not only on Save. */
+    applyAvAccent({ accent: pickedAccent, pfaccentfollow: false });
     wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x === b));
     const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
@@ -2912,6 +2970,8 @@ function openProfileEditor() {
   wireColourPicker(wrap, "avatar", h => {
     pickedAccent = h; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
+    /* v30.8.15: live preview on my real bubbles as well as the editor's. */
+    applyAvAccent({ accent: h, pfaccentfollow: false });
     wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + h));
     const fb = $("#pfFollowBtn"); if (fb) { fb.textContent = "Locked — tap to follow app"; fb.classList.remove("on"); fb.setAttribute("aria-pressed", "false"); }
     paintEditorPreview();
@@ -2920,6 +2980,8 @@ function openProfileEditor() {
   if (pfFollowBtn) pfFollowBtn.onclick = () => {
     pickedFollow = true; wrap._pickedFollow = true;
     pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
+    /* v30.8.15: following re-links instantly, matching Settings. */
+    applyAvAccent({ accent: pickedAccent, pfaccentfollow: true });
     pfFollowBtn.textContent = "Following app ✓"; pfFollowBtn.classList.add("on"); pfFollowBtn.setAttribute("aria-pressed", "true");
     wrap.querySelectorAll("[data-setswatch]").forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + pickedAccent));
     paintEditorPreview();
@@ -3170,6 +3232,9 @@ function openSettingsPop() {
     try {
       await updateDoc(doc(db, "users", email), { ...patch, updatedAt: serverTimestamp() });
       Object.assign(myProfile, patch);
+      /* v30.8.15: post-write repaint — if the snapshot hasn't landed yet the
+         bubbles already show the pick; this keeps them honest after. */
+      applyAvAccent(pickAvState(patch));
     } catch (err) { toast(errText(err), true); }
   };
   const persistSoon = (patch) => { clearTimeout(saveTimer); saveTimer = setTimeout(() => persist(patch), 450); };
@@ -3181,14 +3246,15 @@ function openSettingsPop() {
     note.innerHTML = noneNow ? `No avatar accent — your initials bubble is plain dark. Pick a colour, or <b>Follow app</b> to re-link.` : (lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`);
     const fb = pop.querySelector("[data-setfollow]");
     if (fb) { fb.textContent = noneNow ? "None — tap to follow app" : (lockedNow ? "Locked — tap to follow app" : "Following app ✓"); fb.classList.toggle("on", !lockedNow && !noneNow); fb.setAttribute("aria-pressed", (!lockedNow && !noneNow) ? "true" : "false"); }
-    paintWho();
-    repaintMyAvatarBubbles(1);
+    /* v30.8.15: repaint via the one entry point — pill paint included,
+       and the guard bug that froze following bubbles is gone. */
+    applyAvAccent({});
   };
   /* v30.8.13: avatar accent REMOVED — clear to None (accent === ""). Store
      pfaccentfollow true so the follow button stays honest; painters read
      accent === "" as None regardless of the follow flag. */
   const clearAvatarAccent = () => {
-    if (myProfile) { myProfile.accent = ""; myProfile.pfaccentfollow = true; }
+    applyAvAccent({ accent: "", pfaccentfollow: true });
     pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:none"));
     persistSoon({ accent: "", pfaccentfollow: true });
     refreshAvNote();
@@ -3199,7 +3265,10 @@ function openSettingsPop() {
     applyAppAccent(h);
     const note = pop.querySelector('[data-setnote="app"]'); if (note) note.innerHTML = `Now <b>${esc(h)}</b>`;
     pop.querySelectorAll('[data-setkind="app"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "app:" + h));
-    if (myProfile) myProfile.appAccent = h;
+    /* v30.8.15: a following avatar must move with the app accent the
+       instant you pick one — paint my bubbles too (locked picks re-assert
+       their lock here as well). */
+    applyAvAccent({ appAccent: h });
     persistSoon({ appAccent: h });
     refreshAvNote();
     /* v30.8.10: if the avatar is locked, the app pick must NOT move it,
@@ -3209,7 +3278,7 @@ function openSettingsPop() {
   wireColourPicker(pop, "app", pickApp);
   /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
   const pickAvatar = h => {
-    if (myProfile) { myProfile.accent = h; myProfile.pfaccentfollow = false; }
+    applyAvAccent({ accent: h, pfaccentfollow: false });
     pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + h));
     persistSoon({ accent: h, pfaccentfollow: false });
     refreshAvNote();
@@ -3232,11 +3301,11 @@ function openSettingsPop() {
       if (fromNone) {
         const acc = myAppAccent();
         await updateDoc(doc(db, "users", email), { accent: acc, pfaccentfollow: true, updatedAt: serverTimestamp() });
-        if (myProfile) { myProfile.accent = acc; myProfile.pfaccentfollow = true; }
+        applyAvAccent({ accent: acc, pfaccentfollow: true });
         pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + acc));
       } else {
         await updateDoc(doc(db, "users", email), { pfaccentfollow: goFollow, updatedAt: serverTimestamp() });
-        if (myProfile) myProfile.pfaccentfollow = goFollow;
+        applyAvAccent({ pfaccentfollow: goFollow });
       }
       toast(goFollow ? "Avatar now follows your app accent." : "Avatar accent locked.");
     } catch (err) { toast(errText(err), true); }
@@ -3282,8 +3351,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.8.14";
+const APP_VERSION = "v30.8.15";
 const WHATS_NEW = [
+  {
+    version: "v30.8.15 — Avatar accents show instantly; project invites are @handle-only", date: "15 Dec 2026",
+    items: [
+      "<b>Avatar accents update the moment you pick them.</b> Pick a colour, tap None, or hit Follow app — in Settings or Edit profile — and your initials bubble changes right away on your pill, profile and everywhere else, live as you tap. No refresh needed (the old repaint skipped bubbles that were following your app accent, which is why it looked frozen until you reloaded).",
+      "<b>Project invites are by @handle now.</b> In a project&rsquo;s Team card, type a teammate&rsquo;s @handle (e.g. <b>@henny</b>), pick them from the list, choose their role and hit Invite. No more email invites — and no email addresses show anywhere on the team list; people appear by display name and @handle instead, so nobody&rsquo;s email is public."
+    ]
+  },
   {
     version: "v30.8.14 — Polish: matching None chips, instant accent removal, leave lands on your projects, verified tick breathes", date: "15 Dec 2026",
     items: [
@@ -4689,6 +4765,19 @@ async function decideProposal(p, propId, approve) {
 }
 let teamProfiles = {};
 let teamProfilesPromise = null, teamProfilesFor = "";
+/* v30.8.15: team rows show display name + @handle, NEVER a raw email.
+     (subLabel() still prints emails on Friends/DM rows — those are being
+     tidied separately; the Team card is the privacy-sensitive surface:
+     it lists everyone on a project.) */
+function teamSublabel(m, profiles) {
+  const pr = profOf(m, profiles);
+  const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : "";
+  if (h) return h;
+  /* No profile loaded yet / legacy handle: fall back to the tidied
+     local-part handle (same rule handleOf uses) — never the email. */
+  const local = String(m || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+  return local ? "@" + local : "";
+}
 function paintTeam(id) {
   const card = $("#teamCard"); if (!card) return;
   const p = projects.find(x => x.id === id) || curProject(); if (!p) return;
@@ -4716,23 +4805,23 @@ function paintTeam(id) {
           <option value="viewer"${mr === "viewer" ? " selected" : ""}>Viewer</option>
         </select>`
       : `<span class="badge ${mr}">${mr}</span>`;
-    return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div>${roleCtl}
+    return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${teamSublabel(m, teamProfiles) ? `<small class="team-handle">${esc(teamSublabel(m, teamProfiles))}</small>` : ""}</div>${roleCtl}
       ${canTouch ? `<button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}
       ${(self && r !== "owner" && isMember(p)) ? `<button class="small danger" data-leave="1">Leave</button>` : ""}</div>`;
   }).join("");
   /* v24: preserve anything typed/picked if this card is repainted mid-edit
      (e.g. a realtime projects snapshot). Without this, even a single repaint
      would wipe the invite field under the cursor. */
-  const keepEmail = $("#inviteEmail") ? $("#inviteEmail").value : "";
+  const keepEmail = $("#inviteHandle") ? $("#inviteHandle").value : "";
   const keepRole = $("#inviteRole") ? $("#inviteRole").value : "";
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
-    ${canManage ? `<form id="inviteF" class="inline">
-      <input id="inviteEmail" type="email" required placeholder="Teammate’s email (must be approved on the site)" aria-label="Invite by email">
+    ${canManage ? `<form id="inviteF" class="inline" style="position:relative">
+      <span class="invite-pick"><input id="inviteHandle" type="text" placeholder="Teammate’s @handle…" aria-label="Invite by @handle" autocomplete="off" spellcheck="false"><span id="inviteSug" class="suggest invite-sug" style="display:none"></span></span>
       <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role"><option value="admin">Admin — editor + team + send in Messages</option><option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
       <button class="hot">Invite</button></form>
-      <p class="note">Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
+      <p class="note">Invite by <b>@handle</b> — start typing theirs (e.g. <b>@henny</b>) and pick them from the list. Emails stay private and are never shown on the team. Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
     : `<p class="note">Only the owner or an admin can manage this team. Message them from Messages to ask for access.</p>`}`;
-  if (keepEmail) { const ie = $("#inviteEmail"); if (ie) ie.value = keepEmail; }
+  if (keepEmail) { const ie = $("#inviteHandle"); if (ie) ie.value = keepEmail; }
   if (keepRole) { const ir = $("#inviteRole"); if (ir) ir.value = keepRole; }
   card.querySelectorAll("[data-rolesel]").forEach(sel => sel.onchange = () => run(sel, async () => {
     const m = sel.dataset.rolesel;
@@ -4742,7 +4831,7 @@ function paintTeam(id) {
     admins.delete(m); editors.delete(m);
     if (want === "admin") { admins.add(m); editors.add(m); }
     else if (want === "editor") { editors.add(m); }
-    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${m} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
+    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${nm || m} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
     catch (err) { toast(errText(err), true); }
   }));
   /* v30.8.13: Leave — a non-owner member removes ONLY themselves from
@@ -4772,19 +4861,65 @@ function paintTeam(id) {
            rules forbid an editor writing the admins list). */
         await updateDoc(doc(db, "projects", p.id), { members: (p.members||[]).filter(x => x !== m), editors: (p.editors||[]).filter(x => x !== m) });
       }
-      toast(`${m} removed from this project.`);
+      toast(`${displayLabel(m, teamProfiles)} removed from this project.`);
     } catch (err) { toast(errText(err), true); }
   });
+  /* v30.8.15: invite by @handle. Typing filters the directory (loaded by
+     loadProfiles above) to people whose @handle/display name matches;
+     picking one fills the field with their @handle and remembers the
+     resolved email. Submit resolves handle -> email (emailForHandle,
+     which now REJECTS a pasted email — invites are handle-only) and
+     writes the SAME email-keyed member lists the rules/query expect.
+     The email never renders anywhere in this card. */
+  const hInp = $("#inviteHandle"), hSug = $("#inviteSug");
+  let inviteDeb = null, inviteResolved = "";
+  const renderInviteSug = () => {
+    if (!hInp || !hSug) return;
+    const q = hInp.value.trim().toLowerCase().replace(/^@/, "");
+    if (!q || /@/.test(q)) { hSug.style.display = "none"; hSug.innerHTML = ""; return; }
+    const hits = Object.entries(teamProfiles || {})
+      .filter(([em]) => em.toLowerCase() !== String(email || "").toLowerCase())
+      .filter(([em, u]) => {
+        if ((p.members || []).some(x => String(x).toLowerCase() === em.toLowerCase())) return false;
+        const h = effectiveHandle(u, em);
+        return h.startsWith(q) || (u.displayName || "").toLowerCase().includes(q) || em.split("@")[0].includes(q);
+      })
+      .slice(0, 8);
+    if (!hits.length) { hSug.style.display = "none"; hSug.innerHTML = ""; return; }
+    hSug.innerHTML = hits.map(([em, u]) => `<button type="button" class="s-row" data-invitepick="${esc(em.toLowerCase())}">${avatarHTML(u, u.displayName || em, "sm")}<span style="min-width:0"><b>${esc(u.displayName || em)}</b><small>${esc(handleOf(em.toLowerCase(), teamProfiles))}</small></span></button>`).join("");
+    hSug.style.display = "";
+    hSug.querySelectorAll("[data-invitepick]").forEach(b => b.onclick = () => {
+      const em = String(b.dataset.invitepick || "").toLowerCase();
+      const u = (teamProfiles || {})[em] || {};
+      inviteResolved = em;
+      if (hInp) hInp.value = handleOf(em, teamProfiles);
+      hSug.style.display = "none"; hSug.innerHTML = "";
+    });
+  };
+  if (hInp) {
+    hInp.addEventListener("input", () => { inviteResolved = ""; clearTimeout(inviteDeb); inviteDeb = setTimeout(renderInviteSug, 150); });
+    hInp.addEventListener("blur", () => setTimeout(() => { if (hSug) hSug.style.display = "none"; }, 200));
+  }
   const f = $("#inviteF");
   if (f) f.onsubmit = ev => { ev.preventDefault(); run(f.querySelector("button"), async () => {
-    const em = $("#inviteEmail").value.trim().toLowerCase();
-    if (!/^\S+@\S+\.\S+$/.test(em)) return toast("That email doesn't look right.", true);
-    if ((p.members||[]).includes(em)) return toast("Already on this team.");
+    const raw = $("#inviteHandle").value.trim();
+    /* A pasted email is rejected outright — invites are @handle only, so
+       nobody's email is ever typed, stored in the card, or shown. */
+    if (/^\S+@\S+\.\S+$/.test(raw)) return toast("Invite by @handle, not email — emails stay private. Type their @handle and pick them from the list.", true);
+    const em = (inviteResolved && hInp && hInp.value.trim().toLowerCase() === handleOf(inviteResolved, teamProfiles).toLowerCase()) ? inviteResolved : emailForHandle(raw, teamProfiles);
+    if (!em) return toast("No one with that @handle yet — check the spelling, or find them in Friends first.", true);
+    if (isSelfDm(em)) return toast("That's you — you're already on this team.", true);
+    if ((p.members||[]).some(x => String(x).toLowerCase() === em.toLowerCase())) return toast("Already on this team.");
     const members = [...(p.members||[]), em];
     const wantRole = $("#inviteRole").value;
     const editors = (wantRole === "editor" || wantRole === "admin") ? [...new Set([...(p.editors||[]), em])] : (p.editors||[]);
     const admins = wantRole === "admin" ? [...new Set([...(p.admins||[]), em])] : (p.admins||[]);
-    try { await updateDoc(doc(db, "projects", p.id), { members, editors, admins }); toast(`${em} added to ${p.name} as ${wantRole}.`); f.reset(); }
+    try {
+      await updateDoc(doc(db, "projects", p.id), { members, editors, admins });
+      const who = profOf(em, teamProfiles);
+      toast(`${(who && who.displayName) || handleOf(em, teamProfiles)} (${handleOf(em, teamProfiles)}) added to ${p.name} as ${wantRole}.`);
+      inviteResolved = ""; f.reset();
+    }
     catch (err) { toast(errText(err), true); }
   }); };
 }

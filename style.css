@@ -1058,3 +1058,6 @@ html.sp-compact .post-actions{margin-top:8px}
 .setpopbox .cp-cell{min-height:24px}
 .setpopbox .cpick-grid{gap:4px}
 @media (max-width:640px){.setpopbox .cpick-grid{gap:3px}.setpopbox .cp-cell{min-height:18px}}
+
+/* v30.8.15: handle invite picker (Team card) — input + dropdown, same skin as the DM composer picker */
+.invite-pick{position:relative;flex:1;min-width:170px}.invite-pick>input{width:100%}.invite-sug{position:absolute;left:0;right:0;top:100%;z-index:30;border:1px solid var(--line-strong);border-top:none;box-shadow:var(--shadow-sm)}.team-handle{font-family:var(--mono);color:var(--mute)}
