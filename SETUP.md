@@ -1,3 +1,12 @@
+# SONG POOL v30.9.17 — setup & update
+
+**What's new in v30.9.17 (volume pop-up fixed, centred slider dots, shuffle/repeat that read clearly):**
+- **The compact-bar volume pop-up opens on the first tap now.** While a song plays, the player repaints several times a second and the speaker button was being redrawn under your finger mid-tap, eating the click — hence "sometimes takes a few clicks to open and close". The icon now only redraws when mute actually changes, the button has exactly one handler (it was wired twice: once to mute, once to the pop-up), and tap-outside / Escape close it reliably. The full player's speaker still toggles mute directly.
+- **Slider thumbs are dead-centre.** The vertical volume thumb hugged one edge of its track (the off-centre white dot). The input is wider now so the track centres under the thumb; the horizontal full-player slider got the same fix.
+- **Shuffle/repeat icons replaced and labelled.** The old glyphs were over-detailed (repeat carried a stray book-shaped blob inside it). Standard crossed-arrows (shuffle) and loop-arrows (repeat) now, with the word beside the button in the full player ("Shuffle"/"Shuffle on", "Repeat"/"Repeat all"/"Repeat one") and hover text on every button explaining the tap cycle.
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **No Firebase publish needed.**
+- **Test:** play any song → tap the speaker in the bottom bar — the pop-up should open first tap, every tap; drag to the bottom to mute; tap anywhere else (or Escape) to close. In the full player, check the Shuffle/Repeat words and that the volume dot sits centred on its track.
+
 # SONG POOL v29 — setup & update
 
 **What's new in v30.9.16 (transcribe buttons tucked away; bottom bar gains shuffle/repeat, volume goes vertical):**

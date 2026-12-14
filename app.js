@@ -650,8 +650,8 @@ const SP_VOL = "M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm12.2.1l-.7.7a4.5 4.5 0 0 1
 const SP_MUTE = "M4 9.2v5.6h3.4L12 18.6V5.4L7.4 9.2H4zm13.9 2.1 2.2-2.2-1.4-1.4-2.2 2.2-2.2 2.2 1.4 1.4 2.2 2.2 1.4 1.4 2.2 2.2z";
 const SP_NEXT = "M6 5.5v13l9-6.5zM16 5h2.5v14H16z";
 const SP_PREV = "M18 5.5v13l-9-6.5zM5.5 5H8v14H5.5z";
-const SP_SHUFFLE = "M10.6 8.2 7.9 5.2H3.6v2h3.4l2 2.3zm8.9 2.8-2.2-2.5h-8l-1.9 2.1 1.4 1.6 1.1-1.2h6.5l.8.9-.8.9h-6l-3 3.4H3.6v2h4.4l2.6-2.9 1.8 2h4.9l2.2-2.5zm-9 .8 2.6 3H18v-2h-3.9l-1.9-2.2zM19.5 13l3 3.3-3 3.3-1-1.1 1.6-1.8-1.1-1.2z";
-const SP_REPEAT = "M17.6 8.9l-.7.7a4.4 4.4 0 0 0-1.3-1.1H8.4a3.9 3.9 0 0 0-3.9 3.2H2.4a6 6 0 0 1 6-5.3h7.2a4.6 4.6 0 0 1 2 .5zm1.1 8a4.6 4.6 0 0 1-2 .5H9.6a4.4 4.4 0 0 1-1.3-1.1l-.7.7-1.7-1.9h5.3v2.1H8.4a3.9 3.9 0 0 0 3.9 3.2h4.4a3.9 3.9 0 0 0 3.9-3.2h2.1a6 6 0 0 1-4 4.7zM12 11.2v3.1h1.6V13h1.6v-1.8z";
+const SP_SHUFFLE = "M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2.04L4 18.59 5.41 20 17.96 7.46 20 9.5V4h-5.5zm.33 9.41-1.41 1.41 3.13 3.13L14.5 20H20v-5.5l-2.04 2.04-3.13-3.13z";
+const SP_REPEAT = "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
 const SP_EXPAND = "M4 4h6v2H6v4H4zm16 0v6h-2V6h-4V4zm0 16h-6v-2h4v-4h2zm-16 0v-6h2v4h4v2z";
 function spVolStored() {
   try { const v = Number(localStorage.getItem("sp_volume")); if (isFinite(v) && v >= 0 && v <= 1) return v; } catch (_) {}
@@ -937,8 +937,8 @@ function ensureSpBar() {
     <span class="sp-time" id="spTime">0:00 / 0:00</span>
     <span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeek" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsMini"></span><div class="sp-pin-pop" hidden></div></span>
     <button type="button" class="sp-nav" id="spNext" aria-label="Next track">${spIco(SP_NEXT)}</button>
-    <button type="button" class="sp-mode sp-mode-mini" id="spShuffleMini" aria-label="Shuffle" aria-pressed="false">${spIco(SP_SHUFFLE)}</button><button type="button" class="sp-mode sp-mode-mini" id="spRepeatMini" aria-label="Repeat off">${spIco(SP_REPEAT)}</button>
-    <span class="sp-volwrap"><button type="button" class="sp-mute" id="spMute" aria-label="Mute" aria-haspopup="true" aria-expanded="false">${spIco(SP_VOL)}</button><span class="sp-volbox" id="spVolBoxMini" hidden><input type="range" class="sp-vol sp-vol-vert" id="spVol" min="0" max="100" value="85" step="1" aria-label="Volume"></span></span>
+    <button type="button" class="sp-mode sp-mode-mini" id="spShuffleMini" aria-label="Shuffle" aria-pressed="false" title="Shuffle">${spIco(SP_SHUFFLE)}</button><button type="button" class="sp-mode sp-mode-mini" id="spRepeatMini" aria-label="Repeat off" title="Repeat off — tap to cycle: off, queue, this track">${spIco(SP_REPEAT)}</button>
+    <span class="sp-volwrap"><button type="button" class="sp-mute" id="spMute" aria-label="Mute" aria-haspopup="true" aria-expanded="false">${spIco(SP_VOL)}</button><span class="sp-volbox" id="spVolBoxMini" hidden><span class="sp-volhint">Volume</span><input type="range" class="sp-vol sp-vol-vert" id="spVol" min="0" max="100" value="85" step="1" aria-label="Volume"><span class="sp-volhint sp-volhint-dim">0 = mute</span></span></span>
     <button type="button" class="sp-expand" id="spExpand" aria-label="Open full player">${spIco(SP_EXPAND)}</button>
     <button type="button" class="sp-close" id="spClose" aria-label="Close player">✕</button>
     <div class="sp-full" id="spFull" hidden>
@@ -950,11 +950,11 @@ function ensureSpBar() {
       </div>
       <div class="sp-seekrow"><span class="sp-time" id="spTimeFull">0:00 / 0:00</span><span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeekFull" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsFull"></span><div class="sp-pin-pop" hidden></div></span></div>
       <div class="sp-full-transport">
-        <button type="button" class="sp-mode" id="spShuffleBtn" aria-label="Shuffle" aria-pressed="false">${spIco(SP_SHUFFLE)}</button>
+        <button type="button" class="sp-mode sp-mode-wide" id="spShuffleBtn" aria-label="Shuffle" aria-pressed="false" title="Shuffle — plays the queue in random order">${spIco(SP_SHUFFLE)}<span class="sp-mode-label">Shuffle</span></button>
         <button type="button" class="sp-navbig" id="spPrevFull" aria-label="Previous track">${spIco(SP_PREV)}</button>
         <button type="button" class="sp-playbig" id="spPlayFull" aria-label="Play">${spIco(SP_PLAY)}</button>
         <button type="button" class="sp-navbig" id="spNextFull" aria-label="Next track">${spIco(SP_NEXT)}</button>
-        <button type="button" class="sp-mode" id="spRepeatBtn" aria-label="Repeat off">${spIco(SP_REPEAT)}</button>
+        <button type="button" class="sp-mode sp-mode-wide" id="spRepeatBtn" aria-label="Repeat off" title="Repeat off — tap to cycle: off, queue, this track">${spIco(SP_REPEAT)}<span class="sp-mode-label">Repeat</span></button>
       </div>
       <div class="sp-volrow"><span class="sp-vollabel">Volume</span><input type="range" class="sp-vol sp-volfull" id="spVolFull" min="0" max="100" value="85" step="1" aria-label="Volume"><button type="button" class="sp-mute" id="spMuteFull" aria-label="Mute">${spIco(SP_VOL)}</button></div>
       <div class="sp-tabs" role="tablist"><button type="button" class="sp-tab on" data-sptab="queue" role="tab">Queue</button><button type="button" class="sp-tab" data-sptab="lyrics" role="tab">Lyrics</button><button type="button" class="sp-tab" data-sptab="feedback" role="tab">Feedback</button></div>
@@ -1111,34 +1111,44 @@ function wireSpBar(bar) {
     if (timeF) timeF.textContent = fmtClock(au.currentTime) + " / " + fmtClock(dur);
     if (seek) { if (dur && document.activeElement !== seek) seek.value = String(pct); seek.style.setProperty("--fill", pct + "%"); }
     if (seekF) { if (dur && document.activeElement !== seekF) seekF.value = String(pct); seekF.style.setProperty("--fill", pct + "%"); }
-    if (playBtn) { playBtn.innerHTML = spIco(au.paused ? SP_PLAY : SP_PAUSE); playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
+    if (playBtn) { const _pp = au.paused ? 1 : 0; if (playBtn._spPlay !== _pp) { playBtn._spPlay = _pp; playBtn.innerHTML = spIco(_pp ? SP_PLAY : SP_PAUSE); } playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
     const playFull = bar.querySelector("#spPlayFull");
-    if (playFull) { playFull.innerHTML = spIco(au.paused ? SP_PLAY : SP_PAUSE); playFull.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
+    if (playFull) { const _ppF = au.paused ? 1 : 0; if (playFull._spPlay !== _ppF) { playFull._spPlay = _ppF; playFull.innerHTML = spIco(_ppF ? SP_PLAY : SP_PAUSE); } playFull.setAttribute("aria-label", au.paused ? "Play" : "Pause"); }
     const volPct = Math.round((au.muted ? 0 : au.volume) * 100);
-    [muteBtn, muteBtnF].forEach(b => {
-      if (!b) return;
-      b.innerHTML = spIco(au.muted || au.volume === 0 ? SP_MUTE : SP_VOL);
-      b.classList.toggle("is-muted", !!au.muted || au.volume === 0);
-      b.setAttribute("aria-label", au.muted ? "Unmute" : "Mute");
-    });
+    { /* v30.9.17: only repaint the speaker icon when the muted state changes.
+         paint() runs on every timeupdate; rewriting innerHTML each time thrashed
+         the button's SVG child mid-tap and ate clicks ("needs a few clicks"). */
+      const _mutedNow = !!(au.muted || au.volume === 0);
+      [muteBtn, muteBtnF].forEach(b => {
+        if (!b) return;
+        if (b._spMuted !== _mutedNow) {
+          b._spMuted = _mutedNow;
+          b.innerHTML = spIco(_mutedNow ? SP_MUTE : SP_VOL);
+          b.classList.toggle("is-muted", _mutedNow);
+        }
+        b.setAttribute("aria-label", au.muted ? "Unmute" : "Mute");
+      });
+    }
     [vol, volF].forEach(v => { if (v && document.activeElement !== v) v.value = String(volPct); if (v) v.style.setProperty("--vfill", volPct + "%"); });
     const sh = bar.querySelector("#spShuffleBtn");
-    if (sh) { sh.classList.toggle("on", !!spShuffle); sh.setAttribute("aria-pressed", spShuffle ? "true" : "false"); }
+    if (sh) { sh.classList.toggle("on", !!spShuffle); sh.setAttribute("aria-pressed", spShuffle ? "true" : "false"); sh.title = spShuffle ? "Shuffle on — random order" : "Shuffle off — tap for random order"; const _sl = sh.querySelector(".sp-mode-label"); if (_sl && _sl.textContent !== (spShuffle ? "Shuffle on" : "Shuffle")) _sl.textContent = spShuffle ? "Shuffle on" : "Shuffle"; }
     const shM = bar.querySelector("#spShuffleMini");
-    if (shM) { shM.classList.toggle("on", !!spShuffle); shM.setAttribute("aria-pressed", spShuffle ? "true" : "false"); }
+    if (shM) { shM.classList.toggle("on", !!spShuffle); shM.setAttribute("aria-pressed", spShuffle ? "true" : "false"); shM.title = spShuffle ? "Shuffle on — random order" : "Shuffle off — tap for random order"; }
     const rp = bar.querySelector("#spRepeatBtn");
     if (rp) {
       rp.classList.toggle("on", spRepeat !== "off");
       rp.classList.toggle("one", spRepeat === "one");
       rp.setAttribute("aria-label", spRepeat === "one" ? "Repeat one" : spRepeat === "all" ? "Repeat all" : "Repeat off");
-      rp.title = spRepeat === "one" ? "Repeating this track" : spRepeat === "all" ? "Repeat queue" : "Repeat off";
+      rp.title = spRepeat === "one" ? "Repeating this track — tap for off" : spRepeat === "all" ? "Repeat queue — tap for this track" : "Repeat off — tap to loop the queue";
+      const _rl = rp.querySelector(".sp-mode-label"); const _rt = spRepeat === "one" ? "Repeat one" : spRepeat === "all" ? "Repeat all" : "Repeat";
+      if (_rl && _rl.textContent !== _rt) _rl.textContent = _rt;
     }
     const rpM = bar.querySelector("#spRepeatMini");
     if (rpM) {
       rpM.classList.toggle("on", spRepeat !== "off");
       rpM.classList.toggle("one", spRepeat === "one");
       rpM.setAttribute("aria-label", spRepeat === "one" ? "Repeat one" : spRepeat === "all" ? "Repeat all" : "Repeat off");
-      rpM.title = spRepeat === "one" ? "Repeating this track" : spRepeat === "all" ? "Repeat queue" : "Repeat off";
+      rpM.title = spRepeat === "one" ? "Repeating this track — tap for off" : spRepeat === "all" ? "Repeat queue — tap for this track" : "Repeat off — tap to loop the queue";
     }
     const qbox = bar.querySelector("#spQueue");
     if (qbox) qbox.querySelectorAll("[data-qi]").forEach(row => row.classList.toggle("on", Number(row.dataset.qi) === spIndex));
@@ -1183,9 +1193,7 @@ function wireSpBar(bar) {
   [vol, volF].forEach(v => {
     if (v) v.oninput = () => spSetVolume(Number(v.value) / 100);
   });
-  [muteBtn, muteBtnF].forEach(b => {
-    if (b) b.onclick = () => { au.muted = !au.muted; paint(); };
-  });
+  if (muteBtnF) muteBtnF.onclick = () => { au.muted = !au.muted; paint(); }; /* v30.9.17: full-player speaker mutes; the compact speaker toggles the volume pop-up (wired once, below) */
   const goNext = () => {
     const item = spStep(1);
     if (item) spLoadItem(item, true);
@@ -1235,15 +1243,37 @@ function wireSpBar(bar) {
     muteBtn.setAttribute("aria-expanded", open ? "true" : "false");
   };
   if (muteBtn && volBoxMini) {
-    muteBtn.onclick = ev => {
+    /* v30.9.17 — popup toggle, rewritten for one-tap reliability:
+       - pointerdown in CAPTURE phase (fires before any bar handler), and the
+         speaker is explicitly excluded from the outside-close check, so a tap
+         can never open-then-instantly-close;
+       - stopPropagation keeps the tap away from the bar's own pointerdown
+         listeners (pin pops etc.);
+       - outside-close listens on the DOCUMENT, so taps anywhere (not just on
+         the bar) close it, and it ignores presses inside the wrap;
+       - slider pointerdown/click are stopped so dragging never closes it. */
+    const toggleVolPopup = ev => {
       ev.stopPropagation();
+      ev.preventDefault();
       setVolPopup(volBoxMini.hidden);
     };
-    volBoxMini.addEventListener("pointerdown", ev => ev.stopPropagation());
-    volBoxMini.addEventListener("click", ev => ev.stopPropagation());
-    bar.addEventListener("pointerdown", ev => {
-      if (!volBoxMini.hidden && volWrap && !volWrap.contains(ev.target)) setVolPopup(false);
-    });
+    muteBtn.addEventListener("pointerdown", toggleVolPopup, true);
+    muteBtn.addEventListener("click", ev => { ev.stopPropagation(); ev.preventDefault(); });
+    const onEl = volBoxMini.querySelector("input[type=range]");
+    if (onEl) {
+      onEl.addEventListener("pointerdown", ev => ev.stopPropagation());
+      onEl.addEventListener("click", ev => ev.stopPropagation());
+    }
+    volBoxMini.addEventListener("pointerdown", ev => { if (!onEl || !onEl.contains(ev.target)) ev.stopPropagation(); });
+    document.addEventListener("pointerdown", ev => {
+      if (volBoxMini.hidden) return;
+      const t = ev.target;
+      if (t === muteBtn || (muteBtn && muteBtn.contains(t))) return; /* the toggle handled it */
+      if (volWrap && volWrap.contains(t)) return;
+      if (!bar.contains(t)) { setVolPopup(false); return; }
+      setVolPopup(false);
+    }, true);
+    document.addEventListener("keydown", ev => { if (ev.key === "Escape" && !volBoxMini.hidden) setVolPopup(false); });
   }
   if (expandBtn) expandBtn.onclick = () => spOpenFull();
     const resizeBtn = bar.querySelector("#spResizeBtn");
@@ -5205,7 +5235,14 @@ function openSettingsPop() {
 const APP_VERSION = "v30.9.16";
 const WHATS_NEW = [
 {
-"version": "v30.9.16 - Transcribe buttons tucked away for now, shuffle/repeat join the bottom bar (volume goes vertical)",
+"version": "v30.9.17 - Volume pop-up you can actually tap, centred slider dots, shuffle/repeat that say what they are",
+      "date": "15 Dec",
+      "notes": [
+        "<b>The little volume pop-up opens on the first tap now.</b> While a song plays the player repaints several times a second, and the speaker button was being redrawn under your finger mid-tap — the tap landed on the brand-new icon and the click was eaten, which is why it took a few tries. The speaker button is now only redrawn when mute actually changes, its handler is wired exactly once (it was wired twice), and tap-outside + Escape close the pop-up reliably. Drag the slider to the bottom for mute, as before.",
+        "<b>Slider dots sit dead-centre.</b> The vertical volume slider\u2019s thumb hugged one edge of its track; the track is now centred under a wider thumb. The full player\u2019s horizontal slider got the same treatment.",
+        "<b>Shuffle and repeat finally say what they are.</b> The old icons were over-detailed scribbles (repeat even carried a stray book-shaped blob). They\u2019re replaced with the standard crossed-arrows / loop glyphs, and the full player now shows the word next to each button — ‘Shuffle’ / ‘Shuffle on’, ‘Repeat’ / ‘Repeat all’ / ‘Repeat one’ — so there\u2019s no guessing. Hover text explains what tapping cycles through.",
+      ],
+      "version": "v30.9.16 - Transcribe buttons tucked away for now, shuffle/repeat join the bottom bar (volume goes vertical)",
 "date": "15 Dec 2026",
 "items": [
 "<b>Transcribe buttons are gone from the lyrics editor - for now.</b> Transcription is still flaky, so the two buttons (Upload audio to transcribe, Transcribe loaded track) are hidden while we park that work. Nothing is deleted: the whole transcriber is still in the app untouched underneath, ready to bring back with one small change when it's behaving. Paste, .txt/.lrc upload, Live sync and Save all work exactly as before.",
