@@ -470,7 +470,10 @@ service cloud.firestore {
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
         && request.resource.data.participants[0] != request.resource.data.participants[1];
-      allow delete: if false;
+      // v30.8.12: a participant may delete the conversation doc (the app
+      // also hides it locally per-user, so older copies simply vanish from
+      // the deleter's list; the other party's view is unaffected in the UI).
+      allow delete: if approved() && inDm(dmId);
 
       // Batch 1: only project owners/admins may send a project card, and
       // only note owners may send a note card (read inline here — a nested

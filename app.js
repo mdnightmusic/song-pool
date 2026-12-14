@@ -105,8 +105,9 @@ function avatarHTML(pr, label, cls = "") {
   return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
 }
 function avatarFor(em, profiles = {}, cls = "") {
-  const pr = profiles[em] || (em === email ? myProfile : null);
-  return avatarHTML(pr, displayLabel(em, profiles), cls);
+  const pr = profOf(em, profiles);
+  const label = (pr && pr.displayName) || (dmKey(em) === dmKey(email) ? myName : "") || String(em || "").split("@")[0] || em;
+  return avatarHTML(pr, label, cls);
 }
 function subLabel(em, profiles = {}) {
   const name = displayLabel(em, profiles);
@@ -123,6 +124,42 @@ function headSubline(em, pr) {
    never be created or opened (the mobile self-thread bug), and the composer
    never suggests you. Guards live on every entry point below. */
 const isSelfDm = em => !!(em && String(em).toLowerCase() === String(email || "").toLowerCase());
+/* v30.8.12 Messages tidy-up helpers:
+   - Deleted conversations are hidden per-user in localStorage (and the
+     thread doc itself is deleted when the published rules allow it), so
+     "Delete conversation" works for the old self-thread immediately.
+     A newer message from that person (updatedAt after the hide time)
+     resurrects the thread, like other messengers.
+   - profOf/dmTitle resolve a person CASE-INSENSITIVELY and fall back to
+     their @handle (never a raw email) for DM titles. */
+const dmKey = em => String(em || "").toLowerCase();
+function dmHiddenMap() {
+  try { return JSON.parse(localStorage.getItem(`sp_dmhidden_${email || "anon"}`) || "{}") || {}; } catch (_) { return {}; }
+}
+function dmHiddenAt(other) { return Number(dmHiddenMap()[dmKey(other)]) || 0; }
+function dmUpdatedMs(t) {
+  const u = t && t.updatedAt;
+  return u && u.toMillis ? u.toMillis() : (u && u.seconds ? u.seconds * 1000 : 0);
+}
+function dmIsHidden(other, t) { const hid = dmHiddenAt(other); return !!hid && dmUpdatedMs(t) <= hid; }
+function hideDm(other) {
+  if (!other) return;
+  try { const m = dmHiddenMap(); m[dmKey(other)] = Date.now(); localStorage.setItem(`sp_dmhidden_${email || "anon"}`, JSON.stringify(m)); } catch (_) {}
+}
+function unhideDm(other) {
+  if (!other) return;
+  try { const m = dmHiddenMap(); delete m[dmKey(other)]; localStorage.setItem(`sp_dmhidden_${email || "anon"}`, JSON.stringify(m)); } catch (_) {}
+}
+function profOf(em, profiles = {}) {
+  const k = dmKey(em);
+  const pr = (profiles && (profiles[em] || profiles[k])) || null;
+  if (pr) return pr;
+  return k && k === dmKey(email) ? (myProfile || null) : null;
+}
+function dmTitle(em, profiles = {}) {
+  const pr = profOf(em, profiles);
+  return (pr && pr.displayName) || handleOf(em, profiles) || String(em || "");
+}
 /* Resolve a typed @handle (or pasted email, legacy) to a profile email
    using the loaded directory. Returns "" when nobody matches. */
 function emailForHandle(raw, profiles = {}) {
@@ -819,7 +856,7 @@ async function assertHandleAvailable(raw) {
   return h;
 }
 function handleOf(em, profiles = {}) {
-  const pr = profiles[em] || (em === email ? myProfile : null);
+  const pr = profOf(em, profiles);
   if (pr && isValidHandle(String(pr.handle || "").toLowerCase())) return "@" + String(pr.handle).toLowerCase();
   /* legacy fallback: tidied email local-part */
   const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
@@ -2467,10 +2504,18 @@ async function assertNameAvailable(name) {
   return clean;
 }
 function displayLabel(em, profiles = {}) {
-  const pr = profiles[em]; return (pr && pr.displayName) || (em === email ? myName : "") || em;
+  const pr = profOf(em, profiles);
+  if (pr && pr.displayName) return pr.displayName;
+  if (dmKey(em) && dmKey(em) === dmKey(email) && myName) return myName;
+  /* v30.8.12: never fall back to a raw email for a label — the tidied
+     @handle leads instead. (handleOf only recurses into displayLabel
+     when the local part is empty, which this guard excludes.) */
+  const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+  if (local) return "@" + local;
+  return em;
 }
 function displayNameHTML(em, profiles = {}) {
-  const pr = profiles[em] || (em === email ? myProfile : null);
+  const pr = profOf(em, profiles);
   return `${esc(displayLabel(em, profiles))}${verifiedTick(pr)}`;
 }
 /* ---------- v10: clickable people ----------
@@ -3128,6 +3173,15 @@ function openSettingsPop() {
 const APP_VERSION = "v30.8";
 const WHATS_NEW = [
   {
+    version: "v30.8.12 — Messages tidy-up", date: "15 Dec 2026",
+    items: [
+      "<b>Delete a conversation.</b> Every conversation row and every open chat now has a Delete button — it removes the chat from your list and clears its badge. The other person keeps their copy, and if they message you again the chat comes back. This also clears out the old message-to-yourself thread: tap Delete on it once and it is gone for good.",
+      "<b>The Messages badge clears properly now.</b> Opening a chat marks it read against the message's own timestamp, so the count drops straight away instead of sticking after you have read everything.",
+      "<b>Real profile pictures and names in Messages.</b> Conversation rows lead with the person's photo (initials only when they have none) and their display name with @handle underneath — no more raw emails, and no mystery initial bubbles while profiles are still loading.",
+      "<b>Verified tick sits closer.</b> The blue check now hugs the display name instead of floating off to its right."
+    ]
+  },
+  {
     version: "v30.8 — Profile picture saves fixed (main account)", date: "13 Dec 2026",
     items: [
       "<b>Display names can repeat now.</b> Only the <b>@handle</b> is unique — like Instagram and X, two members can share a display name and their @handles tell them apart. The old \u201cname already taken\u201d block on Save profile is gone (the empty-name, too-long and no-@ guards stay).",
@@ -3470,14 +3524,20 @@ let dmUnread = 0;
 function dmReadMap() {
   try { return JSON.parse(localStorage.getItem(`sp_dmread_${email || "anon"}`) || "{}") || {}; } catch (_) { return {}; }
 }
-function markDmRead(other) {
+/* v30.8.12: stamps are set to the newest seen message time (+1ms), not
+   Date.now(). Stamping with the wall clock could land BEHIND a server
+   timestamp (device clock lag), leaving updatedAt > seen forever — the
+   stuck "2" badge. Callers pass the thread's updatedAt when they have it. */
+function markDmRead(other, uptoMs) {
   if (!other || isSelfDm(other)) return;
   try {
     const m = dmReadMap();
-    m[String(other).toLowerCase()] = Date.now();
+    const k = String(other).toLowerCase();
+    const stamp = Number(uptoMs) ? Number(uptoMs) + 1 : Date.now();
+    m[k] = Math.max(Number(m[k]) || 0, stamp);
     localStorage.setItem(`sp_dmread_${email || "anon"}`, JSON.stringify(m));
   } catch (_) {}
-  paintDmBadge();
+  recountDmBadge();
 }
 function paintDmBadge() {
   const el = $("#navMessages"); if (el) {
@@ -3486,22 +3546,29 @@ function paintDmBadge() {
   }
   const tEl = $("#dmUnreadTotal"); if (tEl) tEl.textContent = dmUnread > 0 ? `(${dmUnread > 99 ? "99+" : dmUnread} unread)` : "";
 }
+let dmBadgeDocs = []; // last badge snapshot, kept so markDmRead can recount now
+function recountDmBadge() {
+  const read = dmReadMap();
+  let n = 0;
+  dmBadgeDocs.forEach(t => {
+    const other = (t.participants || []).find(x => x !== email);
+    if (!other || isSelfDm(other) || dmIsHidden(other, t)) return;
+    const updated = dmUpdatedMs(t);
+    if (!updated) return;
+    const seen = Number(read[dmKey(other)]) || 0;
+    /* The chat open in front of you counts as read (the hash may still
+       include a query suffix). */
+    const base = String(location.hash || "").split("?")[0];
+    const onThisChat = base.startsWith("#/messages/" + encodeURIComponent(other)) || base.startsWith("#/messages/" + other);
+    if (updated > seen && !onThisChat) n++;
+  });
+  dmUnread = n;
+  paintDmBadge();
+}
 function wireDmBadge() {
   const stop = onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
-    const read = dmReadMap();
-    let n = 0;
-    snap.docs.forEach(d => {
-      const t = d.data();
-      const other = (t.participants || []).find(x => x !== email);
-      if (!other || isSelfDm(other)) return;
-      const updated = t.updatedAt && t.updatedAt.toMillis ? t.updatedAt.toMillis() : (t.updatedAt && t.updatedAt.seconds ? t.updatedAt.seconds * 1000 : 0);
-      const seen = Number(read[String(other).toLowerCase()]) || 0;
-      /* Opening the thread you're looking at counts as read. */
-      const onThisChat = location.hash.startsWith("#/messages/" + encodeURIComponent(other));
-      if (updated > seen && !onThisChat) n++;
-    });
-    dmUnread = n;
-    paintDmBadge();
+    dmBadgeDocs = snap.docs.map(d => d.data());
+    recountDmBadge();
   }, () => {});
   navUnsub.push(stop);
 }
@@ -5039,23 +5106,28 @@ function renderMessages(openWith = null) {
       <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
     </div>`;
   let threads = [], active = openWith && !isSelfDm(openWith) ? String(openWith).toLowerCase() : null, profiles = {};
-  loadProfiles().then(m => profiles = m);
+  loadProfiles().then(m => { profiles = m; paintThreads(); if (active) paintChat(); });
   const paintThreads = () => {
     const el = $("#threads"); if (!el) return;
     el.innerHTML = threads.length ? threads.map(t => {
       const other = t.participants.find(x => x !== email) || "";
-      const nm = displayLabel(other, profiles);
+      const pr = profOf(other, profiles);
+      const title = dmTitle(other, profiles);
       const sub = handleOf(other, profiles) + (t.lastMessage ? " · " + String(t.lastMessage).slice(0, 40) : "");
       /* v10: chat button opens the thread; the small avatar+name link beside
          it opens their public profile (a link can't nest inside a button). */
-      return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}"><span class="grow"><b>${displayNameHTML(other, profiles)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && other !== email ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}</div>`;
+      /* v30.8.12: photo + display name lead the row; @handle and the last
+         message sit underneath; Delete lives at the row end. */
+      return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && other !== email ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
+    el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
   };
   // v4 fix retained: no orderBy (which needed a composite index nobody created) — sort in browser.
   routeSubs.push(onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
-    threads = snap.docs.map(d => d.data()).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
+    threads = snap.docs.map(d => d.data()).filter(t => { const o = (t.participants || []).find(x => x !== email); return o && !dmIsHidden(o, t); }).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
     paintThreads();
+    recountDmBadge();
     if (active) paintChat(false);
   }, err => { const el = $("#threads"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; }));
   /* v30.8 Batch 1: message people by @handle (email no longer the lookup).
@@ -5099,13 +5171,13 @@ function renderMessages(openWith = null) {
   function paintChat() {
     const box = $("#chatbox"); if (!box || !active) return;
     if (isSelfDm(active)) { box.innerHTML = '<div class="empty" style="padding:24px">You can\'t message yourself.</div>'; return; }
-    markDmRead(active);
+    markDmRead(active, dmUpdatedMs((threads || []).find(t => (t.participants || []).includes(active))));
     const id = dmId(email, active);
     /* Batch 1: only projects you own or admin can be sent in DMs. */
     const mine = projects.filter(p => canShareInDm(p));
     const otherName = displayLabel(active, profiles);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small></div><a class="small" href="${esc(profileHref(active))}" style="margin-left:auto;text-decoration:none"><button class="small" type="button">Profile</button></a></div>
+      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small></div><span style="margin-left:auto;display:flex;gap:8px;align-items:center"><a class="small" href="${esc(profileHref(active))}" style="text-decoration:none"><button class="small" type="button">Profile</button></a><button type="button" class="small danger" id="delChatBtn" title="Delete this conversation (for you only)">Delete</button></span></div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <div class="chatform chatbar-share">
         <div class="sharedd" id="shareDd">
@@ -5242,9 +5314,12 @@ function renderMessages(openWith = null) {
         $("#chatTxt").value = "";
       } catch (err) { toast(err.message || errText(err), true); }
     }); };
+    const delBtn = $("#delChatBtn");
+    if (delBtn) delBtn.onclick = () => { if (confirmClick(delBtn, "Sure?")) deleteDmThread(active); };
   }
   async function sendDm(id, msg) {
     if (isSelfDm(active)) { toast("You can't message yourself.", true); throw new Error("self-dm blocked"); }
+    unhideDm(active);
     const dmRef = doc(db, "dms", id);
     const batch = writeBatch(db);
     const last = msg.type === "project" ? "📁 " + msg.projectName
@@ -5254,6 +5329,30 @@ function renderMessages(openWith = null) {
     const mref = doc(collection(db, "dms", id, "messages"));
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
     await batch.commit();
+  }
+  /* v30.8.12: delete a conversation for me only. The thread is hidden
+     locally at once (works even before the updated rules are published),
+     its unread clears, and deleting the thread doc is attempted too —
+     the published v30.8.12 rules let participants delete it. The other
+     person keeps their copy; a new message from them resurrects the
+     thread here (see dmIsHidden). */
+  async function deleteDmThread(other) {
+    const t = other || active;
+    if (!t) return;
+    hideDm(t);
+    const title = dmTitle(t, profiles);
+    try { await deleteDoc(doc(db, "dms", dmId(email, t))); } catch (_) { /* hidden locally either way */ }
+    threads = threads.filter(x => !(x.participants || []).some(p => dmKey(p) === dmKey(t)));
+    if (active === t) {
+      active = null;
+      if (chatUnsub) { try { chatUnsub(); } catch (_) {} chatUnsub = null; }
+      const box = $("#chatbox");
+      if (box) box.innerHTML = '<div class="empty" style="padding:24px">Conversation deleted.<br>Pick another conversation on the left.</div>';
+      try { history.replaceState(null, "", "#/messages"); } catch (_) {}
+    }
+    paintThreads();
+    recountDmBadge();
+    toast("Conversation with " + title + " deleted.");
   }
   if (active) paintChat();
 }

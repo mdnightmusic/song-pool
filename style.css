@@ -538,7 +538,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .wn-close{flex:none}
 .wn-foot{display:flex;justify-content:flex-end;padding:12px 20px 18px}
 /* v9.1 verified tick + admin verify rows. */
-.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.35em;color:#1d9bf0;line-height:1}
+.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.12em;color:#1d9bf0;line-height:1}
 .pf-verified-svg{display:block}
 /* v30.6 fix: the tick rides the text baseline box (vertical-align:middle + a height of one cap-height-ish em) instead of fixed -1px/-2px nudges, so it stays optically centred on the display name and follows whichever typeface is picked - the SVG scales with the name's font-size via em width/height. */
 .pf-verified{width:1em;height:1em;flex:none}
@@ -546,7 +546,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 /* v30.6.1: badge sized off the NAME's own font (cap height), not the
    box — smaller on the big profile head, centred on the text line in
    the pill under any typeface. */
-.pf-verified{vertical-align:-.12em;margin-left:.28em}
+.pf-verified{vertical-align:-.12em;margin-left:.12em}
 /* v30.6.2: nudge the profile-head tick down a touch — at -.06em it still
    read high against the 22px display name; -.14em centres it on the cap line. */
 .pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.72em;height:.72em;vertical-align:-.14em}
@@ -889,8 +889,11 @@ body.sp-on{padding-bottom:104px}
 .songtile-play:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media (max-width:520px){.songtile-play{width:40px;height:40px}}
 /* messages list: thread rows breathe, profile chip matches button height */
+/* v30.8.12: photo leads the row, Delete sits at the end */
 .threadbtn{min-height:48px}
 .threadprof{min-height:48px}
+.threaddel{flex:none;min-width:40px;font-size:18px;line-height:1;color:var(--mute);border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:transparent;cursor:pointer;transition:.15s}
+.threaddel:hover{border-color:var(--cut,#ff5c5c);color:var(--cut,#ff5c5c)}
 .threadbtn:hover{transform:none}
 /* project cards: cover gets breathing room on the big card layout */
 .pcard{padding:20px}
