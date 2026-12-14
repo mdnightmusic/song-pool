@@ -2570,6 +2570,13 @@ function repaintMyAvatarBubbles(epoch) {
   const wantInit = initialsOf(label);
   document.querySelectorAll('.pf-avatar[data-myav="1"], .pf-avatar').forEach(el => {
     if (el.querySelector("img")) return;
+    /* v30.8.18: never repaint an EDITOR PREVIEW bubble from the saved state.
+       The editor's head/preview bubbles carry data-myav="1" (they're my own)
+       but paint the DRAFT pick; a background repaint (e.g. a settings write
+       finishing) would stomp the preview back to the saved colour mid-edit.
+       The editor popup is #profilePop.exp and its preview lives inside
+       .pf-head / .pf-preview — skip those; everything else still repaints. */
+    if (el.closest && el.closest("#profilePop.exp .pf-head, #profilePop.exp .pf-preview")) return;
     const marked = el.dataset.myav === "1";
     const txt = (el.textContent || "").trim();
     if (!marked && txt !== wantInit) return;
@@ -2617,6 +2624,13 @@ function pickAvState(patch) {
   return out;
 }
 function applyAvAccent(state) {
+  /* v30.8.18: the EDITOR no longer calls this for draft picks (it paints
+     its in-editor preview only and promotes via the Save write), so the
+     only remaining callers are the immediate-save Settings picks and this
+     function's own repaint. A stray caller passing an accent-less state
+     ({}) must be a pure repaint — never "helpfully" reset the follow flag
+     from an uninitialised field, which would flip a locked pick to
+     following on an unrelated repaint. */
   if (!myProfile) myProfile = {};
   if (state && "accent" in state) myProfile.accent = state.accent;
   if (state && "pfaccentfollow" in state) myProfile.pfaccentfollow = state.pfaccentfollow;
@@ -2891,7 +2905,23 @@ function openProfileEditor() {
   document.body.appendChild(wrap);
   /* v30.8.14: shared avatar-row markup → restore the editor Follow id. */
   const pfFollowEl = wrap.querySelector("[data-setfollow]"); if (pfFollowEl) pfFollowEl.id = "pfFollowBtn";
-  const close = () => { wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
+  /* v30.8.18 DRAFT-ONLY ACCENT: myProfile is the SAVED state and editor
+     picks are draft state. A tap must NEVER write myProfile or repaint the
+     pill/profile head — earlier builds called applyAvAccent() on every
+     editor tap, so an unsaved pick showed everywhere as if saved (false
+     confidence; fixed itself only on refresh). Taps below now touch only
+     pickedAccent/pickedFollow + the editor preview + the in-editor ring.
+     On close-without-save the draft is discarded and my bubbles repaint
+     from the saved state; on save the write promotes the draft. */
+  let accentSaved = false;
+  const discardDraftAccent = () => {
+    /* Re-assert the SAVED accent everywhere: myProfile was never touched by
+       draft picks, so one repaint restores the truth (pill, popovers,
+       profile head, lists). The editor's own preview bubbles are already
+       gone with the DOM. */
+    try { applyAvAccent({}); } catch (_) {}
+  };
+  const close = () => { if (!accentSaved) discardDraftAccent(); wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
   const onKey = e => { if (e.key === "Escape") close(); };
   /* v11 drag fix (rewritten — the v10 version never closed on a plain
      click-outside because wrap.contains(wrap) is true, so a press that
@@ -3006,42 +3036,41 @@ function openProfileEditor() {
        to "" — pickedFollow stays true so the follow button reads honestly,
        and the preview paints the neutral bubble via accent === "". */
     /* v30.8.14: shared markup carries data-setswatch="avatar:<hex|none>". */
-    /* v30.8.16: bind the tap DIRECTLY to the local ring state — write the
-       state, then one sync pass moves ring + follow button from it, and the
-       same tick repaints my real bubbles + editor preview. Nothing here
-       waits on the network or a save. */
+    /* v30.8.18: DRAFT ONLY. The tap writes the editor-local pick + ring
+       state and repaints the in-editor preview in the same tick — but it
+       must NOT touch myProfile (the saved state) or repaint the pill /
+       profile head / lists. Those move only when Save profile promotes
+       the draft. Closing without saving discards it (see close()). */
     if (b.dataset.setswatch === "avatar:none") {
       pickedAccent = ""; wrap._pickedAccent = pickedAccent;
       pickedFollow = true; wrap._pickedFollow = true;
       syncAccentRing(wrap, "avatar", "", false);
-      applyAvAccent({ accent: "", pfaccentfollow: true });
       paintEditorPreview();
       return;
     }
     pickedAccent = b.dataset.setswatch.slice("avatar:".length); wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     syncAccentRing(wrap, "avatar", pickedAccent, true);
-    applyAvAccent({ accent: pickedAccent, pfaccentfollow: false });
     paintEditorPreview();
   });
   /* v30.8.10: the FULL colour picker inside Edit profile too (hue ring,
      144 presets, hex box, More colours…) — tapping one locks the accent
      like the quick swatches and previews live; saves with the profile. */
   wireColourPicker(wrap, "avatar", h => {
-    /* v30.8.16: state first, ring from state, same tick. */
+    /* v30.8.18: draft state first, ring from state, preview same tick —
+       saved state (myProfile) untouched until Save. */
     pickedAccent = h; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     syncAccentRing(wrap, "avatar", h, true);
-    applyAvAccent({ accent: h, pfaccentfollow: false });
     paintEditorPreview();
   });
   const pfFollowBtn = $("#pfFollowBtn");
   if (pfFollowBtn) pfFollowBtn.onclick = () => {
-    /* v30.8.16: state first, ring from state, same tick. */
+    /* v30.8.18: draft only — ring + editor preview move now; the saved
+       accent follows only after Save profile. */
     pickedFollow = true; wrap._pickedFollow = true;
     pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
     syncAccentRing(wrap, "avatar", pickedAccent, false);
-    applyAvAccent({ accent: pickedAccent, pfaccentfollow: true });
     paintEditorPreview();
   };
   const bannerClearBtn = $("#pfBannerClear");
@@ -3136,6 +3165,11 @@ function openProfileEditor() {
         /* v30.8.13: ?? not || — "" (None) is a real pick and must survive. */
         accent: wrap._pickedAccent !== undefined && wrap._pickedAccent !== null ? wrap._pickedAccent : pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
       });
+      /* v30.8.18: the draft is now the saved state (saveMyProfile wrote
+         myProfile and repainted). Mark it so close() doesn't "discard" a
+         good save. The handle-arm early return above never reaches here —
+         by design, nothing saved yet, draft stays draft. */
+      accentSaved = true;
       toast("Profile saved."); close();
     } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
   }); };
@@ -3435,8 +3469,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.8.15";
+const APP_VERSION = "v30.8.18";
 const WHATS_NEW = [
+  {
+    version: "v30.8.18 — Unsaved accent picks no longer fake-save", date: "15 Dec 2026",
+    items: [
+      "<b>Edit profile is honest about unsaved colours.</b> Picking an avatar colour in Edit profile now previews ONLY inside the editor (the little preview next to your name) — your pill at top-right and your profile page keep showing your saved colour until you tap Save profile. Close without saving and the draft is thrown away cleanly: no refresh needed to get your real colour back.",
+      "<b>Settings still saves instantly.</b> In Settings, accent picks continue to save as you tap — there's no Save button there, so nothing about that flow changed."
+    ]
+  },
   {
     version: "v30.8.15 — Avatar accents show instantly; project invites are @handle-only", date: "15 Dec 2026",
     items: [
