@@ -407,6 +407,13 @@ service cloud.firestore {
       // strip another admin (owner-only) or grant admin (owner-only).
       // Editor: may update members/editors (team invites, "Send project"),
       // but NOT the owner field or anything else.
+      // v30.8.13 Leave: any member may remove ONLY themselves (owner may
+      // not — there is no ownership-transfer UI, and an ownerless project
+      // would strand the team). The three list pins force each list to
+      // be exactly old-minus-me: old ⊇ new, me ∉ new, |new| = |old| − 1
+      // (for members, where me is always present) — so nobody else can be
+      // added, removed or re-roled through this lane. Role holders stay
+      // members and admins stay editors, as elsewhere.
       allow update: if (isProjectOwner(pid)
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
           || (isProjectAdmin(pid)
@@ -419,7 +426,27 @@ service cloud.firestore {
             && !isProjectAdmin(pid)
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(["members", "editors"])
-            && roleSetsBounded(pid));
+            && roleSetsBounded(pid))
+          || (isProjectMember(pid)
+            && proj(pid).owner != me()
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(["members", "editors", "admins"])
+            && proj(pid).members.hasAll(request.resource.data.get("members", []))
+            && !(me() in request.resource.data.get("members", []))
+            && request.resource.data.get("members", []).size() == proj(pid).members.size() - 1
+            && proj(pid).get("editors", []).hasAll(request.resource.data.get("editors", []))
+            && !(me() in request.resource.data.get("editors", []))
+            && request.resource.data.get("editors", []).size()
+                 == proj(pid).get("editors", []).size()
+                    - ((me() in proj(pid).get("editors", [])) ? 1 : 0)
+            && proj(pid).get("admins", []).hasAll(request.resource.data.get("admins", []))
+            && !(me() in request.resource.data.get("admins", []))
+            && request.resource.data.get("admins", []).size()
+                 == proj(pid).get("admins", []).size()
+                    - ((me() in proj(pid).get("admins", [])) ? 1 : 0)
+            && request.resource.data.get("members", []).hasAll(request.resource.data.get("editors", []))
+            && request.resource.data.get("members", []).hasAll(request.resource.data.get("admins", []))
+            && request.resource.data.get("editors", []).hasAll(request.resource.data.get("admins", [])));
       allow delete: if isProjectOwner(pid);
 
       // Live tracklist — only the owner writes directly.

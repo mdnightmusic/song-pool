@@ -14,7 +14,7 @@
   --ink:#f2f2e9;
   --mute:#9c9c94;
   --dim:#6d6d66;
-  --acid:#c8ff16;
+  --acid:#c8ff16;--acc:var(--acid);/* v30.8.13: --acc aliases --acid so player/bell/panel var(--acc,#d4ff00) tracks the app accent from first paint (fallback lime had pinned it green) */
   --acid-d:#9fe000;
   --acc-rgb:200,255,22;
   --keep:#3dff7a;
@@ -80,6 +80,14 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .pf-pill .pf-chev{color:var(--acid);font-family:var(--mono);font-size:12px}
 .pf-avatar{width:32px;height:32px;border-radius:50%;flex:none;display:inline-flex;align-items:center;justify-content:center;
   background:var(--acid);color:#0a0a0b;font-family:var(--mono);font-weight:700;font-size:13px;overflow:hidden;border:1px solid var(--acid)}
+/* v30.8.13: "no avatar accent" — neutral dark bubble (accent explicitly ""). */
+.pf-avatar.pf-av-none{background:var(--card2);color:var(--acid);border-color:var(--line-strong)}
+.pf-swatch-none{border-style:dashed;color:var(--mute);font-family:var(--mono);font-size:10px;font-weight:800;letter-spacing:.5px;line-height:1;text-transform:uppercase}
+/* v30.8.13: "None" text doesn't fit the 30-32px colour circle — it renders
+   as a pill the same height, wrapping tight; the row stays one line. */
+.pf-swatch.pf-swatch-none{width:auto;height:32px;min-height:32px;border-radius:999px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;background:var(--card2)}
+.setsw .pf-swatch.pf-swatch-none{height:30px;min-height:30px;padding:0 10px}
+.pf-swatch.setsw.pf-swatch-none{width:auto;height:30px;min-height:30px;border-radius:999px;padding:0 10px}
 .pf-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .pf-avatar.lg{width:104px;height:104px;font-size:34px;border-width:2px}
 .pf-avatar.md{width:48px;height:48px;font-size:17px}
@@ -265,6 +273,12 @@ label input,label select,label textarea{margin-top:5px;text-transform:none;lette
 #toast{position:fixed;left:50%;bottom:26px;transform:translate(-50%,16px);background:var(--acid);color:#0a0a0b;font-weight:700;
   padding:12px 20px;border-radius:2px;border:2px solid #0a0a0b;box-shadow:0 0 0 2px var(--acid),var(--shadow);opacity:0;pointer-events:none;transition:.22s;z-index:99;max-width:92vw;font-size:13.5px;text-align:center;font-family:var(--mono);text-transform:uppercase;letter-spacing:.5px}
 #toast.show{opacity:1;transform:translate(-50%,0)} #toast.bad{background:var(--cut);color:#fff;box-shadow:0 0 0 2px var(--cut),var(--shadow)}
+/* v30.8.13: toast can carry an Undo button (delete conversation) — Undo
+   sits beside the message for ~5s, then both vanish together. */
+#toast{display:flex;align-items:center;justify-content:center;gap:12px;flex-wrap:wrap}
+.toast-undo{pointer-events:auto;font-family:var(--mono);font-size:11px;font-weight:800;letter-spacing:1px;text-transform:uppercase;background:#0a0a0b;color:var(--acid);border:2px solid #0a0a0b;border-radius:2px;padding:5px 12px;cursor:pointer;min-height:32px}
+.toast-undo:hover{background:#1c1e24}
+#toast.bad .toast-undo{color:#fff;border-color:#fff}
 
 /* ---------- PEREGRINE project header ---------- */
 .pj-head{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:20px;align-items:end;padding:14px 0 18px;position:relative;margin-top:6px;border-bottom:2px solid var(--ink)}
@@ -538,7 +552,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .wn-close{flex:none}
 .wn-foot{display:flex;justify-content:flex-end;padding:12px 20px 18px}
 /* v9.1 verified tick + admin verify rows. */
-.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.12em;color:#1d9bf0;line-height:1}
+.pf-verified{display:inline-flex;vertical-align:middle;align-items:center;justify-content:center;margin-left:.08em;color:#1d9bf0;line-height:1}
 .pf-verified-svg{display:block}
 /* v30.6 fix: the tick rides the text baseline box (vertical-align:middle + a height of one cap-height-ish em) instead of fixed -1px/-2px nudges, so it stays optically centred on the display name and follows whichever typeface is picked - the SVG scales with the name's font-size via em width/height. */
 .pf-verified{width:1em;height:1em;flex:none}
@@ -546,12 +560,17 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 /* v30.6.1: badge sized off the NAME's own font (cap height), not the
    box — smaller on the big profile head, centred on the text line in
    the pill under any typeface. */
-.pf-verified{vertical-align:-.12em;margin-left:.12em}
+.pf-verified{vertical-align:-.12em;margin-left:.08em}
 /* v30.6.2: nudge the profile-head tick down a touch — at -.06em it still
    read high against the 22px display name; -.14em centres it on the cap line. */
 .pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.72em;height:.72em;vertical-align:-.14em}
 .pf-pill .pf-name{line-height:1.3}
 .pf-pill .pf-name .pf-verified{vertical-align:-.14em}
+/* v30.8.13: badge hugs the name — in the reshare flex row the literal space
+   + margin stacked with the row gap and the tick floated; gap tightened and
+   the tick's own margin zeroed there (JS space removed too, see app.js). */
+.rsby .rsname-line{gap:3px}
+.rsby .rsname-line .pf-verified{margin-left:0}
 .post-comment .cchandle{color:var(--mute);font-family:var(--mono);font-size:11.5px}
 .post-comment .ccemail{color:var(--mute);font-size:11px;opacity:.75}
 button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0;color:inherit;cursor:pointer}
@@ -774,7 +793,7 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .sp-player{display:flex;align-items:center;gap:12px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:8px 14px 8px 9px;margin-top:10px;backdrop-filter:blur(6px)}
 .sp-play{width:40px;height:40px;flex:0 0 auto;border-radius:50%;background:var(--acc,#d4ff00);color:#0b0d10;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:transform .12s ease, box-shadow .12s ease;padding:0}
 .sp-play svg{width:17px;height:17px;display:block}
-.sp-play:hover{transform:scale(1.07);box-shadow:0 0 0 4px rgba(212,255,0,.22)}
+.sp-play:hover{transform:scale(1.07);box-shadow:0 0 0 4px rgba(var(--acc-rgb),.22)}
 .sp-play:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sp-time{font-family:var(--mono);font-size:11.5px;color:var(--mute);letter-spacing:.02em;white-space:nowrap;flex:0 0 auto}
 .sp-seekwrap{flex:1 1 auto;min-width:70px;display:flex;align-items:center}
@@ -801,8 +820,8 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
    rules below never drew it. What remains is a clean acid bar + dot. */
 .sp-minibtn{width:22px;height:22px;min-width:22px;min-height:22px;flex:0 0 auto;border-radius:50%;background:var(--acc,#d4ff00);color:#0b0d10;border:0;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;transition:transform .12s ease, box-shadow .12s ease;vertical-align:middle}
 .sp-minibtn svg{width:9px;height:9px;display:block}
-.sp-minibtn:hover{transform:scale(1.1);box-shadow:0 0 0 3px rgba(212,255,0,.22)}
-.sp-minibtn.playing{background:#fff;box-shadow:0 0 0 3px rgba(212,255,0,.30)}
+.sp-minibtn:hover{transform:scale(1.1);box-shadow:0 0 0 3px rgba(var(--acc-rgb),.22)}
+.sp-minibtn.playing{background:#fff;box-shadow:0 0 0 3px rgba(var(--acc-rgb),.30)}
 /* v21: in the Song files rows the play button was reading chunky — drop it
    to a slim inline triangle that sits on the text line, no glow lift. */
 .songfilerow .sp-minibtn{width:20px;height:20px;min-width:20px;min-height:20px;margin:0 2px;border:0 !important}
@@ -810,7 +829,10 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .songfilerow .sp-minibtn:hover{transform:none;box-shadow:none;color:#0b0d10}
 .sp-minibtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sp-prev{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:6px 12px 6px 7px;margin-top:8px}
-.sp-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:120;display:flex;align-items:center;gap:12px;width:min(860px,calc(100vw - 24px));background:rgba(13,16,23,.92);border:1px solid rgba(212,255,0,.35);border-radius:999px;padding:8px 14px 8px 8px;box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+/* v30.8.13: border follows the appearance accent (var(--acc) aliases
+   --acid in :root; applyAppAccent sets both live). Was a hardcoded
+   fixed-lime border that never moved. */
+.sp-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:14px;z-index:120;display:flex;align-items:center;gap:12px;width:min(860px,calc(100vw - 24px));background:rgba(13,16,23,.92);border:1px solid rgba(var(--acc-rgb),.35);border-radius:999px;padding:8px 14px 8px 8px;box-shadow:0 18px 44px rgba(0,0,0,.55);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
 .sp-bar[hidden]{display:none}
 .sp-bar-meta{display:flex;align-items:center;gap:9px;min-width:0;flex:0 1 auto}
 .sp-bar-cover{width:34px;height:34px;flex:0 0 auto;border-radius:8px;overflow:hidden;display:inline-flex;align-items:center;justify-content:center;background:var(--paper2);color:var(--acc,#d4ff00);font-size:15px}
@@ -838,7 +860,7 @@ body.sp-on{padding-bottom:104px}
 .notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
 .notifrow{display:flex;gap:10px;padding:9px 8px;border-radius:4px;border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;align-items:flex-start}
 .notifrow:hover{background:#15181e}
-.notifrow.unread{background:rgba(212,255,0,.07)}
+.notifrow.unread{background:rgba(var(--acc-rgb),.07)}
 .notifrow.unread .notif-ic{color:var(--acc,#d4ff00)}
 .notif-ic{font-size:15px;color:var(--mute);flex:0 0 auto;width:22px;text-align:center;padding-top:1px}
 
@@ -884,7 +906,7 @@ body.sp-on{padding-bottom:104px}
 .songtile-actions .small{width:100%}
 .songtile .songtile-play{position:absolute;right:10px;top:99px;width:44px;height:44px;border-radius:50%;background:var(--acid);color:#0b0d10;border:0;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;box-shadow:0 4px 14px rgba(0,0,0,.45);transition:transform .12s ease,box-shadow .12s ease;z-index:2}
 .songtile-play svg{width:18px;height:18px;display:block}
-.songtile-play:hover{transform:scale(1.08);box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 0 4px rgba(212,255,0,.22)}
+.songtile-play:hover{transform:scale(1.08);box-shadow:0 6px 18px rgba(0,0,0,.5),0 0 0 4px rgba(var(--acc-rgb),.22)}
 .songtile-play.playing{background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.45),0 0 0 4px rgba(255,255,255,.25)}
 .songtile-play:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media (max-width:520px){.songtile-play{width:40px;height:40px}}
@@ -895,6 +917,14 @@ body.sp-on{padding-bottom:104px}
 .threaddel{flex:none;min-width:40px;font-size:18px;line-height:1;color:var(--mute);border:1px solid var(--line-strong);border-radius:var(--radius-sm);background:transparent;cursor:pointer;transition:.15s}
 .threaddel:hover{border-color:var(--cut,#ff5c5c);color:var(--cut,#ff5c5c)}
 .threadbtn:hover{transform:none}
+/* v30.8.13: unread conversation OUTLINE — the row (button + profile chip +
+   the × cell) rings in the accent so the chat that needs reading is obvious
+   before opening. The open chat (.on, filled accent) needs no ring. */
+.threadrow.unread .threadbtn{border-color:var(--acid);box-shadow:0 0 0 2px var(--acid),0 0 14px rgba(var(--acc-rgb),.28);background:rgba(var(--acc-rgb),.10)}
+.threadrow.unread .threadprof{border-color:var(--acid);box-shadow:0 0 0 2px var(--acid)}
+.threadrow.unread .threaddel{border-color:var(--acid);box-shadow:0 0 0 2px var(--acid)}
+.threadrow.unread .threadbtn:not(.on) b{color:var(--acid)}
+.threadrow.unread .threadbtn.on{box-shadow:none}
 /* project cards: cover gets breathing room on the big card layout */
 .pcard{padding:20px}
 .pcard .pm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}

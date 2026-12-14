@@ -37,6 +37,22 @@ function toast(msg, bad = false) {
   const t = $("#toast"); t.textContent = msg; t.className = "show" + (bad ? " bad" : "");
   clearTimeout(toastTimer); toastTimer = setTimeout(() => (t.className = ""), 4200);
 }
+/* v30.8.13: toast WITH an Undo button — message + button show together for
+   ~5s, then both vanish. opts.onUndo runs on click; opts.ms overrides the
+   lifetime (default 5000). Any plain toast() call clears a pending Undo. */
+function toastUndo(msg, opts = {}) {
+  const t = $("#toast"); if (!t) return;
+  const ms = Math.max(1500, Number(opts.ms) || 5000);
+  t.textContent = "";
+  const label = document.createElement("span"); label.textContent = msg;
+  const btn = document.createElement("button");
+  btn.type = "button"; btn.className = "toast-undo"; btn.textContent = "Undo";
+  const hide = () => { clearTimeout(toastTimer); t.className = ""; t.innerHTML = ""; };
+  btn.onclick = () => { hide(); try { opts.onUndo && opts.onUndo(); } catch (_) {} };
+  t.append(label, btn);
+  t.className = "show" + (opts.bad ? " bad" : "");
+  clearTimeout(toastTimer); toastTimer = setTimeout(hide, ms);
+}
 function brand() {
   const [first, ...rest] = APP_NAME.split(" ");
   return rest.length ? `${esc(first)}<span>${esc(rest.join(" "))}</span>` : esc(APP_NAME);
@@ -96,13 +112,18 @@ function bannerHTML(p, id) {
 }
 function avatarHTML(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL);
+  /* v30.8.13: "None" — no avatar accent at all (accent cleared). The bubble
+     renders neutral dark; initials stay readable. Detected by an explicitly
+     cleared accent (accent === "") — never on a legacy profile that simply
+     has no field, which keeps the old follow-the-app behaviour. */
+  const noneCls = (pr && pr.accent === "") ? " pf-av-none" : "";
   /* v30: other people's bubbles use their stored accent only when they
      hand-locked it (pfaccentfollow === false); otherwise they follow the
      house acid through the CSS var, exactly like my own bubble. */
   const locked = !!(pr && isHex6(pr.accent) && pr.pfaccentfollow === false);
   const bg = locked ? `background:${pr.accent};border-color:${pr.accent}` : "";
   const fg = locked && pr.accent.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
-  return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
+  return `<span class="pf-avatar${noneCls} ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
 }
 function avatarFor(em, profiles = {}, cls = "") {
   const pr = profOf(em, profiles);
@@ -142,6 +163,18 @@ function dmUpdatedMs(t) {
   return u && u.toMillis ? u.toMillis() : (u && u.seconds ? u.seconds * 1000 : 0);
 }
 function dmIsHidden(other, t) { const hid = dmHiddenAt(other); return !!hid && dmUpdatedMs(t) <= hid; }
+/* v30.8.13: is this thread unread FOR ME? Mirrors recountDmBadge exactly
+   (same stamp rule, self/hidden excluded) so the row outline and the
+   (N UNREAD) header can never disagree. The open chat counts as read. */
+function dmThreadUnread(other, t) {
+  if (!other || isSelfDm(other) || dmIsHidden(other, t)) return false;
+  const updated = dmUpdatedMs(t);
+  if (!updated) return false;
+  const seen = Number(dmReadMap()[dmKey(other)]) || 0;
+  const base = String(location.hash || "").split("?")[0];
+  const onThisChat = base.startsWith("#/messages/" + encodeURIComponent(other)) || base.startsWith("#/messages/" + other);
+  return updated > seen && !onThisChat;
+}
 function hideDm(other) {
   if (!other) return;
   try { const m = dmHiddenMap(); m[dmKey(other)] = Date.now(); localStorage.setItem(`sp_dmhidden_${email || "anon"}`, JSON.stringify(m)); } catch (_) {}
@@ -2132,7 +2165,10 @@ async function ensureProfile() {
          stored map regardless — this keeps the in-memory copy honest). */
       bannerCrop: bannerCropOf(existing),
       socials: cleanSocials(existing.socials),
-      accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "#c8ff16",
+      /* v30.8.13: unset avatar accent means NONE — a brand-new profile stores
+         "" here (neutral bubble) instead of forcing the house lime. An
+         explicitly cleared "" is preserved as-is; only a stored hex keeps. */
+      accent: (existing.accent && /^#[0-9a-f]{6}$/i.test(existing.accent)) ? existing.accent : "",
       /* v30: app accent (whole site) + avatar-follow link flag. The avatar
          `accent` stays the hand-picked colour; pfaccentfollow defaults true
          so a first-time user simply follows their app accent. */
@@ -2219,7 +2255,10 @@ async function saveMyProfile(patch) {
        sanitised to focal % + zoom; absent patch carries the stored crop. */
     bannerCrop: patch.bannerCrop !== undefined ? bannerCropOf({ bannerCrop: patch.bannerCrop }) : bannerCropOf(myProfile),
     socials: cleanSocials(patch.socials ?? myProfile.socials),
-    accent: (patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent || "#c8ff16"),
+    /* v30.8.13: an explicit "" in the patch means the user REMOVED their
+       avatar accent — store "" (None). Anything else keeps the stored pick,
+       with "" (None) preserved rather than re-seeded back to lime. */
+    accent: patch.accent === "" ? "" : ((patch.accent && /^#[0-9a-f]{6}$/i.test(patch.accent)) ? patch.accent : (myProfile.accent === "" ? "" : (myProfile.accent || ""))),
     /* v30: app accent + avatar-follow link. Hand-picking an avatar colour
        (patch carries accentLocked) flips follow off and locks the bubble;
        leaving both out carries the stored values through untouched. */
@@ -2341,10 +2380,14 @@ function myAppAccent() {
   return fromProfile || cachedAppAccent() || "#c8ff16";
 }
 function myAvatarAccent() {
-  /* The bubble's effective colour: locked pick wins; otherwise follows app. */
+  /* The bubble's effective colour: locked pick wins; otherwise follows app.
+     v30.8.13: an explicitly removed accent (accent === "") means NONE —
+     return "" so callers paint the neutral bubble, never the app accent. */
+  if (myProfile && myProfile.accent === "") return "";
   if (myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow !== true) return myProfile.accent;
   return myAppAccent();
 }
+const myAvatarIsNone = () => !!(myProfile && myProfile.accent === "");
 /* ---------- v30: full colour picker (hue wheel + hex + giant palette) ----------
    The Commander asked for "a shit tonne of hex to choose from, not just a
    standard 5–10 colour picker" — so instead of a handful of swatches, each
@@ -2437,14 +2480,23 @@ function swatchRowHTML(kind, current, locked) {
   const cur = (isHex6(current) ? current : "#c8ff16").toLowerCase();
   const list = kind === "app" ? APP_SWATCHES : PROFILE_SWATCHES.map(c => [c, c]);
   const quick = list.map(([c, nm]) => `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch setsw${cur === c ? " on" : ""}" data-setswatch="${kind}:${c}" style="background:${c}" aria-label="${esc(kind === "app" ? "App accent " : "Avatar accent " + nm)}" title="${esc(nm)}"></button><small>${esc(nm)}</small></span>`).join("");
-  const followBtn = kind === "avatar" ? `<span class="setlink-wrap"><button type="button" class="setlink${locked ? "" : " on"}" data-setfollow aria-pressed="${locked ? "false" : "true"}">${locked ? "Locked — tap to follow app" : "Following app ✓"}</button></span>` : "";
+  /* v30.8.13: avatar-only "None" chip — ALWAYS shown (it's the way to
+     remove an accent, so it must exist before you need it). current "" never
+     reaches `cur` above (non-hex collapses to lime for the picker preview),
+     so None-ness is read straight off the raw argument. */
+  const isNone = kind === "avatar" && current === "";
+  const noneBtn = kind === "avatar" ? `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch pf-swatch-none setsw${isNone ? " on" : ""}" data-setswatch="avatar:none" aria-label="Avatar accent: none" title="None" aria-pressed="${isNone ? "true" : "false"}">None</button><small>None</small></span>` : "";
+  const followBtn = kind === "avatar" ? `<span class="setlink-wrap"><button type="button" class="setlink${locked || isNone ? "" : " on"}" data-setfollow aria-pressed="${locked || isNone ? "false" : "true"}">${isNone ? "None — tap to follow app" : (locked ? "Locked — tap to follow app" : "Following app ✓")}</button></span>` : "";
   /* v30: the big picker lives inline-expanded under the quick swatches —
      full hue wheel, 144-colour grid, hex box and the native any-colour
      picker. No tiny 5–10 colour strip. */
-  return `<span class="pf-swatches setsw" data-kind="${kind}">${quick}${followBtn}</span>${colourPickerHTML(kind, cur)}`;
+  return `<span class="pf-swatches setsw" data-kind="${kind}">${quick}${noneBtn}${followBtn}</span>${colourPickerHTML(kind, cur)}`;
 }
 function avatarHTMLSwatch(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL);
+  /* v30.8.13: None (accent explicitly cleared to "") paints the neutral
+     bubble — wins over _preview too, so the editor preview can show it. */
+  const noneCls = (pr && pr.accent === "") ? " pf-av-none" : "";
   /* v30: avatar colour = locked hand-pick (pfaccentfollow === false), else
      it follows the app accent via the --acid CSS var. Editor previews pass
      { _preview: true, accent } to force-show the pick being edited. */
@@ -2453,7 +2505,7 @@ function avatarHTMLSwatch(pr, label, cls = "") {
   const sw = explicit;
   const bg = locked ? `background:${sw};border-color:${sw}` : "";
   const fg = locked && sw.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
-  return `<span class="pf-avatar ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
+  return `<span class="pf-avatar${noneCls} ${esc(cls)}" style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
 }
 
 /* v30.8.10: live-repaint my OWN initials bubbles after an accent change.
@@ -2462,17 +2514,28 @@ function avatarHTMLSwatch(pr, label, cls = "") {
    app accent inherits --acid, so the inline colour clears instead. */
 function repaintMyAvatarBubbles(epoch) {
   const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
+  /* v30.8.13: None — repaint adds the neutral class, clears any inline
+     colour, and picks the initials colour the contrast rule gives. */
+  const noneNow = !!(myProfile && myProfile.accent === "");
+  const noneFg = noneNow && isHex6(myAppAccent()) ? (myAppAccent().toLowerCase() === "#f2f2e9" ? "#0a0a0b" : "") : "";
   const label = myName || email || "?";
   document.querySelectorAll(".pf-avatar").forEach(el => {
     if (el.querySelector("img")) return;
     if (!el.textContent || el.textContent.trim() !== initialsOf(label)) return;
     const cur = (el.getAttribute("style") || "").trim();
-    if (lockedNow) {
+    if (noneNow) {
+      el.classList.add("pf-av-none");
+      if (epoch !== undefined && cur === "" && (!noneFg || el.style.color === noneFg)) return;
+      el.style.background = ""; el.style.borderColor = "";
+      el.style.color = noneFg;
+    } else if (lockedNow) {
+      el.classList.remove("pf-av-none");
       const h = String(myProfile.accent).toLowerCase();
       if (epoch !== undefined && cur === "background:" + h + ";border-color:" + h + (h === "#f2f2e9" ? ";color:#0a0a0b;" : ";")) return;
       el.style.background = h; el.style.borderColor = h;
       el.style.color = h === "#f2f2e9" ? "#0a0a0b" : "";
     } else {
+      el.classList.remove("pf-av-none");
       if (epoch !== undefined && !cur) return;
       el.style.background = ""; el.style.borderColor = ""; el.style.color = "";
     }
@@ -2489,7 +2552,7 @@ function paintWho() {
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
 function verifiedTick(pr) {
   return (pr && pr.verified === true)
-    ? ` <span class="pf-verified" title="Verified account" aria-label="Verified account">${VERIFIED_SVG}</span>`
+    ? `<span class="pf-verified" title="Verified account" aria-label="Verified account">${VERIFIED_SVG}</span>`
     : "";
 }
 const normName = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
@@ -2679,7 +2742,7 @@ function profileEditorHTML() {
       </div>
       <label style="margin-top:14px">Avatar accent</label>
         <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings — it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
-        <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${(p.accent || "#c8ff16") === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}<span class="setlink-wrap"><button type="button" class="setlink${p.pfaccentfollow === false ? "" : " on"}" id="pfFollowBtn" aria-pressed="${p.pfaccentfollow === false ? "false" : "true"}">${p.pfaccentfollow === false ? "Locked — tap to follow app" : "Following app ✓"}</button></span></span>
+        <span class="pf-swatches" id="pfSwatches">${PROFILE_SWATCHES.map(c => `<button type="button" class="pf-swatch${p.accent === c ? " on" : ""}" data-swatch="${c}" style="background:${c}" aria-label="Avatar accent ${c}"></button>`).join("")}<span class="pf-swatch-wrap"><button type="button" class="pf-swatch pf-swatch-none${p.accent === "" ? " on" : ""}" data-swatch="none" aria-label="Avatar accent: none" title="None" aria-pressed="${p.accent === "" ? "true" : "false"}">None</button><small>None</small></span><span class="setlink-wrap"><button type="button" class="setlink${p.pfaccentfollow === false ? "" : " on"}" id="pfFollowBtn" aria-pressed="${p.pfaccentfollow === false ? "false" : "true"}">${p.pfaccentfollow === false ? "Locked — tap to follow app" : "Following app ✓"}</button></span></span>
         ${colourPickerHTML("avatar", myAvatarAccent())}
       <div class="pf-notif-edit">
         <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
@@ -2735,7 +2798,9 @@ function openProfileEditor() {
   };
   const bannerPrev = () => paintBannerCrop();
   const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim(), handle: $("#pfHandle") ? $("#pfHandle").value : "" }, $("#pfName").value || myName, "md"); };
-  let pickedAccent = (myProfile && myProfile.accent) || "#c8ff16";
+  /* v30.8.13: pickedAccent may legitimately be "" (None) — never collapse
+     it to lime. Only an absent field seeds from the app accent. */
+  let pickedAccent = (myProfile && myProfile.accent !== undefined && myProfile.accent !== null) ? myProfile.accent : myAppAccent();
   let pickedFollow = !(myProfile && myProfile.pfaccentfollow === false);
   wrap._pickedAccent = pickedAccent; wrap._pickedFollow = pickedFollow;
   const paintEditorPreview = () => {
@@ -2812,6 +2877,17 @@ function openProfileEditor() {
   ["pfBio", "pfLoc", "pfLink"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", paintEditorPreview); });
   SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) el.addEventListener("input", paintEditorPreview); });
   wrap.querySelectorAll("[data-swatch]").forEach(b => b.onclick = () => {
+    /* v30.8.13: the dashed None chip (data-swatch="none") clears the accent
+       to "" — pickedFollow stays true so the follow button reads honestly,
+       and the preview paints the neutral bubble via accent === "". */
+    if (b.dataset.swatch === "none") {
+      pickedAccent = ""; wrap._pickedAccent = pickedAccent;
+      pickedFollow = true; wrap._pickedFollow = true;
+      wrap.querySelectorAll("[data-swatch]").forEach(x => { x.classList.toggle("on", x === b); x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+      const fb2 = $("#pfFollowBtn"); if (fb2) { fb2.textContent = "None — tap to follow app"; fb2.classList.remove("on"); fb2.setAttribute("aria-pressed", "false"); }
+      paintEditorPreview();
+      return;
+    }
     pickedAccent = b.dataset.swatch; wrap._pickedAccent = pickedAccent;
     pickedFollow = false; wrap._pickedFollow = false;
     wrap.querySelectorAll("[data-swatch]").forEach(x => x.classList.toggle("on", x === b));
@@ -2922,7 +2998,8 @@ function openProfileEditor() {
       await saveMyProfile({
         displayName: $("#pfName").value, handle: $("#pfHandle") ? $("#pfHandle").value : undefined, bio: $("#pfBio").value, location: $("#pfLoc").value,
         link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value, bannerCrop,
-        accent: wrap._pickedAccent || pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
+        /* v30.8.13: ?? not || — "" (None) is a real pick and must survive. */
+        accent: wrap._pickedAccent !== undefined && wrap._pickedAccent !== null ? wrap._pickedAccent : pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
       });
       toast("Profile saved."); close();
     } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
@@ -3086,13 +3163,24 @@ function openSettingsPop() {
   const persistSoon = (patch) => { clearTimeout(saveTimer); saveTimer = setTimeout(() => persist(patch), 450); };
   const refreshAvNote = () => {
     const note = pop.querySelector('[data-setnote="avatar"]'); if (!note) return;
+    const noneNow = !!(myProfile && myProfile.accent === "");
     const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
     const eff = myAvatarAccent();
-    note.innerHTML = lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`;
+    note.innerHTML = noneNow ? `No avatar accent — your initials bubble is plain dark. Pick a colour, or <b>Follow app</b> to re-link.` : (lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`);
     const fb = pop.querySelector("[data-setfollow]");
-    if (fb) { fb.textContent = lockedNow ? "Locked — tap to follow app" : "Following app ✓"; fb.classList.toggle("on", !lockedNow); fb.setAttribute("aria-pressed", lockedNow ? "false" : "true"); }
+    if (fb) { fb.textContent = noneNow ? "None — tap to follow app" : (lockedNow ? "Locked — tap to follow app" : "Following app ✓"); fb.classList.toggle("on", !lockedNow && !noneNow); fb.setAttribute("aria-pressed", (!lockedNow && !noneNow) ? "true" : "false"); }
     paintWho();
     repaintMyAvatarBubbles(1);
+  };
+  /* v30.8.13: avatar accent REMOVED — clear to None (accent === ""). Store
+     pfaccentfollow true so the follow button stays honest; painters read
+     accent === "" as None regardless of the follow flag. */
+  const clearAvatarAccent = () => {
+    if (myProfile) { myProfile.accent = ""; myProfile.pfaccentfollow = true; }
+    pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:none"));
+    persistSoon({ accent: "", pfaccentfollow: true });
+    refreshAvNote();
+    toast("Avatar accent removed — none.");
   };
   /* ---- app accent (live preview, debounced save) ---- */
   const pickApp = h => {
@@ -3118,14 +3206,26 @@ function openSettingsPop() {
   pop.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
     const [kind, hex] = b.dataset.setswatch.split(":");
     pop.querySelectorAll(`[data-setkind="${kind}"] .pf-swatch`).forEach(x => x.classList.toggle("on", x === b));
+    if (kind === "avatar" && hex === "none") { clearAvatarAccent(); return; }
     if (kind === "app") pickApp(hex); else pickAvatar(hex);
   });
   const followBtn = pop.querySelector("[data-setfollow]");
   if (followBtn) followBtn.onclick = async () => {
     const goFollow = myProfile && myProfile.pfaccentfollow === false;
+    /* v30.8.13: from None, Follow app must also restore a colour — clearing
+       follow alone would leave accent === "" (still None), so restore the
+       app accent as the stored pick in the same write. */
+    const fromNone = !!(myProfile && myProfile.accent === "");
     try {
-      await updateDoc(doc(db, "users", email), { pfaccentfollow: goFollow, updatedAt: serverTimestamp() });
-      if (myProfile) myProfile.pfaccentfollow = goFollow;
+      if (fromNone) {
+        const acc = myAppAccent();
+        await updateDoc(doc(db, "users", email), { accent: acc, pfaccentfollow: true, updatedAt: serverTimestamp() });
+        if (myProfile) { myProfile.accent = acc; myProfile.pfaccentfollow = true; }
+        pop.querySelectorAll('[data-setkind="avatar"] .pf-swatch').forEach(x => x.classList.toggle("on", x.dataset.setswatch === "avatar:" + acc));
+      } else {
+        await updateDoc(doc(db, "users", email), { pfaccentfollow: goFollow, updatedAt: serverTimestamp() });
+        if (myProfile) myProfile.pfaccentfollow = goFollow;
+      }
       toast(goFollow ? "Avatar now follows your app accent." : "Avatar accent locked.");
     } catch (err) { toast(errText(err), true); }
     refreshAvNote();
@@ -3170,8 +3270,19 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.8";
+const APP_VERSION = "v30.8.13";
 const WHATS_NEW = [
+  {
+    version: "v30.8.13 — Polish: ticks, undo, unread outlines, avatar None, leave + player accent", date: "15 Dec 2026",
+    items: [
+      "<b>Verified tick hugs tighter.</b> The blue check now sits right against the display name everywhere (profile head, top-right pill, DM rows) — no more floating gap.",
+      "<b>Undo a deleted conversation.</b> Delete a chat and a little <b>Undo</b> button stays with the \u201cdeleted\u201d message at the bottom for 5 seconds — tap it and the conversation comes straight back. After 5 seconds both vanish together.",
+      "<b>Unread conversations are outlined.</b> The chat(s) you haven't read ring in your accent — whole row, picture chip and × included — so \u201c1 unread\u201d tells you exactly where to look.",
+      "<b>Avatar accent can be removed.</b> Settings → Avatar accent and Edit profile → Avatar accent both have a dashed <b>None</b> chip: tap it and your initials bubble goes plain dark (no colour behind it). New accounts now start with <b>None</b> by default too. Pick any colour, or tap Follow app, to bring an accent back.",
+      "<b>Leave projects you're invited to.</b> Projects henny (or anyone) added you to now have a <b>Leave</b> button — in the Team card beside your name and at the bottom of the project page under <b>Leave project</b>. Tap it, confirm, and the project drops out of your list. Owners keep <b>Delete project</b> instead.",
+      "<b>Bottom player follows your accent.</b> The playing bar's border (and its play button, seek bar and glows) now takes your Appearance accent instead of staying stuck on green."
+    ]
+  },
   {
     version: "v30.8.12 — Messages tidy-up", date: "15 Dec 2026",
     items: [
@@ -3548,19 +3659,12 @@ function paintDmBadge() {
 }
 let dmBadgeDocs = []; // last badge snapshot, kept so markDmRead can recount now
 function recountDmBadge() {
-  const read = dmReadMap();
   let n = 0;
   dmBadgeDocs.forEach(t => {
     const other = (t.participants || []).find(x => x !== email);
-    if (!other || isSelfDm(other) || dmIsHidden(other, t)) return;
-    const updated = dmUpdatedMs(t);
-    if (!updated) return;
-    const seen = Number(read[dmKey(other)]) || 0;
-    /* The chat open in front of you counts as read (the hash may still
-       include a query suffix). */
-    const base = String(location.hash || "").split("?")[0];
-    const onThisChat = base.startsWith("#/messages/" + encodeURIComponent(other)) || base.startsWith("#/messages/" + other);
-    if (updated > seen && !onThisChat) n++;
+    /* v30.8.13: same dmThreadUnread() the row outline uses — count and
+       outline share one rule and can never disagree. */
+    if (dmThreadUnread(other, t)) n++;
   });
   dmUnread = n;
   paintDmBadge();
@@ -3842,7 +3946,7 @@ function renderProject(id) {
       </section>
 
       <div class="card" id="teamCard"></div>
-      ${r === "owner" ? '<div class="dz"><button id="delProj" class="danger">Delete project</button></div>' : ""}`;
+      ${r === "owner" ? '<div class="dz"><button id="delProj" class="danger">Delete project</button></div>' : '<div class="dz"><button id="leaveProj" class="danger">Leave project</button></div>'}`;
     wireProject(p);
   }
   paintTeam(id);
@@ -3918,6 +4022,24 @@ function wireProject(p) {
     if (!confirmClick(del, "Really delete? No undo")) return;
     try { await deleteDoc(doc(db, "projects", id)); location.hash = "#/"; toast("Project deleted."); }
     catch (err) { toast(errText(err), true); }
+  };
+  /* v30.8.13: bottom-of-page Leave for invited members (mirrors the Team
+     card row button; same self-only write, rules-pinned). */
+  const leaveBtn = $("#leaveProj");
+  if (leaveBtn) leaveBtn.onclick = () => {
+    if (!confirmClick(leaveBtn, "Leave?")) return;
+    run(leaveBtn, async () => {
+      const fresh = projects.find(x => x.id === id) || p;
+      if (roleOf(fresh) === "owner") { toast("Owners can't leave — use Delete project.", true); return; }
+      await updateDoc(doc(db, "projects", id), {
+        members: (fresh.members || []).filter(x => x !== email),
+        editors: (fresh.editors || []).filter(x => x !== email),
+        admins: (fresh.admins || []).filter(x => x !== email)
+      });
+      toast(`You left “${fresh.name}”.`);
+      try { history.replaceState(null, "", "#/projects"); } catch (_) {}
+      location.hash = "#/projects";
+    });
   };
   wireColumnResize();
   void r0;
@@ -4564,7 +4686,8 @@ function paintTeam(id) {
         </select>`
       : `<span class="badge ${mr}">${mr}</span>`;
     return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${subLabel(m, teamProfiles) ? `<small>${esc(subLabel(m, teamProfiles))}</small>` : ""}</div>${roleCtl}
-      ${canTouch ? `<button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}</div>`;
+      ${canTouch ? `<button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}
+      ${(self && r !== "owner" && isMember(p)) ? `<button class="small danger" data-leave="1">Leave</button>` : ""}</div>`;
   }).join("");
   /* v24: preserve anything typed/picked if this card is repainted mid-edit
      (e.g. a realtime projects snapshot). Without this, even a single repaint
@@ -4591,6 +4714,23 @@ function paintTeam(id) {
     try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${m} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
     catch (err) { toast(errText(err), true); }
   }));
+  /* v30.8.13: Leave — a non-owner member removes ONLY themselves from
+     members/editors/admins (rules pin each list to old-minus-me). The
+     realtime projects snapshot drops the card, and we route home. Owners
+     never see this (they keep Delete project below the team card). */
+  const leaveProject = async () => {
+    const fresh = projects.find(x => x.id === p.id) || p;
+    if (roleOf(fresh) === "owner") { toast("Owners can't leave — Delete project is below instead.", true); return; }
+    await updateDoc(doc(db, "projects", fresh.id), {
+      members: (fresh.members || []).filter(x => x !== email),
+      editors: (fresh.editors || []).filter(x => x !== email),
+      admins: (fresh.admins || []).filter(x => x !== email)
+    });
+    toast(`You left “${fresh.name}”.`);
+    try { history.replaceState(null, "", "#/projects"); } catch (_) {}
+    location.hash = "#/projects";
+  };
+  card.querySelectorAll("[data-leave]").forEach(b => b.onclick = () => { if (confirmClick(b, "Leave?")) run(b, leaveProject); });
   card.querySelectorAll("[data-remove]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Remove?")) return;
     const m = b.dataset.remove;
@@ -5120,7 +5260,8 @@ function renderMessages(openWith = null) {
          it opens their public profile (a link can't nest inside a button). */
       /* v30.8.12: photo + display name lead the row; @handle and the last
          message sit underneath; Delete lives at the row end. */
-      return `<div class="threadrow"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
+      const unreadRow = !isSelfRow && dmThreadUnread(other, t);
+      return `<div class="threadrow${unreadRow ? " unread" : ""}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
@@ -5339,8 +5480,14 @@ function renderMessages(openWith = null) {
   async function deleteDmThread(other) {
     const t = other || active;
     if (!t) return;
+    /* v30.8.13 Undo snapshot: remember the exact row + open state so Undo
+       can put everything back exactly as it was. */
+    const savedThreads = threads.slice();
+    const savedActive = active;
+    const wasHiddenAt = dmHiddenAt(t);
     hideDm(t);
     const title = dmKey(t) === dmKey(email) ? "You (old self-chat)" : dmTitle(t, profiles);
+    const savedThread = threads.find(x => (x.participants || []).some(p => dmKey(p) === dmKey(t))) || null;
     threads = threads.filter(x => !(x.participants || []).some(p => dmKey(p) === dmKey(t)));
     if (active === t) {
       active = null;
@@ -5351,7 +5498,27 @@ function renderMessages(openWith = null) {
     }
     paintThreads();
     recountDmBadge();
-    toast("Conversation with " + title + " deleted.");
+    toastUndo("Conversation with " + title + " deleted.", {
+      ms: 5000,
+      onUndo: () => {
+        if (wasHiddenAt) {
+          try { const m = dmHiddenMap(); m[dmKey(t)] = wasHiddenAt; localStorage.setItem(`sp_dmhidden_${email || "anon"}`, JSON.stringify(m)); } catch (_) {}
+        } else unhideDm(t);
+        threads = savedThreads;
+        if (savedActive === t && savedThread) {
+          active = savedActive;
+          try { history.replaceState(null, "", "#/messages/" + encodeURIComponent(active)); } catch (_) {}
+          location.hash = "#/messages/" + encodeURIComponent(active);
+        }
+        paintThreads();
+        /* v30.8.13: rebuild the open pane only when we're actually on the
+           messages route — paintChat() paints into #chatbox, which the
+           project/feed routes don't render. */
+        if (active && $("#chatbox")) paintChat();
+        recountDmBadge();
+        toast("Conversation restored.");
+      }
+    });
   }
   if (active) paintChat();
 }
