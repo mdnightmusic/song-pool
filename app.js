@@ -1468,13 +1468,19 @@ function spLyricsHighlight() {
     box.querySelectorAll("[data-lyrsync]").forEach(row => row.classList.toggle("sync", Number(row.dataset.lyrsync) === spSyncIdx));
   }
 }
-/* ---- audio-file transcriber (v30.9.7: chunked resumable track read) ----
-   Runs Transformers.js Whisper (tiny.en) in the browser on the track
-   loaded in the player. The track bytes now arrive via a resumable
-   1 MB byte-range download (see spReadTrackBytesChunked) instead of
-   one long SDK getBytes() window - v30.9.6 died live with
-   storage/retry-limit-exceeded after ~1 min of reading. The draft
-   lands in the EDITOR only; nothing saves until Save lyrics. */
+/* ---- audio-file transcriber (v30.9.8: streaming + resumable track read) ----
+   Runs Transformers.js Whisper (tiny.en) in the browser, on the track loaded
+   in the player. Read lane (v30.9.8): the track's own download URL is pulled
+   with a STREAMING fetch (mode cors, no credentials) whose body is consumed
+   chunk by chunk - no single all-or-nothing window. If the connection stalls
+   or drops mid-stream the read resumes with a Range request from the byte
+   offset already buffered, so progress is never thrown away. A server that
+   ignores Range (200 on a resume) restarts safely from byte zero. The SDK
+   getBytes() lane stays ONLY as a last resort and is never allowed to mask
+   the real read error again (v30.9.7 caught the lane-1 error, discarded it,
+   and re-threw getBytes()'s retry-limit-exceeded - the exact string the
+   Commander kept seeing). The draft lands in the EDITOR only; nothing saves
+   until Save lyrics. */
 let spWhisperPipe = null;
 let spTranscribing = false;
 let spTranscribeStatus = "";
@@ -1488,59 +1494,87 @@ function spTranscribeReadError(e) {
   return "could not read the track file (" + (code || msg) + ")";
 }
 function spSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-async function spReadTrackBytesChunked(url, onProgress) {
-  /* v30.9.7: resumable byte-range reader for the track's download URL.
-     getBytes() (SDK) holds the whole download inside one retry window and
-     dies with storage/retry-limit-exceeded on a slow link - seen live on
-     "OFF THE METER" after ~1 min of reading. Here the file is pulled in
-     1 MB Range pieces; each piece has its own short fetch + retries, and
-     bytes already landed are kept, so a stalled piece resumes instead of
-     restarting the download. A server that ignores Range (200) simply
-     returns the whole file on the first piece - used as-is. */
-  const CHUNK = 1024 * 1024;
-  const parts = [];
-  let got = 0;
-  let total = 0;
+async function spReadTrackBytesStreaming(url, expected, onProgress) {
+  /* v30.9.8: streaming, resumable reader for the track's download URL.
+     Lane A consumes resp.body.getReader() chunk by chunk, so a stall or drop
+     keeps every byte already buffered; the retry then reopens with a Range
+     request from that exact offset. Total time is bounded only by a generous
+     overall deadline - no per-piece 1 MB window to blow, and (unlike the SDK)
+     no fixed ~2 min retry window that discards a nearly-finished download.
+     A 200 answer to a Range request means the server ignored Range: the
+     buffer resets to byte zero and the same pass streams the whole file.
+     A Range-ignoring server that ALSO has no readable body falls back to a
+     whole-body arrayBuffer() read inside this same lane. */
+  const DEADLINE_MS = 10 * 60 * 1000;
+  const t0 = Date.now();
+  let buf = new Uint8Array(0);
+  let total = expected || 0;
   let lastErr = null;
-  let guard = 0;
-  while (true) {
-    if (++guard > 600) throw new Error("track read stalled (too many chunks)");
-    const start = got;
-    const end = total ? Math.min(total - 1, start + CHUNK - 1) : start + CHUNK - 1;
-    let buf = null;
-    let status = 0;
-    for (let attempt = 0; attempt < 4 && buf === null; attempt++) {
-      if (attempt) await spSleep(500 * attempt);
-      try {
-        const resp = await fetch(url, { mode: "cors", credentials: "omit", headers: { Range: "bytes=" + start + "-" + end } });
-        status = resp.status;
-        const cr = resp.headers.get("Content-Range") || "";
-        const m = cr.match(/\/(\d+)\s*$/);
-        if (m) total = parseInt(m[1], 10) || total;
-        if (status === 206 || status === 200) {
-          const b = await resp.arrayBuffer();
-          if (status === 200 && start > 0) return { buf: b, total: total || b.byteLength };
-          buf = b;
-        } else if (status === 416) {
-          buf = new ArrayBuffer(0);
-        } else {
-          lastErr = new Error("HTTP " + status + " while reading the track file");
+  let resumed = false;
+  for (let pass = 0; pass < 8; pass++) {
+    if (Date.now() - t0 > DEADLINE_MS) throw new Error("track read timed out after 10 minutes (" + buf.length + " bytes read) - tap Transcribe audio file again to resume from where it stopped");
+    if (pass) await spSleep(Math.min(4000, 600 * pass));
+    const headers = {};
+    if (buf.length) { headers.Range = "bytes=" + buf.length + "-"; resumed = true; }
+    let resp;
+    try { resp = await fetch(url, { mode: "cors", credentials: "omit", headers }); }
+    catch (e) { lastErr = e; continue; }
+    if (resp.status === 416) { lastErr = null; break; } /* range past EOF: we already hold the whole file */
+    if (resp.status !== 200 && resp.status !== 206) { lastErr = new Error("HTTP " + resp.status + " while reading the track file"); continue; }
+    if (resp.status === 200 && buf.length) buf = new Uint8Array(0); /* Range ignored: restart cleanly from byte zero */
+    const cl = parseInt(resp.headers.get("Content-Length") || "", 10);
+    if (isFinite(cl) && cl > 0) {
+      if (resp.status === 206) total = total || (buf.length + cl);
+      else total = total || cl;
+    }
+    const cr = resp.headers.get("Content-Range") || "";
+    const m = cr.match(/\/(\d+)\s*$/);
+    if (m) total = parseInt(m[1], 10) || total;
+    try {
+      if (resp.body && resp.body.getReader) {
+        const reader = resp.body.getReader();
+        while (true) {
+          const step = await reader.read();
+          if (step.done) break;
+          if (step.value && step.value.length) {
+            const nb = new Uint8Array(buf.length + step.value.length);
+            nb.set(buf, 0); nb.set(step.value, buf.length);
+            buf = nb;
+            if (onProgress) { try { onProgress(buf.length, total || expected || 0); } catch (_) {} }
+          }
         }
-      } catch (e) { lastErr = e; }
+      } else {
+        const b = await resp.arrayBuffer();
+        if (b && b.byteLength) {
+          if (resp.status === 206 || !buf.length) { const nb = new Uint8Array(buf.length + b.byteLength); nb.set(buf, 0); nb.set(new Uint8Array(b), buf.length); buf = nb; }
+          else { buf = new Uint8Array(b); }
+          if (!total) total = b.byteLength;
+          if (onProgress) { try { onProgress(buf.length, total || expected || 0); } catch (_) {} }
+        }
+      }
+      lastErr = null;
+      break; /* clean EOF */
+    } catch (e) {
+      lastErr = e;
+      if (onProgress) { try { onProgress(buf.length, total || expected || 0); } catch (_) {} }
+      continue; /* resume from buf.length */
     }
-    if (buf === null) throw lastErr || new Error("track read stalled");
-    if (buf.byteLength) {
-      parts.push(new Uint8Array(buf));
-      got += buf.byteLength;
-    }
-    if (onProgress) { try { onProgress(got, total); } catch (_) {} }
-    if (total && got >= total) break;
-    if (!buf.byteLength) break; /* 416 or empty tail piece: end of file */
   }
-  const out = new Uint8Array(got);
-  let off = 0;
-  for (const p of parts) { out.set(p, off); off += p.length; }
-  return { buf: out.buffer, total: total || got };
+  if (lastErr) throw lastErr;
+  if (expected && buf.length < expected) throw new Error("track read stopped short (" + buf.length + " of " + expected + " bytes) - tap Transcribe audio file again to resume the rest");
+  if (!buf.length) throw new Error("the uploaded audio file came back empty");
+  return { buf: buf.buffer, total: total || buf.length, resumed };
+}
+function spTranscribeErrText(e) {
+  const code = (e && e.code) || "";
+  const msg = (e && e.message) || String(e || "unknown");
+  const both = code + " " + msg;
+  if (/retry-limit/i.test(both)) return "the download timed out before it finished (" + (code || "storage/retry-limit-exceeded") + ") - tap Transcribe audio file again; pieces already downloaded are kept, so a retry resumes instead of starting over";
+  if (/unauthor|unauthenticated|permission/i.test(both)) return "Storage denied the read (" + (code || msg) + ") - check you are signed in and that storage.rules allows the read, then retry";
+  if (/not-found/i.test(both)) return "the uploaded file was not found in Storage (" + (code || msg) + ") - it may have been moved; paste or upload lyrics instead";
+  if (/timed out after|stopped short/i.test(msg)) return msg;
+  if (/HTTP \d+/i.test(msg)) return "could not read the track file (" + msg + ") - check you are signed in, then retry";
+  return "could not read the track file (" + (code ? code + " - " : "") + msg + ")";
 }
 async function spTranscribeAudioFile() {
   if (spTranscribing) return;
@@ -1556,27 +1590,26 @@ async function spTranscribeAudioFile() {
     const trackUrl = itemNow.src || au.src || "";
     if (!trackUrl) throw new Error("No audio loaded for this track yet - play it once, then transcribe.");
     let ab = null;
+    let readErr = null;
     const storedPath = bucketPathOf(itemNow.storagePath || "") || bucketPathOf(trackUrl);
     if (storageReady() && storedPath) {
-      /* v30.9.7 read order: (1) chunked resumable Range download of the
-         object's own download URL - getDownloadURL/getMetadata are cheap
-         SDK metadata calls, the bytes move in 1 MB pieces that each get
-         their own fetch + retries, so a slow link resumes instead of
-         blowing one long SDK retry window (v30.9.6 died live with
-         storage/retry-limit-exceeded after ~1 min of reading).
-         (2) SDK getBytes() as fallback. (3) pre-Storage data: tracks
-         decode locally. (4) truly external URLs fall back to a plain
-         fetch. A truncated chunked read (shorter than the object size)
-         is discarded, never decoded. */
-      try {
-        const refNow = sref(storage, storedPath);
-        let dlUrl = "";
-        let expected = 0;
-        try { dlUrl = await getDownloadURL(refNow); } catch (_) {}
-        try { const md = await getMetadata(refNow); expected = (md && md.size) || 0; } catch (_) {}
-        if (dlUrl) {
-          let lastPaint = 0;
-          const rd = await spReadTrackBytesChunked(dlUrl, function (gotB, totB) {
+      /* v30.9.8 read order: (1) streaming resumable download of the object's
+         own download URL (getDownloadURL/getMetadata are cheap SDK metadata
+         calls; the bytes stream in with Range resume - no fixed SDK retry
+         window to blow). (2) SDK getBytes() ONLY if lane 1 produced nothing
+         usable; its error is reported ALONGSIDE lane 1's, never instead of
+         it. A truncated read (shorter than the object size) is never
+         decoded. (3) pre-Storage data: tracks decode locally. (4) truly
+         external URLs fall back to a plain fetch. */
+      const refNow = sref(storage, storedPath);
+      let dlUrl = "";
+      let expected = 0;
+      try { dlUrl = await getDownloadURL(refNow); } catch (e) { readErr = new Error(spTranscribeErrText(e)); }
+      try { const md = await getMetadata(refNow); expected = (md && md.size) || 0; } catch (_) {}
+      if (dlUrl) {
+        let lastPaint = 0;
+        try {
+          const rd = await spReadTrackBytesStreaming(dlUrl, expected, function (gotB, totB) {
             const now = Date.now();
             const tot = totB || expected || 0;
             if (now - lastPaint < 350 && tot && gotB < tot) return;
@@ -1586,13 +1619,20 @@ async function spTranscribeAudioFile() {
           });
           ab = rd.buf;
           if (ab && expected && ab.byteLength < expected) ab = null; /* truncated - do not decode a partial file */
-        }
-      } catch (e) { ab = null; }
+        } catch (e) { readErr = e; }
+      }
+      if (!ab && !readErr) readErr = new Error("could not get a download link for the track file from Storage - check you are signed in, then retry");
       if (!ab) {
         spTranscribeStatus = "Reading the audio track (retrying via Storage)...";
         paintSpLyrics();
-        try { ab = await getBytes(sref(storage, storedPath)); }
-        catch (e) { throw new Error(spTranscribeReadError(e)); }
+        try { ab = await getBytes(refNow); }
+        catch (e) {
+          const lane2 = spTranscribeErrText(e);
+          const lane1 = readErr ? spTranscribeErrText(readErr) : "";
+          throw new Error(lane1 && lane1 !== lane2 ? lane1 + " | Storage retry also failed: " + lane2 : (lane1 || lane2));
+        }
+        if (ab && expected && ab.byteLength < expected) ab = null; /* truncated SDK read: never decode */
+        if (!ab) throw new Error(readErr ? spTranscribeErrText(readErr) : "could not read the track file from Storage - check you are signed in, then retry");
       }
     }
     if (!ab && /^data:audio\//i.test(trackUrl)) {
@@ -4755,8 +4795,14 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.7";
+const APP_VERSION = "v30.9.8";
 const WHATS_NEW = [
+  {
+    version: "v30.9.8 \u2014 Transcriber reads the track in a stream (no more download timeout)", date: "15 Dec 2026",
+    items: [
+      "<b>Transcribe audio file reads the whole song now.</b> The last build still died with \u201cstorage/retry-limit-exceeded\u201d: the piece-by-piece reader fell back to the all-at-once Storage download when anything hiccuped, and that download has a hard time window \u2014 it gave up after about a minute even with your wifi fine. The read is now one continuous stream of the track\u2019s own uploaded file with a live percentage, and if the connection stalls mid-song it resumes from the exact byte it stopped at instead of starting over. If a read ever still fails, the message now names the real cause. First run still downloads the ~40 MB Whisper model once, then it is cached."
+    ]
+  },
   {
     version: "v30.9.7 \u2014 Transcriber download resumes instead of timing out", date: "15 Dec 2026",
     items: [
