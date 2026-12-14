@@ -360,6 +360,14 @@ service cloud.firestore {
         allow write: if approved() && (em == me() || other == me());
       }
 
+      // v30.8.20: per-partner DM read stamps (users/{me}/dmReads/{other}).
+      // Reading a chat on one device marks it read on every device: the
+      // app listens to this subcollection for realtime badge/outline sync.
+      // Owner-only — nobody else can see or write your read state.
+      match /dmReads/{other} {
+        allow read, write: if approved() && em == me();
+      }
+
       // v14: notification inbox. Only the owner reads/marks their own;
       // anyone approved may DROP a notification in (creates only, and
       // only stamped from themselves) — the app checks the recipient's

@@ -173,7 +173,7 @@ function dmThreadUnread(other, t) {
   if (!other || isSelfDm(other) || dmIsHidden(other, t)) return false;
   const updated = dmUpdatedMs(t);
   if (!updated) return false;
-  const seen = Number(dmReadMap()[dmKey(other)]) || 0;
+  const seen = Number(dmReadSeen()[dmKey(other)]) || 0;
   const base = String(location.hash || "").split("?")[0];
   const onThisChat = base.startsWith("#/messages/" + encodeURIComponent(other)) || base.startsWith("#/messages/" + other);
   return updated > seen && !onThisChat;
@@ -3519,10 +3519,10 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.8.19";
+const APP_VERSION = "v30.8.20";
 const WHATS_NEW = [
   {
-    version: "v30.8.19 — Edit profile preview syncs with the page behind it", date: "15 Dec 2026",
+    version: "v30.8.20 — Message read states sync across devices (stored on your profile in Firestore, not this browser)", date: "15 Dec 2026",
     items: [
       "<b>Your pick moves both bubbles at once.</b> In Edit profile, choosing an avatar colour now updates the preview at the top of the editor AND the big bubble on your profile page behind it in the same tap — the two can never disagree while you&rsquo;re choosing. It&rsquo;s still a preview: nothing is saved until you tap Save profile, and closing without saving puts your saved colour straight back (no refresh needed).",
       "<b>Save still does the saving.</b> Tap Save and the colour you picked becomes your real avatar accent everywhere; the editor closes on the saved colour and the draft is gone."
@@ -3904,30 +3904,57 @@ function wireBellBadge() {
   }, () => {});
   navUnsub.push(stop);
 }
-/* ---------- v30.8 Batch 1: live unread count on the MESSAGES tab ----------
-   Unread = messages in your threads from the other person that arrived
-   after you last opened that thread. Tracked per-thread in localStorage
-   (last-read timestamp per partner) so opening a chat clears just that
-   thread. The dms listener is already live on the Messages page; this
-   nav listener keeps the badge current from anywhere on the site. */
+/* ---------- v30.8.20: message read states live in Firestore, ON YOUR
+   PROFILE (users/{me}/dmReads/{partnerEmail}), not in this browser's
+   localStorage. Reading a chat on your laptop therefore marks it read on
+   your phone instantly — and vice versa. The old per-browser stamps are
+   migrated up exactly once (first signed-in load) so nothing resurrects
+   as unread on another device. A live listener keeps this device's badge
+   and outlines in step with writes from any other device. */
 let dmUnread = 0;
-function dmReadMap() {
+let dmReadServer = null; // null = listener not loaded yet (use legacy mirror)
+function dmReadLegacyMap() {
   try { return JSON.parse(localStorage.getItem(`sp_dmread_${email || "anon"}`) || "{}") || {}; } catch (_) { return {}; }
 }
-/* v30.8.12: stamps are set to the newest seen message time (+1ms), not
-   Date.now(). Stamping with the wall clock could land BEHIND a server
-   timestamp (device clock lag), leaving updatedAt > seen forever — the
-   stuck "2" badge. Callers pass the thread's updatedAt when they have it. */
+function dmReadSeen() {
+  return dmReadServer !== null ? dmReadServer : dmReadLegacyMap();
+}
+function dmReadRef(other) { return doc(db, "users", email, "dmReads", dmKey(other)); }
+/* v30.8.12 stamp rule kept: newest seen message time (+1ms), never the
+   wall clock — a lagging device clock could land behind the server
+   timestamp and leave the thread unread forever. */
 function markDmRead(other, uptoMs) {
   if (!other || isSelfDm(other)) return;
-  try {
-    const m = dmReadMap();
-    const k = String(other).toLowerCase();
-    const stamp = Number(uptoMs) ? Number(uptoMs) + 1 : Date.now();
-    m[k] = Math.max(Number(m[k]) || 0, stamp);
+  const k = dmKey(other);
+  const stamp = Number(uptoMs) ? Number(uptoMs) + 1 : Date.now();
+  const cur = Number(dmReadSeen()[k]) || 0;
+  if (stamp <= cur) { recountDmBadge(); return; }
+  if (dmReadServer !== null) dmReadServer[k] = stamp; // optimistic: this device paints read now
+  try { // legacy mirror: also seeds the one-time migration on signed-out/old paths
+    const m = dmReadLegacyMap(); m[k] = Math.max(Number(m[k]) || 0, stamp);
     localStorage.setItem(`sp_dmread_${email || "anon"}`, JSON.stringify(m));
   } catch (_) {}
   recountDmBadge();
+  try {
+    setDoc(dmReadRef(other), { seenAt: stamp, updatedAt: serverTimestamp() }, { merge: true })
+      .catch(() => { /* offline/rules pending: the local mirror still carries it */ });
+  } catch (_) {}
+}
+/* One-time migration: any thread already read in this browser starts read
+   everywhere. Runs once the dmReads listener lands; guarded so a second
+   device never needs it (its server map is already authoritative). */
+let dmReadMigrated = false;
+function maybeMigrateDmReads() {
+  if (dmReadMigrated || dmReadServer === null) return;
+  let legacy = {};
+  try { legacy = JSON.parse(localStorage.getItem(`sp_dmread_${email || "anon"}`) || "{}") || {}; } catch (_) {}
+  const fresh = Object.entries(legacy).filter(([k, v]) => Number(v) > (Number(dmReadServer[k]) || 0) && !isSelfDm(k));
+  if (fresh.length) {
+    const b = writeBatch(db);
+    fresh.forEach(([k, v]) => { dmReadServer[k] = Number(v); b.set(doc(db, "users", email, "dmReads", k), { seenAt: Number(v), updatedAt: serverTimestamp() }, { merge: true }); });
+    b.commit().catch(() => {});
+  }
+  dmReadMigrated = true;
 }
 function paintDmBadge() {
   const el = $("#navMessages"); if (el) {
@@ -3954,6 +3981,17 @@ function wireDmBadge() {
     recountDmBadge();
   }, () => {});
   navUnsub.push(stop);
+  /* v30.8.20: live read-state sync. Any device that opens a chat writes
+     users/{me}/dmReads/{partner}; this listener repaints the badge and
+     outlines here without a refresh. */
+  dmReadServer = null;
+  navUnsub.push(onSnapshot(collection(db, "users", email, "dmReads"), snap => {
+    dmReadServer = {};
+    snap.docs.forEach(d => { const v = Number((d.data() || {}).seenAt) || 0; if (v) dmReadServer[d.id] = v; });
+    maybeMigrateDmReads();
+    recountDmBadge();
+    if (typeof paintThreads === "function") { try { paintThreads(); } catch (_) {} }
+  }, () => {}));
 }
 const NOTIF_ICONS = { posts: "✎", likes: "♥", comments: "💬", reshares: "↻", follows: "👤" };
 /* v30.6.1: a notification opens WHAT IT'S ABOUT, not just a profile.
@@ -5700,6 +5738,11 @@ function renderMessages(openWith = null) {
       }).join("")
         : '<div class="empty">No messages yet — say hi below.</div>';
       el.scrollTop = el.scrollHeight;
+      /* v30.8.20: a message landing while this chat is open is read by
+         definition — stamp it (Firestore-backed) so it can't light the
+         badge on another device. */
+      const newest = msgs.reduce((mx, m) => { const t = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0; return t > mx ? t : mx; }, 0);
+      if (newest) markDmRead(active, newest);
     }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
     /* ---------- v10 share dropdown (projects + notes) ----------
        One button opens a menu listing your projects (send = grant editor
