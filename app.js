@@ -607,18 +607,21 @@ const coverOf = d => (d && safeUrl(d.coverURL)) || "";
    a small play button; clicking it loads the bar and plays. The bar is
    created once OUTSIDE #view/#app re-renders, so playback never dies when
    a realtime paint rebuilds the page. */
-/* ---------- Module 2 (v30.9.1): unified player engine, queue, volume,
+/* ---------- Module 2 (v30.9.2): unified player engine, queue, volume,
    timed lyrics (clean synced viewer + authoring editor with audio-file
    transcriber and live-sync stamping), interactive timestamped feedback ----------
    The slim bottom bar stays the home surface. Clicking the cover/title (or
    the expand button) opens the full view: big transport, volume, and three
-   tabs — Queue, Lyrics, Feedback. Playing any project song queues the whole
+      tabs — Queue, Lyrics, Feedback. Playing any project song queues the whole
    project in tracklist order (track rows first, then unlinked files) and
    auto-advances; it stops at the last track unless repeat is on. Singles,
-   posts and reshares play as a one-track queue. Volume persists per
+   posts and reshares queue their OWNER's whole singles shelf in newest-first
+   order (v30.9.2 parity: cover art, synced lyrics and feedback pins work on
+   them exactly like project tracks). Volume persists per
    browser (localStorage sp_volume) so it survives reloads. */
 let spState = { src: "", title: "", lastSrc: "", lastTitle: "", playing: false };
-let spQueue = [];        // [{src,title,cover,projectId,songId,trackId,label}]
+let spSinglesShelf = []; // owner's singles, newest first when a single plays (v30.9.2)
+let spQueue = [];        // [{src,title,cover,projectId,songId,trackId,label,singleOwner,singleId,postId}]
 let spIndex = -1;        // index into spQueue of the loaded item
 let spRepeat = "off";    // "off" | "all" | "one"
 let spShuffle = false;
@@ -628,6 +631,8 @@ let spLyrics = [];       // [{t (seconds), text}]
 let spLyricKey = null;   // "projectId/songId" whose lyrics are loaded
 let spFeedback = [];     // [{id, at, text, by, byName, createdAt}]
 let spFeedbackKey = null;
+let spProfiles = {};     // directory snapshot for feedback-pin avatar colours (v30.9.2)
+let spPinColorNote = ""; // stderr-free guard so the pin-colour fallback note shows once
 let spLyrMode = "view";  // "view" | "edit" (v30.9.1 viewer/editor split)
 let spLyrOverride = null;
 let spSyncOn = false;
@@ -668,15 +673,19 @@ function spParseMeta(btn) {
   } catch (_) {}
   return null;
 }
-function spPlayBtnHTML(src, title, metaStr) {
+function spPlayBtnHTML(src, title, metaStr, coverUrl) {
   const meta = metaStr ? `<span hidden data-spmetajson="${esc(metaStr)}"></span>` : "";
-  return `<button type="button" class="sp-minibtn" data-playbtn data-src="${esc(src)}" data-title="${esc(title || "")}" aria-label="Play ${esc(title || "song")}">${meta}${spIco(SP_PLAY)}</button>`;
+  const cov = coverUrl ? ` data-cover="${esc(coverUrl)}"` : "";
+  return `<button type="button" class="sp-minibtn" data-playbtn data-src="${esc(src)}" data-title="${esc(title || "")}"${cov} aria-label="Play ${esc(title || "song")}">${meta}${spIco(SP_PLAY)}</button>`;
 }
 function playerHTML(d, opts = {}) {
   const src = opts.src || audioSrcOf(d);
   const title = opts.title || (d && (d.title || d.fileName)) || "song";
   if (!src) return "";
-  return spPlayBtnHTML(src, title);
+  /* v30.9.2 parity: song posts/singles carry their cover and single meta
+     into the shared bar, so cover art, lyrics and pins unlock for them. */
+  const meta = { q: "single", owner: (d && d.authorEmail) || (d && d.ownerEmail) || "", pidDoc: (d && d.id) || "", sid: (d && d.singleId) || "" };
+  return spPlayBtnHTML(src, title, JSON.stringify(meta), coverOf(d));
 }
 function spProjectQueue(p, tracksList, songsList) {
   if (!p) return [];
@@ -770,7 +779,7 @@ async function spResolveItem(btn) {
   if (!src) return null;
   const meta = spParseMeta(btn);
   const title = (btn.dataset.title || "song");
-  const base = { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "" };
+    const base = { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" };
   if (meta && meta.q === "project") {
     let pid = meta.pid || "";
     if (!pid && typeof curProject === "function") { try { const cp = curProject(); if (cp && cp.id) pid = cp.id; } catch (_) {} }
@@ -796,6 +805,31 @@ async function spResolveItem(btn) {
       } catch (_) { /* fall through to the single-track base */ }
     }
   }
+    if (meta && meta.q === "single") {
+    /* v30.9.2: singles queue the owner's shelf (newest first) on the same
+       engine. meta.pidDoc = the posts/{id} doc; meta.sid = the linked
+       users/{owner}/singles/{id} when known. */
+    const ownerEm = String(meta.owner || "").toLowerCase();
+    const postDocId = String(meta.pidDoc || "");
+    const singleDocId = String(meta.sid || "");
+    base.singleOwner = ownerEm; base.postId = postDocId; base.singleId = singleDocId;
+    base.label = "Single";
+    base.cover = base.cover || "";
+    if (ownerEm) {
+      try {
+        const snap = await getDocs(query(collection(db, "users", ownerEm, "singles"), orderBy("createdAt", "desc")));
+        spSinglesShelf = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+        const q = spSingleQueueItems(ownerEm, postDocId);
+        const hit = q.find(x => (singleDocId && x.singleId === singleDocId) || (postDocId && x.postId === postDocId) || x.src === src)
+          || q.find(x => x.src === src);
+        if (hit && q.length) { spSetQueue(q, src, hit.singleId || undefined); return hit; }
+      } catch (_) { /* fall through to the post-doc lane below */ }
+      /* Shelf unreachable (rare): play the post doc itself, lyrics/pins on it. */
+      base.singleId = singleDocId;
+      spSetQueue([base], src);
+      return base;
+    }
+  }
   spSetQueue([base], src);
   return base;
 }
@@ -806,10 +840,19 @@ function spLoadItem(item, autoplay) {
   const au = bar.querySelector("#spAudio");
   spLyrics = []; spLyricKey = null;
   spFeedback = []; spFeedbackKey = null;
-  if (item.projectId && item.songId) {
+    if (item.projectId && item.songId) {
     spLyricKey = item.projectId + "/" + item.songId;
     spFeedbackKey = spLyricKey;
+  } else if (item.singleOwner && item.singleId) {
+    /* v30.9.2: singles key like "@owner/singleId" — lyrics + feedback load
+       from the singles doc, exactly the parity project songs have. */
+    spLyricKey = "@" + item.singleOwner + "/" + item.singleId;
+    spFeedbackKey = spLyricKey;
+  } else if (item.singleOwner && item.postId) {
+    spLyricKey = "post/" + item.postId;
+    spFeedbackKey = spLyricKey;
   }
+  if (spLyricKey) spEnsurePinProfiles(); /* pins wear author avatar colours */
   spState.lastSrc = item.src; spState.lastTitle = item.title || "song";
   spState.src = item.src; spState.title = item.title || "song";
   const titleEl = bar.querySelector("#spBarTitle"), coverEl = bar.querySelector("#spBarCover");
@@ -828,11 +871,11 @@ function spLoadItem(item, autoplay) {
     ["#spSeek", "#spSeekFull"].forEach(sel => { const s = bar.querySelector(sel); if (s) { s.value = "0"; s.style.setProperty("--fill", "0%"); } });
   }
   au.volume = spVolStored();
-  if (spLyricKey) {
+    if (spLyricKey) {
     const parts = spLyricKey.split("/");
     spLoadLyrics(parts[0], parts[1]);
     spLoadFeedback(parts[0], parts[1]);
-  } else { paintSpLyrics(); paintSpFeedback(); }
+  } else { paintSpLyrics(); paintSpFeedback(); } /* v30.9.2: single lanes branch inside spLoadLyrics/spLoadFeedback */
   paintSpBar(); paintSpQueue();
   if (autoplay !== false) {
     au.play().then(() => { spState.playing = true; paintSpBar(); }).catch(() => { spState.playing = false; paintSpBar(); });
@@ -840,7 +883,7 @@ function spLoadItem(item, autoplay) {
 }
 function playSong(src, title, coverUrl) {
   if (!src) return;
-  spSetQueue([{ src, title: title || "song", cover: coverUrl || "", projectId: "", songId: "", trackId: null, label: "" }], src);
+    spSetQueue([{ src, title: title || "song", cover: coverUrl || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" }], src);
   spLoadItem(spQueue[0], true);
 }
 function ensureSpBar() {
@@ -863,7 +906,8 @@ function ensureSpBar() {
       <div class="sp-full-head">
         <div class="sp-full-cover" id="spFvCover"><span class="emptycover">♪</span></div>
         <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div></div>
-        <button type="button" class="sp-close" id="spResizeBtn" aria-label="Back to compact player">⤢</button>
+                <button type="button" class="sp-close" id="spResizeBtn" aria-label="Toggle full screen" title="Full screen ↔ compact player">⤢</button>
+        <button type="button" class="sp-close" id="spFullCloseBtn" aria-label="Close player">✕</button>
       </div>
       <div class="sp-seekrow"><span class="sp-time" id="spTimeFull">0:00 / 0:00</span><span class="sp-seekwrap"><input type="range" class="sp-seek" id="spSeekFull" min="0" max="100" value="0" step="0.1" aria-label="Seek"><span class="sp-fb-pins" id="spPinsFull"></span><div class="sp-pin-pop" hidden></div></span></div>
       <div class="sp-full-transport">
@@ -909,12 +953,13 @@ function spSetTab(tab) {
   if (fb) fb.hidden = tab !== "feedback";
   if (tab === "queue") paintSpQueue();
   if (tab === "lyrics") paintSpLyrics();
-  if (tab === "feedback") paintSpFeedback();
+    if (tab === "feedback") { paintSpFeedback(); paintSpBar(); } /* v30.9.2: pins repaint in the author's avatar colour when the tab opens */
 }
 function spPinKey() {
   const bar0 = $("#spBar"); const au0 = bar0 ? bar0.querySelector("#spAudio") : null;
   const dur0 = au0 && isFinite(au0.duration) ? Math.round(au0.duration) : 0;
-  return dur0 + "|" + (spFeedback || []).map(f => f.id).join(",");
+    const bucket = dur0 ? Math.round(dur0 / 5) : 0; /* v30.9.2: duration settles within a few seconds — repaint once it buckets up so pins land at true positions */
+  return bucket + "|" + (spFeedback || []).map(f => f.id).join(",");
 }
 function spHidePinPops(bar) {
   (bar || $("#spBar") || document).querySelectorAll(".sp-pin-pop").forEach(p => { p.hidden = true; p.innerHTML = ""; });
@@ -924,7 +969,7 @@ function spShowPinPop(bar, wrap, f) {
   if (!pop || !f) return;
   const au = bar.querySelector("#spAudio");
   const p = spLyricProject();
-  const canDel = f.by === email || (p && p.owner === email);
+    const canDel = spMediaDeleteAuth(f); /* v30.9.2: author or parent owner (project owner / single owner) */
   pop.innerHTML = `<div class="sp-pin-pop-time">${esc(fmtClock(Number(f.at) || 0))}</div><div class="sp-pin-pop-body"><div class="sp-fb-who">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-pin-pop-text">${esc(f.text || "")}</div></div><div class="sp-pin-pop-btns"><button type="button" class="small hot" data-pinpopjump>Jump here</button>${canDel ? `<button type="button" class="small danger" data-pinpopdel>Delete</button>` : ""}</div>`;
   pop.hidden = false;
   const at = Number(f.at) || 0;
@@ -936,9 +981,9 @@ function spShowPinPop(bar, wrap, f) {
   const del = pop.querySelector("[data-pinpopdel]");
   if (del) del.onclick = async () => {
     if (!spLyricKey || !confirmClick(del, "Delete this note?")) return;
-    const parts = spLyricKey.split("/"); const fid = f.id;
+        const fid = f.id;
     try {
-      await deleteDoc(doc(db, "projects", parts[0], "songs", parts[1], "feedback", fid));
+      await deleteDoc(spFeedbackRef(fid));
       spFeedback = spFeedback.filter(x => x.id !== fid);
       spHidePinPops(bar); paintSpFeedback(); paintSpBar();
       toast("Note deleted.");
@@ -963,7 +1008,7 @@ function spPaintPins(bar) {
       const at = Number(f.at) || 0;
       if (!dur) return "";
       const left = Math.max(0, Math.min(100, (at / dur) * 100));
-      return `<button type="button" class="sp-fb-pin" style="left:${left}%" data-fbpin="${esc(f.id || "")}" data-fbat="${at}" aria-label="Feedback at ${esc(fmtClock(at))}: ${esc((f.text || "").slice(0, 60))}"></button>`;
+            return `<button type="button" class="sp-fb-pin" style="left:${left}%;--pin:${spAvatarColor(f.by)}" data-fbpin="${esc(f.id || "")}" data-fbat="${at}" aria-label="Feedback at ${esc(fmtClock(at))}: ${esc((f.text || "").slice(0, 60))}" title="Feedback at ${esc(fmtClock(at))}"></button>`;
     }).join("");
     pins.querySelectorAll("[data-fbpin]").forEach(b => {
       const f = (spFeedback || []).find(x => x.id === b.dataset.fbpin) || { at: Number(b.dataset.fbat) || 0, text: "", by: "", id: b.dataset.fbpin };
@@ -1082,8 +1127,10 @@ function wireSpBar(bar) {
     toast(spRepeat === "one" ? "Repeat one — this track loops." : spRepeat === "all" ? "Repeat all — the queue loops." : "Repeat off.");
   };
   if (expandBtn) expandBtn.onclick = () => spOpenFull();
-  const resizeBtn = bar.querySelector("#spResizeBtn");
-  if (resizeBtn) resizeBtn.onclick = ev => { ev.stopPropagation(); spOpenFull(false); };
+    const resizeBtn = bar.querySelector("#spResizeBtn");
+  if (resizeBtn) resizeBtn.onclick = ev => { ev.stopPropagation(); spOpenFull(); }; /* v30.9.2: one resize button toggles full-screen ↔ compact bar */
+  const fullCloseBtn = bar.querySelector("#spFullCloseBtn");
+  if (fullCloseBtn) fullCloseBtn.onclick = ev => { ev.stopPropagation(); hideSpBar(true); }; /* v30.9.2: the full-screen header X strictly closes the player */
   bar.addEventListener("pointerdown", ev => {
     const pop = bar.querySelector(".sp-seekwrap .sp-pin-pop:not([hidden])");
     if (pop && !pop.contains(ev.target) && !ev.target.closest("[data-fbpin]")) spHidePinPops(bar);
@@ -1114,7 +1161,7 @@ function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
   const au = bar.querySelector("#spAudio");
   if (stop && au) { try { au.pause(); } catch (_) {} }
-  spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spHidePinPops(bar);
+    spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spPinColorNote = ""; spHidePinPops(bar);
   bar.hidden = true;
   bar.classList.remove("is-full");
   const full = bar.querySelector("#spFull");
@@ -1140,7 +1187,7 @@ function spSortLyrics() {
   spLyrics = stamped.concat(plain);
 }
 function spLyricsToText() {
-  return (spLyrics || []).map(l => "[" + fmtClock(l.t) + "] " + (l.text || "")).join("\n");
+  return (spLyrics || []).map(l => "[" + fmtClock(typeof l.t === "number" ? l.t : 0) + "] " + (l.text || "")).join("\n");
 }
 function spParseLrcTime(s) {
   const m = String(s || "").trim().match(/^\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?\]/);
@@ -1165,17 +1212,140 @@ function spParsePastedLyrics(text) {
 function spLyricProject() {
   if (!spLyricKey) return null;
   const pid = spLyricKey.split("/")[0];
+  if (pid && pid.charAt(0) === "@") return null; /* v30.9.2: a single key ("@owner/singleId") has no project */
+  const local = (typeof pj !== "undefined" && pj && pj.id === pid) ? pj : null;
+  if (local) return local;
   return Array.isArray(projects) ? projects.find(x => x.id === pid) : null;
 }
 function spCanEditLyrics() {
+  if (spSingleKey()) return spIsSingleOwner(); /* v30.9.2: the single's owner edits its lyrics */
   const p = spLyricProject();
   if (!p) return false;
   return typeof hasEditRole === "function" ? hasEditRole(p) : ["owner", "admin", "editor"].includes(roleOf(p));
+}
+/* ---- v30.9.2: solo-single parity ------------------------------
+   A single (posts/{id} kind:"song", or users/{owner}/singles/{id}) plays
+   through the exact same engine as a project track. Queue item:
+   {src,title,cover,projectId:"",songId:"",trackId:null,label,
+    singleOwner, singleId, postId}. Lyric/feedback paths branch on
+    spSingleKey() = "@owner/singleId" (singles doc) or "post/postId"
+    (post doc, used when the single shelf is unreachable). */
+function spSingleKey() {
+  if (!spLyricKey) return "";
+  return spLyricKey.charAt(0) === "@" ? spLyricKey : "";
+}
+function spIsSingleOwner() {
+  const k = spSingleKey();
+  if (k) return k.slice(1).split("/")[0].toLowerCase() === String(email || "").toLowerCase();
+  if (spLyricKey && spLyricKey.indexOf("post/") === 0) {
+    const it = spQueue[spIndex];
+    return !!(it && it.singleOwner && it.singleOwner.toLowerCase() === String(email || "").toLowerCase());
+  }
+  return false;
+}
+function spMediaKey() { return spLyricKey || ""; }
+function spFeedbackRef(fid) {
+  const k = spMediaKey();
+  if (k.charAt(0) === "@") { const p = k.slice(1).split("/"); return doc(db, "users", p[0], "singles", p[1], "feedback", fid); }
+  if (k.indexOf("post/") === 0) return doc(db, "posts", k.slice(5), "feedback", fid);
+  const p = k.split("/"); return doc(db, "projects", p[0], "songs", p[1], "feedback", fid);
+}
+function spFeedbackCollection() {
+  const k = spMediaKey();
+  if (k.charAt(0) === "@") { const p = k.slice(1).split("/"); return collection(db, "users", p[0], "singles", p[1], "feedback"); }
+  if (k.indexOf("post/") === 0) return collection(db, "posts", k.slice(5), "feedback");
+  const p = k.split("/"); return collection(db, "projects", p[0], "songs", p[1], "feedback");
+}
+function spMediaDeleteAuth(f) {
+  if (!f) return false;
+  if (f.by === email) return true;
+  const sk = spSingleKey();
+  if (sk) return sk.slice(1).split("/")[0].toLowerCase() === String(email || "").toLowerCase();
+  if (spLyricKey && spLyricKey.indexOf("post/") === 0) {
+    const it = spQueue[spIndex];
+    return !!(it && it.singleOwner && it.singleOwner.toLowerCase() === String(email || "").toLowerCase());
+  }
+  const p = spLyricProject();
+  return !!(p && p.owner === email);
+}
+function spAvatarColor(byEmail) {
+  /* v30.9.2: pins wear the author's picked avatar-accent colour.
+     Locked pick (accent set + pfaccentfollow === false) wins; None ("")
+     paints neutral dark; everyone else follows the app accent var so a
+     plain-account author's pins still read as "them" in the house colour.
+     The hex is validated before it ever reaches CSS. */
+  const em = String(byEmail || "").toLowerCase();
+  let pr = null;
+  if (em && em === String(email || "").toLowerCase()) pr = myProfile;
+  if (!pr && em) {
+    try { pr = spProfiles[em] || spProfiles[byEmail] || null; } catch (_) {}
+  }
+  if (!pr && em && typeof profOf === "function") { try { pr = profOf(em, spProfiles) || null; } catch (_) {} }
+  if (pr && pr.accent === "") return "#2a2a2e"; /* None — neutral bubble colour */
+  if (pr && isHex6(pr.accent) && pr.pfaccentfollow === false) return String(pr.accent).toLowerCase();
+  return "var(--acc,#d4ff00)"; /* following the app accent */
+}
+async function spEnsurePinProfiles() {
+  /* Best-effort refresh of the directory so pin colours are right even for
+     authors whose profile has not been painted this session. */
+  try {
+    if (typeof loadProfiles === "function") {
+      const m = await loadProfiles();
+      if (m && typeof m === "object") spProfiles = { ...(spProfiles || {}), ...m };
+    }
+  } catch (_) {}
+}
+function spSingleQueueItems(ownerEm, postIdHint) {
+  /* The owner's whole singles shelf, newest first — the single-play queue.
+     Cards render shelf order (createdAt desc); the queue mirrors it so the
+     row you tapped is immediately followed by the next tile down. */
+  const list = Array.isArray(spSinglesShelf) ? spSinglesShelf : [];
+  const out = [];
+  list.forEach(s => {
+    const src = audioSrcOf(s);
+    if (!src) return;
+    out.push({
+      src, title: s.title || s.fileName || "song",
+      cover: coverOf(s) || "",
+      projectId: "", songId: "", trackId: null,
+      label: (s.projectName ? s.projectName + " · " : "") + "Single",
+      singleOwner: ownerEm || s.ownerEmail || "",
+      singleId: s.id || "", postId: s.postId || (s.id === (postIdHint || "") ? postIdHint : "")
+    });
+  });
+  return out;
 }
 async function spLoadLyrics(projectId, songId) {
   const key = projectId + "/" + songId;
   spLyrics = [];
   paintSpLyrics();
+  if (spSingleKey()) { /* v30.9.2: single lyrics ride on the singles doc */
+    try {
+      const parts = spSingleKey().slice(1).split("/");
+      const snap = await getDoc(doc(db, "users", parts[0], "singles", parts[1]));
+      if (spLyricKey !== key) return;
+      if (snap.exists()) {
+        const d = snap.data() || {};
+        if (Array.isArray(d.lyrics)) { spLyrics = d.lyrics; spSortLyrics(); }
+        else if (typeof d.lyricsText === "string" && d.lyricsText.trim()) { spLyrics = spParsePastedLyrics(d.lyricsText); spSortLyrics(); }
+      }
+    } catch (_) {}
+    if (spLyricKey === key) paintSpLyrics();
+    return;
+  }
+  if (spLyricKey && spLyricKey.indexOf("post/") === 0) { /* v30.9.2: post-only lane */
+    try {
+      const snap = await getDoc(doc(db, "posts", spLyricKey.slice(5)));
+      if (spLyricKey !== key) return;
+      if (snap.exists()) {
+        const d = snap.data() || {};
+        if (Array.isArray(d.lyrics)) { spLyrics = d.lyrics; spSortLyrics(); }
+        else if (typeof d.lyricsText === "string" && d.lyricsText.trim()) { spLyrics = spParsePastedLyrics(d.lyricsText); spSortLyrics(); }
+      }
+    } catch (_) {}
+    if (spLyricKey === key) paintSpLyrics();
+    return;
+  }
   try {
     const snap = await getDoc(doc(db, "projects", projectId, "songs", songId));
     if (spLyricKey !== key) return;
@@ -1190,16 +1360,33 @@ async function spLoadLyrics(projectId, songId) {
   if (spLyricKey === key) paintSpLyrics();
 }
 async function spSaveLyrics() {
-  if (!spLyricKey) { toast("Open a project song to save lyrics.", true); return; }
+  if (!spLyricKey) { toast("Open a song to save lyrics.", true); return; }
+  spLyrics = spLyrics.filter(l => typeof l.t === "number" && isFinite(l.t));
+  spSortLyrics();
+  const payload = { lyrics: spLyrics.map(l => ({ t: Number(l.t), text: String(l.text || "") })), lyricsText: spLyricsToText(), lyricsUpdatedAt: serverTimestamp(), lyricsUpdatedBy: email };
+  if (spSingleKey()) { /* v30.9.2: the single's owner saves directly on the singles doc */
+    if (!spIsSingleOwner()) { toast("Only the single's owner can save its lyrics.", true); return; }
+    const parts = spSingleKey().slice(1).split("/");
+    try {
+      await updateDoc(doc(db, "users", parts[0], "singles", parts[1]), payload);
+      toast("Timed lyrics saved.");
+    } catch (e) { toast(errText(e), true); }
+    return;
+  }
+  if (spLyricKey.indexOf("post/") === 0) { /* v30.9.2: post-only lane — author saves on the post doc */
+    if (!spIsSingleOwner()) { toast("Only the single's owner can save its lyrics.", true); return; }
+    try {
+      await updateDoc(doc(db, "posts", spLyricKey.slice(5)), payload);
+      toast("Timed lyrics saved.");
+    } catch (e) { toast(errText(e), true); }
+    return;
+  }
   const parts = spLyricKey.split("/");
   const pid = parts[0], sid = parts[1];
   const p = spLyricProject();
   if (!p) { toast("Project not found.", true); return; }
   if (!spCanEditLyrics()) { toast("Only project editors can save lyrics.", true); return; }
-  spLyrics = spLyrics.filter(l => typeof l.t === "number" && isFinite(l.t));
-  spSortLyrics();
-  const payload = { lyrics: spLyrics.map(l => ({ t: Number(l.t), text: String(l.text || "") })), lyricsText: spLyricsToText(), lyricsUpdatedAt: serverTimestamp(), lyricsUpdatedBy: email };
-  try {
+    try {
     if (roleOf(p) === "owner") {
       await updateDoc(doc(db, "projects", pid, "songs", sid), payload);
       toast("Timed lyrics saved.");
@@ -1215,8 +1402,9 @@ function spLyricsHighlight() {
   const box = bar.querySelector("#spLyrics");
   if (!au || !box || box.hidden) return;
   const t = isFinite(au.currentTime) ? au.currentTime : 0;
-  let active = -1;
+    let active = -1;
   spLyrics.forEach((l, i) => { if (typeof l.t === "number" && l.t <= t) active = i; });
+  if (active < 0 && spLyrics.length) active = 0; /* v30.9.2: before the first stamp the first line is the focus */
   box.querySelectorAll("[data-lyridx]").forEach(row => {
     const on = Number(row.dataset.lyridx) === active;
     if (row.classList.contains("on") !== on) {
@@ -1244,7 +1432,7 @@ let spTranscribeStatus = "";
 async function spTranscribeAudioFile() {
   if (spTranscribing) return;
   const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
-  if (!au || !au.src) { toast("Play a project song first, then transcribe it.", true); return; }
+    if (!au || !au.src) { toast("Play a song first, then transcribe it.", true); return; } /* v30.9.2: works for singles too */
   const keyAtStart = spLyricKey;
   spTranscribing = true;
   spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)…";
@@ -1319,13 +1507,16 @@ function paintSpLyrics() {
   const has = !!spLyricKey;
   spLyrMode = spLyrOverride || (canEd ? "edit" : "view");
   const seekTo = i => { if (spLyrics[i] && typeof spLyrics[i].t === "number" && au) { au.currentTime = spLyrics[i].t; paintSpBar(); } };
-  if (spLyrMode === "view") {
-    let html = `<div class="sp-lyr-tools"><span class="sp-lyr-meta">${spLyrics.length} timed line${spLyrics.length === 1 ? "" : "s"}</span>`;
-    if (canEd && has) html += `<button type="button" class="small" id="spLyrEditBtn">Edit lyrics</button>`;
-    html += `</div>`;
-    if (!has) html += `<div class="sp-lyr-empty">Timed lyrics live on project songs. Play a song from a project to read its synced lyrics here.</div>`;
-    else if (!spLyrics.length) html += `<div class="sp-lyr-empty">No synced lyrics on this track yet.${canEd ? " Flip to Edit lyrics to paste, transcribe or live-sync them." : ""}</div>`;
-    else html += `<div class="sp-lyr-view">` + spLyrics.map((l, i) => `<button type="button" class="sp-lyr-vline" data-lyridx="${i}" data-lyrseek="${i}"><span class="sp-lyr-vtime">${esc(fmtClock(l.t))}</span><span class="sp-lyr-vtext">${esc(l.text || "")}</span></button>`).join("") + `</div>`;
+    if (spLyrMode === "view") {
+    /* v30.9.2 viewer: a clean Apple-Music focus view — synced lines only,
+       active line centred, neighbours dimmed. ZERO editing controls here;
+       the owner reaches the editor with the small quiet "Edit" link at the
+       foot (authoring), which is the single deliberately-retained affordance. */
+    let html = "";
+    if (!has) html += `<div class="sp-lyr-empty">Play a song to read its synced lyrics here.</div>`;
+    else if (!spLyrics.length) html += `<div class="sp-lyr-empty">No synced lyrics on this track yet.</div>`;
+    else html += `<div class="sp-lyr-view">` + spLyrics.map((l, i) => `<button type="button" class="sp-lyr-vline" data-lyridx="${i}" data-lyrseek="${i}"><span class="sp-lyr-vtext">${esc(l.text || "")}</span></button>`).join("") + `</div>`;
+    if (canEd && has) html += `<div class="sp-lyr-viewfoot"><button type="button" class="sp-lyr-editlink" id="spLyrEditBtn">Edit</button></div>`;
     box.innerHTML = html;
     box.querySelectorAll("[data-lyrseek]").forEach(el => { el.onclick = () => seekTo(Number(el.dataset.lyrseek)); });
     const eb = box.querySelector("#spLyrEditBtn");
@@ -1334,7 +1525,7 @@ function paintSpLyrics() {
     return;
   }
   /* editor */
-  let html = `<div class="sp-lyr-tools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`;
+  let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
     html += `<button type="button" class="small" id="spLyrViewBtn">Viewer</button>`;
     html += `<button type="button" class="small${spTranscribing ? " hot" : ""}" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Transcribe audio file"}</button>`;
@@ -1342,20 +1533,21 @@ function paintSpLyrics() {
     html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
   }
   html += `</div>`;
-  if (!has) {
-    html += `<div class="sp-lyr-empty">Timed lyrics live on project songs. Play a song from a project to edit its lyrics here.</div>`;
+    if (!has) {
+    html += `<div class="sp-lyr-empty">Play a song to edit its lyrics here.</div>`;
     box.innerHTML = html;
     return;
   }
   if (spTranscribeStatus) html += `<div class="sp-lyr-status">${esc(spTranscribeStatus)}</div>`;
-  html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, or transcribe the audio — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
-  html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. Owners save live; editors' lyrics go to the owner for approval.</span></div>`;
+    html += `<label class="sp-lyr-paste"><span>Paste lyrics, upload a .txt/.lrc, or transcribe the audio — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
+  /* v30.9.2: the note next to the paste tools names the save lane for singles. */
+    html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
   if (spSyncOn) {
     const cur = spLyrics[spSyncIdx];
-    html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>Stamp at playhead</button></div>`;
+        html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Live sync — next line · Space stamps too</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>⏭ Next line — stamp here</button></div>`;
   }
   if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above, or tap Transcribe audio file for a rough draft.</div>`;
-  else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
+    else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
   box.innerHTML = html;
   const viewBtn = box.querySelector("#spLyrViewBtn");
   if (viewBtn) viewBtn.onclick = () => { spLyrOverride = "view"; paintSpLyrics(); };
@@ -1391,6 +1583,7 @@ function paintSpLyrics() {
   if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); };
   box.querySelectorAll("[data-lyrtext]").forEach(inp => { inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (spLyrics[i]) spLyrics[i].text = inp.value; }; });
   box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
+    box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(d{1,2}):(d{2})(?:.(d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? fmtClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
   box.querySelectorAll("[data-lyrtime]").forEach(b => {
     b.onclick = ev => {
       ev.preventDefault();
@@ -1406,14 +1599,17 @@ async function spLoadFeedback(projectId, songId) {
   const key = projectId + "/" + songId;
   spFeedback = [];
   paintSpFeedback();
+  /* v30.9.2: feedback loads from the same lane the lyrics use — project
+     song, single doc, or post doc — so singles get pins too. */
   try {
-    const snap = await getDocs(query(collection(db, "projects", projectId, "songs", songId, "feedback"), orderBy("at", "asc")));
+    const snap = await getDocs(query(spFeedbackCollection(), orderBy("at", "asc")));
     if (spFeedbackKey !== key) return;
     spFeedback = snap.docs.map(d => ({ id: d.id, ...d.data() }));
   } catch (_) {}
   if (spFeedbackKey === key) { paintSpFeedback(); paintSpBar(); }
 }
 function spFeedbackCanPost() {
+  if (spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0)) return !!email; /* v30.9.2: any signed-in listener may pin a single (rules: approved) */
   const p = spLyricProject();
   if (!p) return false;
   return (p.members || []).includes(email) || p.owner === email;
@@ -1428,29 +1624,29 @@ function paintSpFeedback() {
   const canPost = spFeedbackCanPost();
   const items = (spFeedback || []).slice().sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
   let html = `<div class="sp-fb-head"><span class="sp-lyr-meta">${items.length} pinned note${items.length === 1 ? "" : "s"}</span><span class="note">Tap a timecode to jump there. Pins also sit on the seek bar.</span></div>`;
-  if (canPost) {
+    if (canPost) {
     html += `<div class="sp-fb-form"><button type="button" class="small" id="spFbAtPlayhead">Pin at ${esc(fmtClock(curT))}</button><input type="text" id="spFbText" maxlength="500" placeholder="Production note… (mix, master, arrangement)" aria-label="Feedback note"><button type="button" class="small hot" id="spFbPost">Pin note</button></div>`;
   } else {
-    html += `<div class="note">Project members can pin feedback at exact timecodes. Play a project song to join in.</div>`;
+    html += `<div class="note">Pin feedback at exact timecodes once a song is playing.</div>`;
   }
   if (!items.length) {
     html += `<div class="sp-fb-empty">No feedback pinned yet.${canPost ? " Pause where it needs work, tap Pin at that time, write the note, hit Pin note." : ""}</div>`;
   } else {
     html += items.map(f => {
       const mine = f.by === email;
-      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><div class="sp-fb-body"><div class="sp-fb-who">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-fb-text">${esc(f.text || "")}</div></div>${mine ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
+            const pc = spAvatarColor(f.by);
+      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><div class="sp-fb-body"><div class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-fb-text">${esc(f.text || "")}</div></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
     }).join("");
   }
   box.innerHTML = html;
   box.querySelectorAll("[data-fbseek]").forEach(b => {
     b.onclick = () => { const t = Number(b.dataset.fbseek); if (isFinite(t) && au) { au.currentTime = t; paintSpBar(); } };
   });
-  box.querySelectorAll("[data-fbdel]").forEach(b => {
+    box.querySelectorAll("[data-fbdel]").forEach(b => {
     b.onclick = async () => {
       if (!spLyricKey || !confirmClick(b, "Delete this note?")) return;
-      const parts = spLyricKey.split("/");
       try {
-        await deleteDoc(doc(db, "projects", parts[0], "songs", parts[1], "feedback", b.dataset.fbdel));
+        await deleteDoc(spFeedbackRef(b.dataset.fbdel));
         spFeedback = spFeedback.filter(x => x.id !== b.dataset.fbdel);
         paintSpFeedback(); paintSpBar();
         toast("Note deleted.");
@@ -1464,12 +1660,11 @@ function paintSpFeedback() {
   if (txt && !txt.dataset.at) txt.dataset.at = String(Math.round(curT));
   if (postBtn && txt) postBtn.onclick = async () => {
     const text = txt.value.trim();
-    if (!text) { toast("Write the note first.", true); txt.focus(); return; }
-    if (!spLyricKey) { toast("Open a project song first.", true); return; }
-    const parts = spLyricKey.split("/");
+        if (!text) { toast("Write the note first.", true); txt.focus(); return; }
+    if (!spLyricKey) { toast("Play a song first.", true); return; }
     const at = Math.max(0, Math.round(Number(txt.dataset.at) || (au && isFinite(au.currentTime) ? au.currentTime : 0)));
     try {
-      const ref = await addDoc(collection(db, "projects", parts[0], "songs", parts[1], "feedback"), { at, text, by: email, byName: myName || email, createdAt: serverTimestamp() });
+      const ref = await addDoc(spFeedbackCollection(), { at, text, by: email, byName: myName || email, createdAt: serverTimestamp() });
       spFeedback.push({ id: ref.id, at, text, by: email, byName: myName || email, createdAt: null });
       spFeedback.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
       paintSpFeedback(); paintSpBar();
@@ -1791,7 +1986,7 @@ function reshareTargetHTML(post, profiles = {}) {
      innerHTML to a bare icon svg, and .rsplay svg had no size rule —
      an un-sized svg glyph. CSS sizes it now, and paintSpBar preserves
      the .rsplay-label text. */
-  const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(effTitle || "song")}" data-cover="${esc(coverOf(eff) || "")}" aria-label="Play reshared song">${spIco(SP_PLAY)}<span class="rsplay-label">Play</span></button>` : "";
+    const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(effTitle || "song")}" data-cover="${esc(coverOf(eff) || "")}" aria-label="Play reshared song"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: eff.authorEmail || t.authorEmail || "", pidDoc: origId || "", sid: eff.singleId || t.singleId || "" }))}"></span>${spIco(SP_PLAY)}<span class="rsplay-label">Play</span></button>` : "";
   const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " — " + esc(t.projectName) : ""}</button></a>` : "";
   /* v30.5: avatar + display name open the ORIGINAL post popup too.
      They used to be <a> profile links — the reason "clicking into a
@@ -2296,7 +2491,7 @@ function wirePostCards(rootEl, profiles, repaint) {
       authorEmail: src.authorEmail, kind: src.kind, title: src.title || "", text: src.text || "",
       likeCount: Array.isArray(src.likes) ? src.likes.length : 0, likes: Array.isArray(src.likes) ? src.likes : [], commentCount: src.commentCount || 0,
       fileName: src.fileName || "", fileType: src.fileType || "", fileSize: src.fileSize || 0, dataUrl: src.dataUrl || "", audioUrl: src.audioUrl || "", storagePath: src.storagePath || "",
-      coverURL: src.coverURL || "", projectId: src.projectId || "", projectName: src.projectName || "",
+            coverURL: src.coverURL || "", projectId: src.projectId || "", projectName: src.projectName || "", singleId: src.singleId || "",
       createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
     };
     try {
@@ -5252,12 +5447,15 @@ async function publishSongAsSingle(songId) {
   try {
     /* v26: linked both ways (singleId/postId) so deleting the post OR the
        single removes both — no more zombies in the other collection. */
-    const sRef = await addDoc(collection(db, "users", owner, "singles"), {
+        const sRef = await addDoc(collection(db, "users", owner, "singles"), {
       title: songLabel(song), fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0,
-      dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", ownerEmail: owner, projectId: p.id, projectName: p.name,
+      dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: (song.coverURL || p.coverURL || ""), ownerEmail: owner, projectId: p.id, projectName: p.name,
+      /* v30.9.2 parity: the single inherits the song's timed lyrics + art so
+         the published single plays with cover, synced lyrics and pins. */
+      lyrics: Array.isArray(song.lyrics) ? song.lyrics : [], lyricsText: song.lyricsText || "",
       createdAt: serverTimestamp()
     });
-    if (owner === email) { try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: song.coverURL || "", singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {} }
+    if (owner === email) { try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: (song.coverURL || p.coverURL || ""), lyrics: Array.isArray(song.lyrics) ? song.lyrics : [], lyricsText: song.lyricsText || "", singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {} }
     toast("Published as a single on the project owner's profile.");
   } catch (err) { toast(errText(err), true); }
 }
@@ -6184,7 +6382,7 @@ function profileSectionsHTML(target, isMine) {
 function singleTileHTML(s, isMine) {
   const title = s.title || s.fileName || "Untitled";
   const src = audioSrcOf(s);
-  const play = src ? `<button type="button" class="songtile-play" data-playbtn data-src="${esc(src)}" data-title="${esc(title)}" data-cover="${esc(coverOf(s) || "")}" aria-label="Play ${esc(title)}">${spIco(SP_PLAY)}</button>` : "";
+    const play = src ? `<button type="button" class="songtile-play" data-playbtn data-src="${esc(src)}" data-title="${esc(title)}" data-cover="${esc(coverOf(s) || "")}" aria-label="Play ${esc(title)}"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: s.ownerEmail || "", pidDoc: s.postId || "", sid: s.id || "" }))}"></span>${spIco(SP_PLAY)}</button>` : "";
   return `<div class="songtile">${coverHTML(s)}${play}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
 }
 function noteCardHTML(n, profiles = {}) {

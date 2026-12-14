@@ -54,6 +54,13 @@ rules_version = '2';
 //     profile keeps the ownerEmail==me() lane (unchanged).
 //   * Everything else is unchanged from v20 (= v16 logic + v14 features).
 // ---------------------------------------------------------------------------
+// v30.9.2 changes:
+//   * Singles/post feedback lanes (parity with projects): feedback pins
+//     under users/{em}/singles/{sid}/feedback and posts/{pid}/feedback.
+//     Any approved user may read/create; author or single/post owner may
+//     delete. Lyric fields on singles/posts already ride the existing
+//     owner-only write lanes (no change needed there).
+// ---------------------------------------------------------------------------
 // v16 changes:
 //   * Header only — logic below is current through v14 (posts, project
 //     songs, singles, follows, notifications). Publish so the deployed
@@ -337,7 +344,7 @@ service cloud.firestore {
       }
 
       // v11: singles published to this profile (audio data URLs in-doc).
-      match /singles/{sid} {
+            match /singles/{sid} {
         allow read: if approved();
         allow create: if approved()
           && (em == me()
@@ -345,6 +352,19 @@ service cloud.firestore {
                   && exists(/databases/$(database)/documents/projects/$(request.resource.data.projectId))
                   && isProjectEditor(request.resource.data.projectId)));
         allow update, delete: if approved() && em == me();
+        // v30.9.2: timestamped feedback pins on singles (parity with
+        // projects/{pid}/songs/{sid}/feedback). Any approved user may
+        // pin; the note author or the single's owner deletes.
+        match /feedback/{fid} {
+          allow read: if approved();
+          allow create: if approved()
+            && request.resource.data.by == me()
+            && request.resource.data.at is number
+            && request.resource.data.at >= 0;
+          allow update: if false;
+          allow delete: if approved()
+            && (resource.data.by == me() || em == me());
+        }
       }
 
       // v14: one-directional follows. Either edge of the pair may be
@@ -618,13 +638,27 @@ service cloud.firestore {
       allow delete: if approved()
         && resource.data.authorEmail.lower() == me().lower();
 
-      match /comments/{cid} {
+            match /comments/{cid} {
         allow read: if approved();
         allow create: if approved()
           && request.resource.data.authorEmail == me();
         allow update: if false;
         allow delete: if approved()
           && (resource.data.authorEmail == me()
+              || get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower() == me().lower());
+      }
+      // v30.9.2: timestamped feedback pins on song posts (the post-only
+      // lane when the singles shelf is unreachable). Same shape as the
+      // singles lane: any approved user pins; author or post owner deletes.
+      match /feedback/{fid} {
+        allow read: if approved();
+        allow create: if approved()
+          && request.resource.data.by == me()
+          && request.resource.data.at is number
+          && request.resource.data.at >= 0;
+        allow update: if false;
+        allow delete: if approved()
+          && (resource.data.by == me()
               || get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower() == me().lower());
       }
     }
