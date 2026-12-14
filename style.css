@@ -1089,6 +1089,9 @@ html.sp-compact .post-actions{margin-top:8px}
 .sp-seekwrap{position:relative}
 .sp-fb-pins{position:absolute;inset:0;pointer-events:none}
 .sp-fb-pin{position:absolute;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;background:var(--pin,var(--acc,#d4ff00));border:1.5px solid #0b0d10;cursor:pointer;padding:0;pointer-events:auto;box-shadow:0 0 0 2px color-mix(in srgb,var(--pin,var(--acc,#d4ff00)) 35%,transparent)}
+/* v30.9.6: the bottom-bar pin was rendering as a stretched pink capsule (a tall pill taller than the bar) while the full-screen pin sat as a neat dot. Cause: the global `button{}` rule gives every button min-height:40px + padding:9px 16px, and the pin rule only caps the FULL-screen pins explicitly (line 1094) - so the compact bar's pin stretched vertically to the global 40px floor. Same fix, both lanes: pin the exact dot shape everywhere, clear the global button padding/height, keep the touch target on the ::after halo. */
+.sp-bar .sp-fb-pin{width:10px;height:10px;min-width:10px;min-height:10px;padding:0;flex:0 0 auto;box-sizing:border-box}
+.sp-bar.is-full .sp-fb-pin{width:10px;height:10px}
 .sp-fb-pin::after{content:"";position:absolute;inset:-7px;border-radius:50%}
 .sp-fb-pin:hover{transform:scale(1.25)}
 .sp-bar.is-full .sp-seekwrap .sp-fb-pin{min-width:10px;min-height:10px;height:10px}

@@ -20,7 +20,7 @@ import {
   query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
-  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
+  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBytes
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
 
@@ -701,14 +701,14 @@ function spProjectQueue(p, tracksList, songsList) {
     sngs.filter(s => s.trackId === t.id).forEach(s => {
       const src = audioSrcOf(s);
       if (!src) return;
-      out.push({ src, title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: t.id, label: name + " · Track " + (ti + 1) });
+      out.push({ src, storagePath: s.storagePath || "", title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: t.id, label: name + " · Track " + (ti + 1) });
     });
   });
   sngs.forEach(s => {
     if (s.trackId && trkMap[s.trackId]) return;
     const src = audioSrcOf(s);
     if (!src) return;
-    out.push({ src, title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: s.trackId || null, label: name + " · Unlinked file" });
+    out.push({ src, storagePath: s.storagePath || "", title: songLabel(s) || s.fileName || "song", cover: coverOf(s) || cover, projectId: p.id, songId: s.id, trackId: s.trackId || null, label: name + " · Unlinked file" });
   });
   return out;
 }
@@ -1353,6 +1353,7 @@ function spSingleQueueItems(ownerEm, postIdHint) {
     if (!src) return;
     out.push({
       src, title: s.title || s.fileName || "song",
+      storagePath: s.storagePath || "",
       cover: coverOf(s) || "",
       projectId: "", songId: "", trackId: null,
       label: (s.projectName ? s.projectName + " · " : "") + "Single",
@@ -1496,10 +1497,18 @@ async function spTranscribeAudioFile() {
        and transcribes end-to-end in Edge — verified 15 Dec. wasmPaths
        point at the same CDN layout so the runtime never resolves a
        local file either. */
-    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/transformers.min.js");
+    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm");
     if (T.env) {
       T.env.allowLocalModels = false;
       T.env.allowRemoteModels = true;
+      /* v30.9.6: pin the model host + cache flags explicitly. remoteHost is
+         read live from env vars, so without this the loader can fall back to
+         a relative /models/ path (the "scheme file" / "Failed to fetch"
+         failure when the CDN module never exposes a usable env). */
+      try { T.env.remoteHost = "https://huggingface.co"; } catch (_) {}
+      try { T.env.useBrowserCache = true; } catch (_) {}
+      try { T.env.useWasmCache = true; } catch (_) {}
+      try { T.env.useFS = false; } catch (_) {}
       try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
       try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
     }
@@ -1510,20 +1519,38 @@ async function spTranscribeAudioFile() {
     }
     spTranscribeStatus = "Reading the audio track…";
     paintSpLyrics();
-    /* v30.9.4: read the TRACK's own stored file (the same URL the player
-       is streaming), never a picker or a file: path. decodeAudioData needs
-       a fresh ArrayBuffer copy, so fetch it anew here. */
-    const trackUrl = (spQueue[spIndex] && spQueue[spIndex].src) || au.src || "";
-    if (!trackUrl) throw new Error("No audio loaded for this track yet — play it once, then transcribe.");
-    let ab;
-    if (/^data:audio\//i.test(trackUrl)) {
+    /* v30.9.6 (Commander: "process the uploaded file directly from local
+       storage - bypass URL fetching"): fetch() on the download URL was
+       dying (CORS / "Failed to fetch") even though the track plays fine -
+       <audio> streaming is not a CORS-gated read. So the bytes come
+       straight out of OUR Storage bucket via the Firebase SDK instead:
+       resolve this song's stored object (its storagePath, or the path
+       inside its own download URL) and getBytes() it. getBytes returns an
+       ArrayBuffer decoded from the already-uploaded file - no cross-origin
+       fetch, no file: scheme, no URL for the transcriber to chase.
+       Songs uploaded before Storage existed ride in the Firestore doc as a
+       data: URL - decode those locally, they need no network at all.
+       A track living at a truly external URL (not our bucket) falls back
+       to a plain fetch - that is the only URL fetch left, and it only
+       runs where the storage lanes above do not apply. */
+    const itemNow = spQueue[spIndex] || {};
+    const trackUrl = itemNow.src || au.src || "";
+    if (!trackUrl) throw new Error("No audio loaded for this track yet - play it once, then transcribe.");
+    let ab = null;
+    const storedPath = bucketPathOf(itemNow.storagePath || "") || bucketPathOf(trackUrl);
+    if (storageReady() && storedPath) {
+      try { ab = await getBytes(sref(storage, storedPath)); }
+      catch (e) { throw new Error("could not read the track file from storage (" + ((e && e.code) || (e && e.message) || "unknown") + ") - check you are signed in, then retry"); }
+    }
+    if (!ab && /^data:audio\//i.test(trackUrl)) {
       const comma = trackUrl.indexOf(",");
       const b64 = comma >= 0 ? trackUrl.slice(comma + 1) : "";
       const bin = atob(b64);
       const bytes = new Uint8Array(bin.length);
       for (let bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
       ab = bytes.buffer;
-    } else {
+    }
+    if (!ab) {
       const resp = await fetch(trackUrl, { mode: "cors", credentials: "omit" });
       if (!resp.ok) throw new Error("could not read the track file (HTTP " + resp.status + ")");
       ab = await resp.arrayBuffer();
@@ -4650,8 +4677,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.5";
+const APP_VERSION = "v30.9.6";
 const WHATS_NEW = [
+  {
+    version: "v30.9.6 — Transcriber reads the uploaded file from Storage, bottom-bar pins fixed", date: "15 Dec 2026",
+    items: [
+      "<b>Transcribe audio file finally works.</b> The transcriber no longer fetches the download URL (that fetch was dying with “Failed to fetch” / “The URL must be of scheme file” even though the song played fine). It now reads the track’s own uploaded file straight out of Storage through the Firebase SDK and hands the decoded audio to Whisper — no local file path, no URL chasing. First run still downloads the ~40 MB model once, then it’s cached.",
+      "<b>Bottom-bar feedback pins fixed.</b> The pin on the compact bottom player was stretching into a tall capsule; it now renders as the same neat dot you see in full-screen, in your avatar accent colour."
+    ]
+  },
   {
     version: "v30.9.5 — Centered full player, Feedback posting restored on projects, transcriber fixed for real", date: "15 Dec 2026",
     items: [
