@@ -1,9 +1,9 @@
-# SONG POOL v30.9.26 - setup & update
+# SONG POOL v30.9.27 - setup & update
 
-**What's new in v30.9.26 (pins are live):**
+**What's new in v30.9.27 (pins are live):**
 - **Pinning jumps to the top instantly.** Tap PIN on your post and it leads your profile on the spot - no refresh. Unpinning restores date order just as fast. The pin write never changed; the profile list now re-sorts live in the page.
 - **What to do:** upload all 7 files to `mdnightmusic/song-pool`, hard-refresh Ctrl+Shift+R. No Firebase rules publish needed (`firestore.rules` unchanged this round).
-- **Test:** pin any older post - it lands at the top immediately; the marker and PINNED button agree.
+- **Test:** pin any older post - it lands at the top immediately (no refresh); unpin and it drops back into date order. The marker and PINNED button agree throughout.
 
 # SONG POOL v30.9.25 - setup & update
 

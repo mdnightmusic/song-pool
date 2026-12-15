@@ -5808,10 +5808,10 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.26";
+const APP_VERSION = "v30.9.27";
 const WHATS_NEW = [
 {
-  "version": "v30.9.26 - Pins jump to the top instantly, no refresh",
+  "version": "v30.9.27 - Pins jump to the top instantly, no refresh",
   "date": "15 Dec 2026",
   "items": [
     "<b>Pinning is live now.</b> Tap PIN on one of your posts and it moves to the top of your profile on the spot — no page refresh, no waiting. Unpinning drops it back into date order just as fast. (The pin always saved correctly; it was the re-sort that needed the page reload — that is fixed.)"
@@ -7971,6 +7971,12 @@ function wireProfileSections(target, opts = {}) {
       const orphans = postListData.filter(p => !postLooksAlive30922(p) && String(p.authorEmail || "").toLowerCase() === String(email || "").toLowerCase());
       if (orphans.length) deleteFeedPostsCascade30922(orphans.map(p => p.id)).catch(() => {});
     }
+    /* v30.9.27: sort HERE (not only in the snapshot handler) so a pin/unpin
+       repaint re-orders live — the snapshot only re-fires on POST changes,
+       and the pin lives on the profile doc. Reads the same sources the
+       handler used: my in-memory profile first, then the profiles map. */
+    const livePinned30927 = (isMine ? ((myProfile && myProfile.pinnedPostId) || "") : "") || (profiles && profiles[target] && profiles[target].pinnedPostId) || (profiles && profiles[String(target).toLowerCase()] && profiles[String(target).toLowerCase()].pinnedPostId) || "";
+    alivePosts30922.sort((a, b) => (((livePinned30927 && String(b.id) === String(livePinned30927)) ? 1 : 0) - ((livePinned30927 && String(a.id) === String(livePinned30927)) ? 1 : 0)) || (postCreatedMs(b) - postCreatedMs(a)));
     postListData = alivePosts30922;
     registerPosts(postListData);
     if (!postListData.length) { postList.innerHTML = `<div class="empty">${isMine ? "Nothing posted yet — write your first thought above." : "No posts yet."}</div>`; return; }
