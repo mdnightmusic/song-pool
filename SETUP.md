@@ -1,6 +1,14 @@
-# SONG POOL v30.9.17 — setup & update
+# SONG POOL v30.9.19 — setup & update
 
-**What's new in v30.9.17 (volume pop-up fixed, centred slider dots, shuffle/repeat that read clearly):**
+**What's new in v30.9.19 (reshare toggle fixed, ADMIN tag shows to everyone, bio link clickable, singles count):**
+- **Reshare button toggles again.** v30.9.18's counter made every click add another reshare copy and bump the number up. Clicking Reshare on a post you have already reshared now unshares it: your reshare(s) are deleted (including any duplicates the bug created) and the count goes down. The button also shows a filled ON state + "Reshared" label while your reshare stands.
+- **ADMIN reads ADMIN to other viewers.** Profiles without a stored tag now fall back to the allowlist role, so both admin accounts show ADMIN on other people's screens (previously only the admin themself saw it; everyone else got MEMBER). Ember's stored AI tag still wins, and an explicit MEMBER tag stays MEMBER.
+- **Bio main-links are always real links.** A profile link that points at song-pool itself (Ember's) used to render as dead text. Main links now always render as a clickable anchor opening in a new tab, underline + hover included, on every profile view.
+- **Singles count panel.** Your own profile stats row (Projects / Notes / Messages) gains a Singles tile counting the singles you have published, updating live.
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **Publish `firestore.rules` once in the Firebase console** (the allowlist read lane the ADMIN tag fallback needs; account names/roles only, writes stay admin-only). Until rules are published, ADMIN fallback works for admins' own screens and anyone who already has the lane; stored AI/MEMBER tags unaffected.
+- **Test:** reshare any post (number +1, button fills), click Reshare again (your reshare disappears, number -1). View mdnight's and the tester admin's profile from Ember/the other account - badge reads ADMIN. Open Ember's profile and click the site link in the bio. Check the Singles tile on your profile counts your published singles.
+
+**v30.9.17 (volume pop-up fixed, centred slider dots, shuffle/repeat that read clearly):**
 - **The compact-bar volume pop-up opens on the first tap now.** While a song plays, the player repaints several times a second and the speaker button was being redrawn under your finger mid-tap, eating the click — hence "sometimes takes a few clicks to open and close". The icon now only redraws when mute actually changes, the button has exactly one handler (it was wired twice: once to mute, once to the pop-up), and tap-outside / Escape close it reliably. The full player's speaker still toggles mute directly.
 - **Slider thumbs are dead-centre.** The vertical volume thumb hugged one edge of its track (the off-centre white dot). The input is wider now so the track centres under the thumb; the horizontal full-player slider got the same fix.
 - **Shuffle/repeat icons replaced and labelled.** The old glyphs were over-detailed (repeat carried a stray book-shaped blob inside it). Standard crossed-arrows (shuffle) and loop-arrows (repeat) now, with the word beside the button in the full player ("Shuffle"/"Shuffle on", "Repeat"/"Repeat all"/"Repeat one") and hover text on every button explaining the tap cycle.

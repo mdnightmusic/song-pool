@@ -532,6 +532,9 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .pf-mainlink svg{display:block;flex:none}
 .pf-mainlink a{color:var(--acid);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .pf-mainlink a:hover{text-decoration:underline}
+/* v30.9.19: reshared state on the post-card reshare button */
+[data-reshare].on{background:var(--acid);border-color:var(--acid);color:#0a0a0b;font-weight:700}
+[data-reshare].on [data-rscount]{color:#0a0a0b}
 .pf-head .pf-meta .pf-mainlink{margin-top:6px;font-family:var(--mono);font-size:12.5px}
 /* What's New modal (v9, restyled v10: no thick white border — the panel now
    carries the same 1px line-strong edge + acid halo as every other dialog,

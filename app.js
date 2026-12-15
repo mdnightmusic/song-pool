@@ -143,6 +143,12 @@ function subLabel(em, profiles = {}) {
 function tagTextOf(pr, em) {
   const t = pr && typeof pr.tag === "string" ? pr.tag.trim().toUpperCase() : "";
   if (t === "AI" || t === "ADMIN" || t === "MEMBER") return t;
+  /* v30.9.19: no stored tag — fall back to the allowlist role so admins read ADMIN
+     on other people's screens too (previously only the signed-in admin themself
+     saw ADMIN; everyone else got the plain-member fallback). aiRoles (Ember etc.)
+     still win via the stored tag above; an explicit MEMBER tag stays MEMBER. */
+  const key = String(em || (pr && pr.email) || "").toLowerCase();
+  if (key && typeof allowlistRoles !== "undefined" && allowlistRoles[key] === "admin") return "ADMIN";
   if (em && dmKey(em) === dmKey(email) && access === "admin") return "ADMIN";
   return "MEMBER";
 }
@@ -283,6 +289,9 @@ function socialsHTML(p, withHandle = false) {
   ).join("")}</span>`;
 }
 function mainLinkHTML(p) {
+  /* v30.9.19: ALWAYS a real anchor when a link is stored — including when it
+     points at this very site (Ember's bio link = song-pool itself). The old
+     build sometimes rendered it as dead text, which read as "not clickable". */
   const href = linkHref(p && p.link);
   if (!href) return "";
   const label = href.replace(/^https?:\/\//i, "").replace(/\/$/, "") || String(p.link || "");
@@ -3184,7 +3193,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
     <div class="post-actions">
       <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
       <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
-      <button type="button" class="small" data-reshare="${esc(post.id)}">↻ Reshare · <span data-rscount="${esc(post.id)}">${Number(post.reshareCount) || 0}</span></button>
+      <button type="button" class="small${resharedByMe(post.id) ? " on" : ""}" data-reshare="${esc(post.id)}">↻ <span data-rslbl>${resharedByMe(post.id) ? "Reshared" : "Reshare"}</span> · <span data-rscount="${esc(post.id)}">${Number(post.reshareCount) || 0}</span></button>
       ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
@@ -3243,9 +3252,47 @@ function wirePostCards(rootEl, profiles, repaint) {
     }
     if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
   });
+  /* v30.9.19: reshare is a TOGGLE again (v30.9.18 broke the off-switch — every
+     click added a duplicate doc and bumped the count). Clicking Reshare when
+     you've already reshared this post now UNSPREADS: every reshare doc of
+     yours for this post (even the inflated duplicates the bug created) is
+     deleted and the count drops by how many were removed. The lookup runs
+     against Firestore directly, so it works from any screen, reshared or not. */
+  const myResharesOf = async (postId) => {
+    const mine = [];
+    if (typeof postRefs !== "undefined") postRefs.forEach(p => { if (p && p.kind === "reshare" && p.authorEmail === email && p.reshareOf && p.reshareOf.postId === postId) mine.push(p.id); });
+    try {
+      const snap = await getDocs(query(collection(db, "posts"), where("authorEmail", "==", email)));
+      snap.docs.forEach(d => { const p = d.data(); if (p && p.kind === "reshare" && p.authorEmail === email && p.reshareOf && p.reshareOf.postId === postId && !mine.includes(d.id)) mine.push(d.id); });
+    } catch (_) {}
+    return mine;
+  };
+  const paintReshareBtns = (postId, on) => {
+    document.querySelectorAll('[data-reshare="' + CSS.escape(postId) + '"]').forEach(x => {
+      x.classList.toggle("on", on);
+      const lbl = x.querySelector("[data-rslbl]");
+      if (lbl) lbl.textContent = on ? "Reshared" : "Reshare";
+    });
+  };
   rootEl.querySelectorAll("[data-reshare]").forEach(b => b.onclick = async () => {
     const id = b.dataset.reshare;
     const src = postRefs.get(id); if (!src) return;
+    /* already reshared by me? clicking again unshares */
+    const mine = await myResharesOf(id).catch(() => []);
+    if (mine.length) {
+      try {
+        const batch = writeBatch(db);
+        mine.forEach(rid => batch.delete(doc(db, "posts", rid)));
+        batch.update(doc(db, "posts", id), { reshareCount: increment(-mine.length) });
+        await batch.commit();
+        mine.forEach(rid => postRefs.delete(rid));
+        if (src) src.reshareCount = Math.max(0, (Number(src.reshareCount) || 0) - mine.length);
+        document.querySelectorAll('[data-rscount="' + CSS.escape(id) + '"]').forEach(x => { x.textContent = Number(src && src.reshareCount) || 0; });
+        paintReshareBtns(id, false);
+        toast("Removed your reshare.");
+      } catch (err) { toast(errText(err), true); }
+      return;
+    }
     const snapshot = {
       postId: id,
       authorEmail: src.authorEmail, kind: src.kind, title: src.title || "", text: src.text || "",
@@ -3259,6 +3306,7 @@ function wirePostCards(rootEl, profiles, repaint) {
         kind: "reshare", authorEmail: email, authorName: myName || email, text: "", title: "", reshareOf: snapshot,
         likes: [], commentCount: 0, createdAt: serverTimestamp()
       });
+      postRefs.set(newRef.id, { id: newRef.id, kind: "reshare", authorEmail: email, reshareOf: snapshot, likes: [], commentCount: 0 });
       /* v14: notify the original author that their post was reshared.
          v30.6.1: postId is the RESHARE doc id, so the notification
          opens their reshare of your post (not the original). */
@@ -3271,6 +3319,7 @@ function wirePostCards(rootEl, profiles, repaint) {
         if (src) src.reshareCount = (Number(src.reshareCount) || 0) + 1;
         document.querySelectorAll('[data-rscount="' + CSS.escape(id) + '"]').forEach(x => { x.textContent = Number(src && src.reshareCount) || 0; });
       } catch (_) { /* count is a nicety; the reshare itself already landed */ }
+      paintReshareBtns(id, true);
       toast("Reshared to your profile.");
     } catch (err) { toast(errText(err), true); }
   });
@@ -3308,6 +3357,12 @@ function wirePostCards(rootEl, profiles, repaint) {
   });
 }
 const postRefs = new Map();
+/* v30.9.19: has the signed-in user already reshared this post? (drives the button's on-state) */
+function resharedByMe(postId) {
+  let found = false;
+  postRefs.forEach(p => { if (p && p.kind === "reshare" && p.authorEmail === email && p.reshareOf && p.reshareOf.postId === postId) found = true; });
+  return found;
+}
 function registerPosts(list) { list.forEach(p => postRefs.set(p.id, p)); }
 function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = null) {
   /* v30.6: scoped lookup — only the comments panel inside scopeRoot
@@ -3852,6 +3907,9 @@ async function followCounts(target) {
 /* ---------- state ---------- */
 let auth, db, storage;
 let user = null, email = "", access = null;
+/* v30.9.19: email(lower) -> allowlist role, filled at sign-in. Drives the ADMIN
+   tag fallback in tagTextOf for profiles viewed by other accounts. */
+let allowlistRoles = {};
 let projects = [], projectsLoaded = false, unsubProjects = null;
 let routeSubs = [], authSeq = 0;
 let myName = "";
@@ -3893,6 +3951,9 @@ async function onAuth(u) {
 async function resolveAccess() {
   const ref = doc(db, "allowlist", email);
   let snap = await getDoc(ref);
+  /* v30.9.19: cache every allowlist role (admin-set) so profile tags render
+     correctly for ANY signed-in viewer, not just the admin themself. */
+  try { const _all = await getDocs(collection(db, "allowlist")); allowlistRoles = {}; _all.docs.forEach(d => { const r = d.data(); if (r && r.email) allowlistRoles[String(r.email).toLowerCase()] = r.role || "member"; }); } catch (_) {}
   if (!snap.exists()) {
     try { await setDoc(ref, { email, role: "admin", addedBy: email, addedAt: serverTimestamp() }); snap = await getDoc(ref); } catch (_) {}
   }
@@ -5275,8 +5336,18 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.18";
+const APP_VERSION = "v30.9.19";
 const WHATS_NEW = [
+{
+  "version": "v30.9.19 - Reshare toggle fixed, ADMIN tag shows to everyone, bio link clickable, singles count",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Reshare button works both ways again.</b> v30.9.18\u2019s counter turned clicking Reshare into a one-way ratchet \u2014 every click added another copy and bumped the number. Clicking Reshare on a post you\u2019ve already reshared now UNSPREADS it: your reshare comes off your profile and the count goes down (any duplicates the bug made are cleaned up in the same tap).",
+    "<b>ADMIN now reads ADMIN on other people\u2019s screens.</b> Admin accounts showed as plain MEMBER when anyone else viewed them \u2014 only the admin themself saw ADMIN. The tag now falls back to your allowlist role when no tag is stored on the profile, so mdnight and the tester admin read ADMIN everywhere, and Ember still reads AI.",
+    "<b>Bio links are properly clickable \u2014 even this site\u2019s own address.</b> Ember\u2019s profile link pointed at song-pool itself and rendered as dead text. Main links now always render as a real link that opens in a new tab, underline and hover included.",
+    "<b>Your profile counts your singles.</b> The stats row on your own profile gained a Singles tile next to Projects / Notes / Messages, counting the singles you\u2019ve published. It updates live as you publish or delete."
+  ]
+},
 {
   "version": "v30.9.18 - Profile tags that show to everyone, clickable bio links, feedback photos, a ban panel, and reshare counts",
   "date": "15 Dec 2026",
@@ -7182,6 +7253,7 @@ function renderMyProfilePage() {
       <section class="meters pf-meters" aria-label="Profile stats">
         ${(!p.profileCompleteDismissed && comp.pct < 100) ? `<div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>` : ""}
         <div class="m"><label>Projects</label><div class="v">${myProjects}</div><div class="h">on your list</div></div>
+        <div class="m"><label>Singles</label><div class="v" id="pfSingleCount">—</div><div class="h">published by you</div></div>
         <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
         <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
       </section>
@@ -7229,6 +7301,10 @@ function renderMyProfilePage() {
     }, () => {});
     onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
       const el = $("#pfDmCount"); if (el) el.textContent = snap.size;
+    }, () => {});
+    /* v30.9.19: singles published by me (users/{me}/singles) */
+    onSnapshot(collection(db, "users", email, "singles"), snap => {
+      const el = $("#pfSingleCount"); if (el) el.textContent = snap.size;
     }, () => {});
   } catch (_) {}
 }

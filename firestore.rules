@@ -217,6 +217,9 @@ service cloud.firestore {
 
     // ---- allowlist/{email} -------------------------------------------------
     match /allowlist/{em} {
+      // v30.9.19: approved viewers may READ the allowlist so profile ADMIN tags
+      // render correctly on other people's screens (roles only; writes stay admin-only).
+      allow read: if approved();
       // You can read your own entry (the app checks it on sign-in).
       allow get: if signedIn() && em == me();
       allow list: if isAdmin();
