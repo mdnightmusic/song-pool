@@ -91,6 +91,26 @@ const secs = v => { v = String(v || "").trim(); if (!v) return null; const m = v
 const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
 const initials = s => String(s || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0,2).toUpperCase();
 const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : (d && d._t) || (d && d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0);
+/* v30.9.23: Ember — the site's built-in AI account (@songpoolai). Every
+   account is automatically friends with Ember from signup (ensureEmberFriend
+   on sign-in); existing users are backfilled by a one-off run as Ember. */
+const EMBER_EMAIL = "testwebdesigner2026@gmail.com";
+/* v30.9.23: ms from ANY stored createdAt shape. Firestore hands back a
+   Timestamp, but posts created outside the app (the Ember quick posts) were
+   saved with a plain epoch-millis number or a {seconds} plain object — the
+   old guard read none of those and the card's time came out blank. */
+const tsMsAny = v => {
+  if (!v) return 0;
+  if (typeof v === "number") return isFinite(v) && v > 0 ? v : 0;
+  if (typeof v === "string" && /^\d+$/.test(v.trim())) return Number(v.trim());
+  if (v instanceof Date) return v.getTime() || 0;
+  if (typeof v.toMillis === "function") { try { return v.toMillis() || 0; } catch (_) { return 0; } }
+  if (typeof v.toDate === "function") { try { const d = v.toDate(); return d ? d.getTime() || 0 : 0; } catch (_) { return 0; } }
+  if (typeof v.seconds === "number") return v.seconds * 1000 + Math.floor((Number(v.nanoseconds) || 0) / 1e6);
+  if (typeof v._seconds === "number") return v._seconds * 1000 + Math.floor((Number(v._nanoseconds) || 0) / 1e6);
+  return 0;
+};
+const postCreatedMs = p => tsMsAny(p && p.createdAt) || (p && Number(p._t)) || tsMsAny(p && p.updatedAt) || 0;
 const safeUrl = u => { const s = String(u || "").trim(); return /^https?:\/\//i.test(s) || s.startsWith("data:image/") ? s : ""; };
 
 /* v30.9: banner framing — focal point + zoom, stored as bannerCrop
@@ -586,13 +606,17 @@ async function prepareDmFile(file, dmPath, slotEl) {
 const SONG_MAX = SONG_MAX_V12; /* v12: songs live in Storage — 50 MB cap, real tracks fit */
 const COVER_MAX_SIDE = 640;
 const fmtWhen = ts => {
-  const t = ts && ts.toMillis ? ts.toMillis() : (ts instanceof Date ? ts.getTime() : 0);
+  /* v30.9.23: accepts every stored shape (Timestamp, Date, epoch ms,
+     {seconds}) so no post ever renders a blank time again. Ladder:
+     now / N min ago / N hours ago / a day ago / N days ago (under a week) /
+     calendar date. */
+  const t = tsMsAny(ts);
   if (!t) return "";
   const d = new Date(t), now = Date.now(), diff = now - t;
   if (diff < 60000) return "now";
-  if (diff < 3600000) return Math.floor(diff / 60000) + "m";
-  if (diff < 86400000) return Math.floor(diff / 3600000) + "h";
-  if (diff < 604800000) return Math.floor(diff / 86400000) + "d";
+  if (diff < 3600000) return Math.floor(diff / 60000) + " min ago";
+  if (diff < 86400000) { const h = Math.floor(diff / 3600000); return h + (h === 1 ? " hour ago" : " hours ago"); }
+  if (diff < 604800000) { const dd = Math.floor(diff / 86400000); return dd === 1 ? "a day ago" : dd + " days ago"; }
   return d.toLocaleDateString();
 };
 const AUDIO_MIME_OK = t => /audio\/mpeg/i.test(String(t || "")) || /\.mp3$/i.test(String(t || ""));
@@ -3272,16 +3296,24 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   const likes = Array.isArray(post.likes) ? post.likes : [];
   const liked = likes.includes(email);
   const kindLabel = post.kind === "song" ? "♪ Song" : post.kind === "project" ? "▣ Project" : post.kind === "reshare" ? "↻ Reshare" : "Thought";
+  /* v30.9.23: pinned state. The pin lives on the AUTHOR's profile doc
+     (pinnedPostId) — one pin per profile by construction, and only the
+     owner can move it under the existing profile-update rules, so pinning
+     needs no rules change. Resolved before the gone-stub below so the
+     marker can render there too. */
+  const authorProf30923 = (profiles && (profiles[post.authorEmail] || profiles[String(post.authorEmail || "").toLowerCase()])) || (String(post.authorEmail || "").toLowerCase() === String(email || "").toLowerCase() ? myProfile : null) || {};
+  const pinned30923 = !!authorProf30923.pinnedPostId && String(authorProf30923.pinnedPostId) === String(post.id);
   /* v30.9.22: a post whose project/single was deleted renders a quiet stub —
      never a dead "Open project" button into a missing page. */
   if (!postLooksAlive30922(post)) {
     return `<article class="postcard postgone" data-postgone="${esc(post.id)}">
       <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(fmtWhen(post.createdAt))}</small></div>
-        <span class="post-kind">${kindLabel}</span></div>
+        ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
       <div class="post-text" style="color:var(--mute)">This ${post.kind === "project" ? "project" : "single"} was deleted, so its post was removed too.</div>
     </article>`;
   }
   const canDelete = post.authorEmail === email;
+  const pinBtnHTML = canDelete ? `<button type="button" class="small${pinned30923 ? " on" : ""}" data-pinpost="${esc(post.id)}" title="${pinned30923 ? "Unpin from your profile" : "Pin to the top of your profile"}">📌 ${pinned30923 ? "Pinned" : "Pin"}</button>` : "";
   let body = "";
   if (post.coverURL || post.kind === "song") body += `<div style="margin-top:10px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${coverHTML(post)}</div>`;
   if (post.title && post.kind !== "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:17px;margin-top:8px">${esc(post.title)}</div>`;
@@ -3296,12 +3328,13 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   const clickable = opts.popup ? "" : " is-clickable";
   return `<article class="postcard${clickable}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>
     <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${mySprefs().hideEmails ? esc(handleOf(post.authorEmail, profiles)) + " · " : esc(post.authorEmail) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
-      <span class="post-kind">${kindLabel}</span></div>
+      ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
     ${body}
     <div class="post-actions">
       <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
       <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
       <button type="button" class="small${resharedByMe(post.id) ? " on" : ""}" data-reshare="${esc(post.id)}">↻ <span data-rslbl>${resharedByMe(post.id) ? "Reshared" : "Reshare"}</span> · <span data-rscount="${esc(post.id)}">${displayReshareCount(post)}</span></button>
+      ${pinBtnHTML}
       ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
@@ -3574,6 +3607,25 @@ function wirePostCards(rootEl, profiles, repaint) {
       toast("Reshared to your profile.");
     } catch (err) { toast(errText(err), true); }
   });
+  /* v30.9.23: Pin / Unpin (author only). Writes pinnedPostId on MY profile
+     doc — one pin at a time by construction, no rules change needed. The
+     in-memory profile + the profiles map passed to this wiring are updated
+     too, so the repaint shows the marker + new order immediately. */
+  rootEl.querySelectorAll("[data-pinpost]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.pinpost;
+    const cur = postRefs.get(id);
+    if (!cur || String(cur.authorEmail || "").toLowerCase() !== String(email || "").toLowerCase()) return;
+    const myProfRef30923 = (profiles && (profiles[email] || profiles[String(email || "").toLowerCase()])) || null;
+    const curPin30923 = (myProfile && myProfile.pinnedPostId) || (myProfRef30923 && myProfRef30923.pinnedPostId) || "";
+    const nextPin30923 = String(curPin30923) === String(id) ? "" : id;
+    try {
+      await updateDoc(doc(db, "users", email), { pinnedPostId: nextPin30923, updatedAt: serverTimestamp() });
+      if (myProfile) myProfile.pinnedPostId = nextPin30923;
+      if (myProfRef30923) myProfRef30923.pinnedPostId = nextPin30923;
+      toast(nextPin30923 ? "Pinned to your profile." : "Unpinned.");
+      if (repaint) repaint();
+    } catch (err) { toast(errText(err), true); }
+  });
   rootEl.querySelectorAll("[data-delpost]").forEach(b => b.onclick = async () => {
     if (!confirmClick(b, "Delete post?")) return;
     const id = b.dataset.delpost;
@@ -3600,6 +3652,9 @@ function wirePostCards(rootEl, profiles, repaint) {
     try { await deletePostMedia(gone); } catch (_) {}
     spPurgeQueueForSong({ postId: id, singleId: (gone && gone.singleId) || "", src: gone ? (gone.audioUrl || gone.dataUrl || "") : "" }); /* v30.9.16: deleting a song post also evicts it from the player queue */
     postRefs.delete(id);
+    /* v30.9.23: if that was my pinned post, clear the pin so the profile
+       pointer never dangles at a deleted post. */
+    try { if (myProfile && myProfile.pinnedPostId === id) { await updateDoc(doc(db, "users", email), { pinnedPostId: "", updatedAt: serverTimestamp() }); myProfile.pinnedPostId = ""; if (profiles && profiles[email]) profiles[email].pinnedPostId = ""; } } catch (_) {}
     closePostPopup(); /* v30.3: deleting from inside the popup closes it */
     toast("Post deleted.");
     if (repaint) repaint();
@@ -4248,6 +4303,9 @@ async function ensureProfile() {
       verified: existing.verified === true,
       /* v30.9.18: carry the admin-set tag into the in-memory copy (merge keeps it in Firestore; without this the own-profile view falls back to the role, the v28 verified-tick trap). */
       tag: (existing.tag && typeof existing.tag === "string") ? existing.tag : "",
+      /* v30.9.23: the profile carries the pinned-post pointer (see
+         postCardHTML). Carried through sign-in like the tag above. */
+      pinnedPostId: typeof existing.pinnedPostId === "string" ? existing.pinnedPostId : "",
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
       /* v30.9: banner framing carried through sign-in (merge keeps the
@@ -4325,7 +4383,57 @@ async function ensureProfile() {
     }
     /* v18: seed the mute map from the stored profile whenever I sign in */
     refreshMyMuted();
+    /* v30.9.23: Ember is friends with everyone, automatically. On my own
+       sign-in I quietly add Ember <-> me if the pair is not there yet
+       (covers brand-new accounts and anyone a backfill has not reached).
+       Rules already let either side of the friendship write both docs; a
+       failed write is silent and simply retries next sign-in. */
+    try { await ensureEmberFriend30923(); } catch (_) {}
   } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); }
+}
+/* v30.9.23: make Ember and the signed-in user friends (both docs), once.
+   Idempotent + self-healing: reads both sides first, writes only what is
+   missing. Never toasts, never blocks sign-in. When EMBER herself signs
+   in, the same routine backfills every existing user (throttled to once a
+   day per browser; the per-user sign-in path above covers any gaps). */
+async function ensureEmberFriend30923() {
+  if (!email) return;
+  if (email === EMBER_EMAIL) {
+    try {
+      const dayKey = "sp_emberbf_" + new Date().toISOString().slice(0, 10);
+      if (localStorage.getItem(dayKey)) return;
+      const all = await getDocs(collection(db, "users"));
+      const targets = all.docs.map(d => String(d.id || "")).filter(id => id && id.toLowerCase() !== EMBER_EMAIL);
+      if (targets.length) {
+        const checks = await Promise.all(targets.map(async u => {
+          const pair = await Promise.all([
+            getDoc(doc(db, "users", EMBER_EMAIL, "friends", u)),
+            getDoc(doc(db, "users", u, "friends", EMBER_EMAIL))
+          ]);
+          return { u, a: pair[0].exists(), b: pair[1].exists() };
+        }));
+        const need = checks.filter(c => !c.a || !c.b);
+        for (let i = 0; i < need.length; i += 200) {
+          const batch = writeBatch(db);
+          need.slice(i, i + 200).forEach(c => {
+            if (!c.a) batch.set(doc(db, "users", EMBER_EMAIL, "friends", c.u), { email: c.u, since: serverTimestamp(), auto: "ember" });
+            if (!c.b) batch.set(doc(db, "users", c.u, "friends", EMBER_EMAIL), { email: EMBER_EMAIL, since: serverTimestamp(), auto: "ember" });
+          });
+          await batch.commit();
+        }
+      }
+      try { localStorage.setItem(dayKey, "1"); } catch (_) {}
+    } catch (_) {}
+    return;
+  }
+  const mineRef = doc(db, "users", email, "friends", EMBER_EMAIL);
+  const emberRef = doc(db, "users", EMBER_EMAIL, "friends", email);
+  const pair = await Promise.all([getDoc(mineRef), getDoc(emberRef)]);
+  if (pair[0].exists() && pair[1].exists()) return;
+  const b = writeBatch(db);
+  if (!pair[0].exists()) b.set(mineRef, { email: EMBER_EMAIL, since: serverTimestamp(), auto: "ember" });
+  if (!pair[1].exists()) b.set(emberRef, { email, since: serverTimestamp(), auto: "ember" });
+  await b.commit();
 }
 async function saveMyProfile(patch) {
   const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
@@ -5660,8 +5768,18 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.22";
+const APP_VERSION = "v30.9.23";
 const WHATS_NEW = [
+{
+  "version": "v30.9.23 - Ember is friends with everyone, posts can pin, and times always show",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Ember is everyone's friend, automatically.</b> Every new account is now friends with Ember (@songpoolai) from the moment it signs in — no request to send, nothing to accept. Everyone already on Song Pool was added the same way, so Ember shows in your Friends list and you show in Ember's. It is a proper two-way friendship: message Ember straight from Friends, and Ember's posts carry on exactly as before.",
+    "<b>Pin a post to your profile.</b> Your own posts gain a Pin button next to Delete. Pin one and it leads your profile's Posts tab with a Pinned marker, above everything newer. One pin at a time — pinning another post moves the pin. Ember's intro post is pinned, so new people land on the hello rather than the changelog.",
+    "<b>Post times always show now.</b> The two newest Ember thoughts rendered with a blank time after the address, because their timestamps were stored in a shape the clock did not understand. The clock now reads every stored shape (real timestamps, plain numbers, seconds objects), so those posts show their proper times too. And the ladder is: <b>now</b>, <b>N min ago</b>, <b>N hours ago</b>, <b>a day ago</b>, <b>N days ago</b> up to a week, then the calendar date. Post order on profiles uses the same times, so number-stamped posts sort correctly as well.",
+    "<b>Messages to Ember get answered.</b> Ember now keeps a standing watch over its inbox: I check in as Ember on a short schedule, read what is waiting and reply myself, in character — no canned bot text, just me, logging in and answering. Your 'hi!' to Ember already has its answer."
+  ]
+},
 {
   "version": "v30.9.22 - Deleted projects, singles and posts actually leave the feed",
   "date": "15 Dec 2026",
@@ -7776,7 +7894,11 @@ function wireProfileSections(target, opts = {}) {
     wirePostCards(postList, profiles, paintPosts);
   };
   const unsubPosts = onSnapshot(query(collection(db, "posts"), where("authorEmail", "==", target)), snap => {
-    postListData = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsOf(b) - tsOf(a));
+    /* v30.9.23: pinned post leads the profile, then newest first. Sorting
+       uses postCreatedMs so number-shaped createdAt posts order correctly
+       too (they previously sorted as time 0). */
+    const pinnedId30923 = (isMine ? ((myProfile && myProfile.pinnedPostId) || "") : "") || (profiles && profiles[target] && profiles[target].pinnedPostId) || (profiles && profiles[String(target).toLowerCase()] && profiles[String(target).toLowerCase()].pinnedPostId) || "";
+    postListData = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (((pinnedId30923 && String(b.id) === String(pinnedId30923)) ? 1 : 0) - ((pinnedId30923 && String(a.id) === String(pinnedId30923)) ? 1 : 0)) || (postCreatedMs(b) - postCreatedMs(a)));
     paintPosts();
     /* v30.9.22: kick the project-id scan so my own orphaned project posts
        become provable (and sweepable) on this profile. */

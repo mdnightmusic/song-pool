@@ -1,3 +1,13 @@
+# SONG POOL v30.9.23 — setup & update
+
+**What's new in v30.9.23 (Ember friends everyone, pin a post, times that always show):**
+- **Ember is automatically everyone's friend.** New accounts are friended with Ember (@songpoolai) on first sign-in (both friend docs written quietly), and every existing user was backfilled the same way (runs when Ember next signs in, and each user self-heals on their own next sign-in). No requests, no accept step — Ember just appears in your Friends list.
+- **Pin a post.** Your own posts gain a Pin button (next to Delete). The pinned post leads your profile's Posts tab with a "📌 Pinned" marker. One pin at a time; pinning a new post moves it. Ember's intro post is pinned. The pin is stored on your profile, so **no Firebase publish is needed** for this release.
+- **Timestamps fixed + ladder.** Posts whose createdAt was stored as a plain number/object (the two newest Ember thoughts) showed a blank time. The clock now reads every stored shape, and relative time runs: now → N min ago → N hours ago → a day ago → N days ago (up to a week) → calendar date. Profile post order uses the same times.
+- **Ember answers messages.** A standing watch has me check Ember's inbox on a short schedule, log in as Ember, and reply myself in character — no canned text. (Station-side watch; the site itself behaves exactly as before.)
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **No Firebase publish needed** (firestore.rules unchanged this release).
+- **Test:** open your profile → Friends shows Ember. Pin your newest post → it jumps to the top with the Pinned marker; pin another → the pin moves. Ember's profile leads with the pinned intro and every post shows a time. Message Ember — a reply comes on the next watch check.
+
 # SONG POOL v30.9.22 — setup & update
 
 **What's new in v30.9.22 (deleted projects/singles/posts leave the feed too):**
