@@ -153,9 +153,10 @@ function avatarFor(em, profiles = {}, cls = "") {
      carries the repaint marker — pr comes from myProfile via profOf. */
   return avatarHTML(pr, label, cls, !!(pr && pr === myProfile));
 }
+/* v30.9.25: rows under a name now show the @handle, never the email —
+   addresses are only for finding people to add as friends. */
 function subLabel(em, profiles = {}) {
-  const name = displayLabel(em, profiles);
-  return name && name !== em ? em : "";
+  return handleOf(em, profiles) || "";
 }
 /* v30.9.18: profile TAG — stored on the user doc ('AI' | 'ADMIN' | 'MEMBER'),
    set only by admins (Admin > Ban panel). Falls back to allowlist access for
@@ -178,12 +179,15 @@ function tagBadgeHTML(pr, em) {
   if (t === "ADMIN") return '<span class="badge admin">ADMIN</span>';
   return '<span class="pf-helper">member</span>';
 }
-/* v30.8 Batch 1: what shows under a display name on profile heads is
-   ALWAYS the @handle now. The old "Show email under my name" toggle
-   (sprefs.showEmailLine) is removed — emails stay private. */
+/* v30.8 Batch 1 + v30.9.25: what shows under a display name on profile heads is
+   ALWAYS the @handle now — never the email. The old "Show email under my name"
+   toggle (sprefs.showEmailLine) was removed in v30.8; the last email fallback
+   goes away in v30.9.25 (a handleless legacy doc now reads as a plain name
+   word, never the raw address). Emails stay private — used only to find
+   people by @handle to add as friends. */
 function headSubline(em, pr) {
   const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : handleOf(em, pr ? { [em]: pr } : {});
-  return h || em;
+  return h || (String(em || "").split("@")[0] || "");
 }
 /* v30.8 Batch 1: self-DM is blocked entirely. A thread with yourself can
    never be created or opened (the mobile self-thread bug), and the composer
@@ -3055,7 +3059,7 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
       const mine = c.authorEmail === email;
       const ca = authorOf(c.authorEmail, profiles);
       const chandle = handleOf(c.authorEmail, profiles);
-      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-rsdelcomment="${esc(c.id)}" data-rspid="${esc(origId)}">✕</button>` : ""}</div>`;
     }).join("") : '<div class="empty">No comments on the original yet — be the first.</div>';
     syncCommentCountDom(origId, items.length);
     listEl.querySelectorAll("[data-rsdelcomment]").forEach(b2 => b2.onclick = async () => {
@@ -3327,7 +3331,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
      card is static — no nested popup. */
   const clickable = opts.popup ? "" : " is-clickable";
   return `<article class="postcard${clickable}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${mySprefs().hideEmails ? esc(handleOf(post.authorEmail, profiles)) + " · " : esc(post.authorEmail) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(handleOf(post.authorEmail, profiles)) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
       ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
     ${body}
     <div class="post-actions">
@@ -3711,7 +3715,7 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
       const ca = authorOf(c.authorEmail, profiles);
       const mine = c.authorEmail === email;
       const chandle = handleOf(c.authorEmail, profiles);
-      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}${c.authorEmail !== email && !mySprefs().hideEmails ? ` <span class="ccemail">${esc(c.authorEmail)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">✕</button>` : ""}</div>`;
+      return `<div class="post-comment">${avatarLink(c.authorEmail, profiles)}<div class="grow"><b>${nameLink(c.authorEmail, profiles) || esc(ca.name)}</b>${chandle ? ` <span class="cchandle">${esc(chandle)}</span>` : ""}<small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>${mine ? `<button type="button" class="small danger" data-delcomment="${esc(c.id)}">✕</button>` : ""}</div>`;
     }).join("") : '<div class="empty">No comments yet — be the first.</div>';
     syncCommentCountDom(postId, items.length);
     listEl.querySelectorAll("[data-delcomment]").forEach(b2 => b2.onclick = async () => {
@@ -3925,10 +3929,10 @@ function notifyPrefsOf(p) {
   return out;
 }
 /* ---------- v30: settings (per-account, stored on users/{email}) ----------
-   sprefs = { reduceMotion, compactPosts, hideEmails, confirmDeletes, defaultTab }
+   sprefs = { reduceMotion, compactPosts, confirmDeletes, defaultTab }
    · reduceMotion    — kill animations/transitions site-wide (html.sp-nomotion).
    · compactPosts    — tighter post cards (html.sp-compact).
-   · hideEmails      — post bylines show @handle instead of the raw email.
+   · (removed v30.9.25) hideEmails — emails are ALWAYS hidden now; the toggle went.
    · confirmDeletes  — two-tap "Sure?" arm on delete buttons (default ON).
    · defaultTab      — which tab your profile opens on (posts/singles/notes).
    Applied instantly via <html> classes + a localStorage mirror per email;
@@ -3944,13 +3948,14 @@ const FONTS = [
   { key: "syne", label: "Syne", stack: '"Syne",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' }
 ];
 const fontOf = k => FONTS.find(f => f.key === k) || FONTS[0];
-const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, hideEmails: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
+const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
 function sprefsOf(p) {
   const src = (p && (p.sprefs || p)) || {};
   return {
     reduceMotion: src.reduceMotion === true,
     compactPosts: src.compactPosts === true,
-    hideEmails: src.hideEmails === true,
+    /* v30.9.25: hideEmails dropped — emails are always hidden; the old
+       stored value (if a doc still carries it) is ignored, never read. */
     confirmDeletes: src.confirmDeletes !== false,
     defaultTab: ["posts", "singles", "notes"].includes(src.defaultTab) ? src.defaultTab : "posts",
     font: FONTS.some(f => f.key === src.font) ? src.font : "grotesk"
@@ -4131,6 +4136,8 @@ async function refreshFollowCounts(target) {
   const c = await followCounts(target);
   const f = $("#fcFollowers"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
   const g = $("#fcFollowing"); if (g) g.textContent = `${c.following} following`;
+  /* v30.9.25: friends counter — display only, deliberately not a button. */
+  paintFriendCount(target, "#fcFriends");
 }
 /* v20: follower / following lists. The count buttons on every profile were
    rendered but never wired to anything (v14 only wired the tab on YOUR
@@ -4217,6 +4224,18 @@ async function followCounts(target) {
   try { followers = (await getDocs(collection(db, "users", target, "followers"))).size; } catch (_) {}
   try { following = (await getDocs(collection(db, "users", target, "following"))).size; } catch (_) {}
   return { followers, following };
+}
+/* v30.9.25: friends counter for the profile follow line. Plain read of the
+   same users/{target}/friends subcollection the Friends page renders — no
+   stored counter field to drift. The counter itself is display-only (the
+   Commander asked for a number, not a third clickable list). */
+async function friendCount(target) {
+  try { return (await getDocs(collection(db, "users", target, "friends"))).size; } catch (_) { return 0; }
+}
+function paintFriendCount(target, ids) {
+  const el = $(ids);
+  if (!el) return;
+  friendCount(target).then(n => { el.textContent = `${n} friend${n === 1 ? "" : "s"}`; });
 }
 
 /* ---------- state ---------- */
@@ -4324,8 +4343,8 @@ async function ensureProfile() {
       /* v30: carry notifyPrefs through the sign-in write (merge:true already
          preserved the stored map, but keep the in-memory copy honest). */
       notifyPrefs: (existing.notifyPrefs && typeof existing.notifyPrefs === "object") ? existing.notifyPrefs : {},
-      /* v30: settings pack (reduce motion, compact posts, hide emails,
-         confirm-on-delete, default profile tab). */
+      /* v30: settings pack (reduce motion, compact posts, confirm-on-delete,
+         default profile tab). */
       sprefs: sprefsOf(existing),
       /* v22: once the profile hits 100% the tracker dissolves for good. */
       profileCompleteDismissed: existing.profileCompleteDismissed === true,
@@ -5236,7 +5255,7 @@ function openProfileEditor() {
     /* v11: preview shrinks to a compact mini row — small avatar, name +
      email on ONE line each (email truncated), social icons only (no
      handles). The v10 full-size pill spilled past the strip. */
-    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
+    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(headSubline(email, myProfile) || "")}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
     const headAv = wrap.querySelector(".pf-head .pf-avatar");
     if (headAv) headAv.outerHTML = avatarHTMLSwatch(draftAvatarPr, nm, "lg");
     const headMeta = wrap.querySelector(".pf-head .pf-meta");
@@ -5375,17 +5394,21 @@ function openProfileEditor() {
   syncAccentRing(wrap, "avatar", pickedAccent, !pickedFollow);
   /* v18: muted-people list — unmute in place (saves immediately). Names
      resolve from the profiles map when loaded; email shown otherwise. */
+  /* v30.9.25: muted rows show name + @handle, never the email. The profiles
+     map (loaded below) feeds avatarFor/handleOf once it lands. */
+  let mutedProfilesMap = {};
   const paintMutedList = () => {
     const el = $("#pfMutedList"); if (!el) return;
     const muted = [...myMuted];
     el.innerHTML = muted.length
-      ? muted.sort((a, b) => a.localeCompare(b)).map(em => `<div class="row"><div class="grow"><b>${esc((myProfile && myProfile._mutedNames && myProfile._mutedNames[em]) || em.split("@")[0])}</b><small>${esc(em)}</small></div>${mutedBtnHTML(em, true)}</div>`).join("")
+      ? muted.sort((a, b) => a.localeCompare(b)).map(em => { const mp = mutedProfilesMap[em]; const hd = handleOf(em, mutedProfilesMap); return `<div class="row">${avatarFor(em, mutedProfilesMap)}<div class="grow"><b>${esc((mp && mp.displayName) || (myProfile && myProfile._mutedNames && myProfile._mutedNames[em]) || hd || em.split("@")[0])}</b>${hd ? `<small>${esc(hd)}</small>` : ""}</div>${mutedBtnHTML(em, true)}</div>`; }).join("")
       : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>🔕 Muted</b> to stop their post alerts here.</p>`;
     wireMuteButtons(el);
   };
   paintMutedList();
   loadProfiles().then(mp => {
     try {
+      mutedProfilesMap = mp || {};
       const names = {};
       mutedSetOf(myProfile).forEach(em => { if (mp[em] && mp[em].displayName) names[em] = mp[em].displayName; });
       if (myProfile) myProfile._mutedNames = names;
@@ -5503,8 +5526,8 @@ function openProfileMenu() {
    · Avatar accent — the initials bubble. By default it FOLLOWS the app
      accent; hand-pick anything and it locks ("Locked — tap to follow app").
    · Notifications — the five bell types (same map Edit profile writes).
-   · Display & behaviour — reduce motion, compact posts, hide emails on
-     bylines, two-tap delete confirms, default tab on your profile.
+   · Display & behaviour — reduce motion, compact posts, two-tap delete
+     confirms, default tab on your profile. (Emails always hidden.)
    Every control saves straight to users/{email} and applies live. */
 /* v30.6: Settings is a CENTRED POPUP again — over whatever page you are
    on, dismissed with Close / Escape / backdrop tap, and the page under
@@ -5558,7 +5581,6 @@ function openSettingsPop() {
       <div class="setsec">Display &amp; behaviour</div>
       ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
       ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
-      ${tgl("hideEmails", "Hide emails on posts", "Bylines show @handle names instead of raw email addresses.", sp.hideEmails)}
       ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
@@ -5768,8 +5790,16 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.24";
+const APP_VERSION = "v30.9.25";
 const WHATS_NEW = [
+{
+  "version": "v30.9.25 - Friends counter on profiles, emails hidden everywhere",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Friends count, right next to followers.</b> Every profile line now reads like X followers · Y following · Z friends. The friends number is a plain counter — not clickable — counted live from your actual friends list, so it is always exact (Ember included, like everyone else).",
+    "<b>Emails are hidden everywhere, and the setting is gone.</b> Post bylines, comments, friend/search rows, follower lists, the profile preview pill and admin rows now show your display name and @handle — never your email address. The old “Hide emails on posts” toggle in Settings has been removed because there is nothing left to switch: emails stay private for good, used only behind the scenes to find people by @handle and add them as friends."
+  ]
+},
 {
   "version": "v30.9.24 - Every post's time shows, no exceptions",
   "date": "15 Dec 2026",
@@ -7696,7 +7726,7 @@ function renderFriends() {
         : pendingOut ? `<span class="badge pending">Request sent</span>`
         : `<button class="small hot" data-add="${esc(em)}">Add friend</button>`;
       return `<div class="row">${avatarHTML(u, u.displayName || em)}
-        <div class="grow"><b>${nameLink(em, profiles)}</b>${(u.displayName && u.displayName !== em) ? `<small>${esc(em)}</small>` : ""}</div><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a>${btn}</div>`;
+        <div class="grow"><b>${nameLink(em, profiles)}</b>${handleOf(em, profiles) ? `<small>${esc(handleOf(em, profiles))}</small>` : ""}</div><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a>${btn}</div>`;
     }).join("");
     out.querySelectorAll("[data-add]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       const other = b.dataset.add;
@@ -7761,7 +7791,7 @@ function renderMyProfilePage() {
         <a class="button" href="#/notes"><button>Notes</button></a>
       </div>
       <div class="pf-followline">
-        <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowingMine">— following</button></span>
+        <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowingMine">— following</button><span class="dotsep">·</span><span id="fcFriendsMine">— friends</span></span>
         <span id="pfFollowMuteSlot"></span>
       </div>
       ${profileSectionsHTML(email, true)}
@@ -7780,6 +7810,8 @@ function renderMyProfilePage() {
       const c = await followCounts(email);
       const f = $("#fcFollowersMine"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
       const g = $("#fcFollowingMine"); if (g) g.textContent = `${c.following} following`;
+      /* v30.9.25: friends counter — display only, deliberately not a button. */
+      paintFriendCount(email, "#fcFriendsMine");
       const slot = $("#pfFollowMuteSlot");
       if (slot) {
         /* v21: no mute toggles on your OWN profile (you can't mute yourself,
@@ -8032,7 +8064,7 @@ function wireProfileSections(target, opts = {}) {
   if (isMine) {
     const fl = document.querySelector("[data-followlist]");
     if (fl) {
-      const row = (em, kind) => `<div class="followrow">${avatarLink(em, profiles)}<div class="grow"><b>${nameLink(em, profiles)}</b><small>${esc(em)}</small></div><span class="badge">${kind}</span><a class="button" href="${esc(profileHref(em))}" style="text-decoration:none"><button class="small" type="button">View</button></a></div>`;
+      const row = (em, kind) => `<div class="followrow">${avatarLink(em, profiles)}<div class="grow"><b>${nameLink(em, profiles)}</b>${handleOf(em, profiles) ? `<small>${esc(handleOf(em, profiles))}</small>` : ""}</div><span class="badge">${kind}</span><a class="button" href="${esc(profileHref(em))}" style="text-decoration:none"><button class="small" type="button">View</button></a></div>`;
       const renderFollowList = (followers, following) => {
         if (!followers.length && !following.length) { fl.innerHTML = `<div class="empty">No followers yet — share your profile so people can find and follow you. When someone follows you, it shows here (and in your 🔔 bell).</div>`; return; }
         fl.innerHTML =
@@ -8097,7 +8129,7 @@ function renderPublicProfile(rawEmail) {
           <span>${esc(tagTextOf(pr, target).toLowerCase())}</span>
         </div>
         <div class="pf-followline">
-          <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button></span>
+          <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button><span class="dotsep">·</span><span id="fcFriends">— friends</span></span>
           <span id="followSlot"><span class="note" style="margin:0">…</span></span>
         </div>
         <!-- v27: same fix as my profile — .pf-actions pads correctly in-page. -->
@@ -8788,7 +8820,7 @@ function renderNotes(openId = null) {
       await ensureNoteProfiles();
       const hits = Object.values(noteProfiles).filter(u => u.email !== email && (((u.displayName || "").toLowerCase().includes(q)) || ((u.email || "").toLowerCase().includes(q)))).slice(0, 6);
       if (!hits.length) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
-      sugEl.innerHTML = hits.map(u => { const em = (u.email || "").toLowerCase(); return `<button type="button" class="s-row" data-pick="${esc(em)}">${avatarHTML(u, u.displayName || em, "sm")}<span style="min-width:0"><b>${esc(u.displayName || em)}</b><small>${esc(em)}</small></span></button>`; }).join("");
+      sugEl.innerHTML = hits.map(u => { const em = (u.email || "").toLowerCase(); const hd = handleOf(em, noteProfiles); return `<button type="button" class="s-row" data-pick="${esc(em)}">${avatarHTML(u, u.displayName || em, "sm")}<span style="min-width:0"><b>${esc(u.displayName || em)}</b>${hd ? `<small>${esc(hd)}</small>` : ""}</span></button>`; }).join("");
       sugEl.style.display = "";
       sugEl.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => doShare(b.dataset.pick));
     };
@@ -8941,7 +8973,7 @@ function renderAdmin() {
     const verified = Object.entries(vProfiles).filter(([, p]) => p && p.verified === true)
       .map(([em, p]) => ({ em, p })).sort((a, b) => normName(a.p.displayName || a.em).localeCompare(normName(b.p.displayName || b.em)));
     vList.innerHTML = verified.length ? verified.map(({ em, p }) => `<div class="row">${avatarHTML(p, p.displayName || em)}
-      <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b><small>${esc(em)}</small></div>
+      <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b>${handleOf(em, { [em]: p }) ? `<small>${esc(handleOf(em, { [em]: p }))}</small>` : ""}</div>
       <button class="small" data-unverify="${esc(em)}">Remove tick</button></div>`).join("")
       : '<div class="empty">Nobody is verified yet. Use the search above.</div>';
     vList.querySelectorAll("[data-unverify]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
@@ -8975,7 +9007,7 @@ function renderAdmin() {
          admin editing their own doc to move the tick; regular members
          still can't grant themselves one. */
       return `<div class="row">${avatarHTML(p, p.displayName || em)}
-        <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b><small>${esc(em)}</small>${p.verifiedBy ? `<small>verified by ${esc(p.verifiedBy)}</small>` : ""}</div>
+        <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b>${handleOf(em, { [em]: p }) ? `<small>${esc(handleOf(em, { [em]: p }))}</small>` : ""}${p.verifiedBy ? `<small>verified by ${esc(displayLabel(p.verifiedBy, {}))}</small>` : ""}</div>
         ${isV
           ? `<button class="small" data-unverify2="${esc(em)}">Remove tick</button>`
           : `<button class="small hot" data-verify="${esc(em)}">Verify ✓</button>`}</div>`;

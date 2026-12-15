@@ -1,3 +1,11 @@
+# SONG POOL v30.9.25 - setup & update
+
+**What's new in v30.9.25 (friends counter + emails hidden everywhere):**
+- **Friends counter next to followers/following.** Every profile line now reads "N followers · N following · N friends". The friends number is a plain counter, not clickable, counted live from the friends subcollection - always exact, Ember included.
+- **Emails hidden everywhere; the setting is gone.** Post bylines, comments, friend/search rows, follower lists, the Edit-profile preview pill and admin rows now show display name + @handle only - never a raw email. The old "Hide emails on posts" Settings toggle is removed for good: addresses are used only behind the scenes to find people by @handle.
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool`, hard-refresh Ctrl+Shift+R. No Firebase rules publish needed (friends reads already ride the existing approved-read rule).
+- **Test:** open your profile and any other person's profile - the line ends with a friends count; post bylines and comments show @handles, no emails anywhere; Settings no longer has a Hide emails toggle.
+
 # SONG POOL v30.9.24 — setup & update
 
 **What's new in v30.9.24 (the last blank times filled):**
