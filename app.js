@@ -3229,6 +3229,27 @@ function displayReshareCount(post) {
 }
 /* Ids whose legacy reshares are still being resolved — never double-run. */
 const legacyCountInFlight = new Set();
+/* v30.9.20: one session-cached load of EVERY reshare doc. The on-screen
+   pool alone misses reshares that live on another page (e.g. mdnight
+   viewing Ember's profile: mdnight's reshare doc sits on mdnight's own
+   profile, so this page's derived count was still 0). Loading all
+   reshare docs once per session makes every view derive the truth. */
+let allResharesLoaded30920 = false;
+let allResharesLoading30920 = null;
+function ensureAllResharesLoaded() {
+  if (allResharesLoaded30920) return Promise.resolve();
+  if (allResharesLoading30920) return allResharesLoading30920;
+  allResharesLoading30920 = getDocs(query(collection(db, "posts"), where("kind", "==", "reshare")))
+    .then(snap => {
+      snap.docs.forEach(d => {
+        if (!postRefs.has(d.id)) postRefs.set(d.id, { id: d.id, ...d.data() });
+      });
+      allResharesLoaded30920 = true;
+    })
+    .catch(() => {})
+    .finally(() => { allResharesLoading30920 = null; });
+  return allResharesLoading30920;
+}
 function healReshareCountsIn(rootEl) {
   try {
     if (!rootEl || !rootEl.querySelectorAll || typeof postRefs === "undefined") return;
@@ -3260,9 +3281,17 @@ function healReshareCountsIn(rootEl) {
         }
       });
     };
-    if (!legacy.length) { finish(); return; }
+    /* v30.9.20: finish runs ONCE, after the one-time all-reshares load —
+       so derived counts see reshares that live on other pages too. */
+    let finished30920 = false;
+    const finishOnce = () => {
+      if (finished30920) return;
+      finished30920 = true;
+      ensureAllResharesLoaded().then(() => finish()).catch(() => finish());
+    };
+    if (!legacy.length) { finishOnce(); return; }
     const pending = legacy.filter(p => !legacyCountInFlight.has(p.id));
-    if (!pending.length) { finish(); return; }
+    if (!pending.length) { finishOnce(); return; }
     pending.forEach(p => legacyCountInFlight.add(p.id));
     Promise.all(pending.map(p => resolveLegacyOriginalId(p.reshareOf, null).catch(() => "")))
       .then(results => {
@@ -3271,9 +3300,9 @@ function healReshareCountsIn(rootEl) {
           legacyCountInFlight.delete(p.id);
           if (origId && p.reshareOf && !p.reshareOf.postId) p.reshareOf.postId = origId;
         });
-        finish();
+        finishOnce();
       })
-      .catch(() => { pending.forEach(p => legacyCountInFlight.delete(p.id)); finish(); });
+      .catch(() => { pending.forEach(p => legacyCountInFlight.delete(p.id)); finishOnce(); });
   } catch (_) {}
 }
 function hydrateReshareCountsIn(rootEl) { healReshareCountsIn(rootEl); }
@@ -5514,8 +5543,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.20";
+const APP_VERSION = "v30.9.21";
 const WHATS_NEW = [
+{
+  "version": "v30.9.21 - Reshare counts read from every corner of the site",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Reshare counts now see reshares made anywhere.</b> Viewing someone else’s post only counted reshares visible on that page — your own reshare of Ember’s post lives on YOUR profile, so it never showed. The app now loads every reshare once per session and derives the number from all of them, so RESHARED always shows its true count wherever you look."
+  ]
+},
 {
   "version": "v30.9.20 - Reshare counts tell the truth, your accent lives on your profile, login screen back to green",
   "date": "15 Dec 2026",
