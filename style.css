@@ -680,6 +680,11 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .composer .c-row input[type="text"],.composer .c-row select{flex:1;min-width:170px}
 .composer audio{width:100%;margin-top:9px}
 .postcard{border:1px solid var(--line);border-radius:var(--radius);background:rgba(242,242,233,.02);padding:16px 18px;margin-bottom:14px}
+ /* v30.9.26: profile post lists are flex columns so a pin can jump a card to
+    the top LIVE (order:-1) without a page reload. Cards keep their own
+    margin-bottom rhythm; width:100% keeps them full-bleed as block cards. */
+ [data-postlist]{display:flex;flex-direction:column}
+ [data-postlist] > .postcard{width:100%}
 .postcard .p-author{display:flex;gap:11px;align-items:center}
 .postcard .p-author .grow{flex:1;min-width:0}
 .postcard .p-author small{display:block;color:var(--mute);font-size:11.5px;margin-top:2px}

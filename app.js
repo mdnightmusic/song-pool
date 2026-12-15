@@ -3626,6 +3626,24 @@ function wirePostCards(rootEl, profiles, repaint) {
       await updateDoc(doc(db, "users", email), { pinnedPostId: nextPin30923, updatedAt: serverTimestamp() });
       if (myProfile) myProfile.pinnedPostId = nextPin30923;
       if (myProfRef30923) myProfRef30923.pinnedPostId = nextPin30923;
+      /* v30.9.26: LIVE re-sort. The pin lives on the PROFILE doc, but the
+         profile-posts listener only fires on POST changes — so until now the
+         repaint re-rendered in the old order and pinning only "took" after a
+         refresh. Re-sort the owner's post cards in the DOM right away (live
+         on my own profile page AND on my public profile when others view it:
+         the cards carry data-post and the data-postlist container is found
+         either way). Repaints then rebuild + rewire as usual. */
+      document.querySelectorAll("[data-postlist]").forEach(list30926 => {
+        list30926.querySelectorAll(".postcard[data-post]").forEach(card30926 => {
+          card30926.style.order = (nextPin30923 && String(card30926.getAttribute("data-post")) === String(nextPin30923)) ? "-1" : "";
+        });
+        /* belt-and-braces: physically move the pinned card first too, so the
+           order holds even before the flex rule paints a frame. */
+        if (nextPin30923) {
+          const pinCard30926 = list30926.querySelector(`.postcard[data-post="${CSS.escape(String(nextPin30923))}"]`);
+          if (pinCard30926 && list30926.firstElementChild !== pinCard30926) list30926.insertBefore(pinCard30926, list30926.firstElementChild);
+        }
+      });
       toast(nextPin30923 ? "Pinned to your profile." : "Unpinned.");
       if (repaint) repaint();
     } catch (err) { toast(errText(err), true); }
@@ -5790,8 +5808,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.25";
+const APP_VERSION = "v30.9.26";
 const WHATS_NEW = [
+{
+  "version": "v30.9.26 - Pins jump to the top instantly, no refresh",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Pinning is live now.</b> Tap PIN on one of your posts and it moves to the top of your profile on the spot — no page refresh, no waiting. Unpinning drops it back into date order just as fast. (The pin always saved correctly; it was the re-sort that needed the page reload — that is fixed.)"
+  ]
+},
 {
   "version": "v30.9.25 - Friends counter on profiles, emails hidden everywhere",
   "date": "15 Dec 2026",
