@@ -639,7 +639,7 @@ service cloud.firestore {
       // Toggle likes only: the like button changes `likes` and nothing else.
       allow update: if approved()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(["likes", "reshareCount"]);
+             .hasOnly(["likes", "reshareCount", "createdAt"]); // v30.9.24: createdAt joins for the missing-stamp repair (author lane below also requires author==me)
       // v30.9.22: deletion cascades. The project's owner may delete its feed
       // post and reshares of it when deleting the project itself, and the
       // post's author may delete reshares OF their post when deleting it.

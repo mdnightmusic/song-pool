@@ -1,3 +1,10 @@
+# SONG POOL v30.9.24 — setup & update
+
+**What's new in v30.9.24 (the last blank times filled):**
+- v30.9.23's clock reads every timestamp shape, but two posts (Ember's quick v30.9.21/v30.9.22 thoughts) had NO stamp stored at all. Your own profile now repairs any of your posts missing a readable createdAt the moment you open it (restamped via the author lane; backup _t/updatedAt respected when present). Ember's two posts were restamped to this evening in the same pass from her signed-in session.
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool`, hard-refresh Ctrl+Shift+R. **Publish `firestore.rules` once** (adds `createdAt` to the post author-update lane — the repair lane). Until published, the formatter ladder still works for everything stamped; only the missing-stamp repair waits on publish.
+- **Test:** Ember's profile — all three posts show times (intro "9 hours ago" style ladder, the two thoughts their evening times).
+
 # SONG POOL v30.9.23 — setup & update
 
 **What's new in v30.9.23 (Ember friends everyone, pin a post, times that always show):**

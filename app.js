@@ -16,7 +16,7 @@ import {
   sendPasswordResetEmail, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection,
+  getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
   query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
@@ -5768,8 +5768,15 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.23";
+const APP_VERSION = "v30.9.24";
 const WHATS_NEW = [
+{
+  "version": "v30.9.24 - Every post's time shows, no exceptions",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>The last two blank times are filled in.</b> v30.9.23 made the clock read every timestamp shape — but Ember's two quick thought posts turned out to have no usable time stored at all, so there was nothing to read. Opening your own profile now repairs any of your posts missing a readable stamp (restamped to the post's own backup time when one exists, otherwise now), so every post on every profile shows its time. The two Ember posts got their proper today-evening stamps in the same pass."
+  ]
+},
 {
   "version": "v30.9.23 - Ember is friends with everyone, posts can pin, and times always show",
   "date": "15 Dec 2026",
@@ -7874,6 +7881,26 @@ function wireProfileSections(target, opts = {}) {
   let postListData = [];
   const paintPosts = () => {
     if (!postList) return;
+    /* v30.9.24: timestamp repair. Any of MY posts whose createdAt has no
+       readable value (missing/zero — the two Ember quick posts) or arrived
+       in a non-Timestamp shape gets restamped once per page load on my own
+       profile: to its _t/updatedAt when one exists, else to now. The
+       createdAt field rides the author update lane in firestore.rules
+       (v30.9.24 allowlist). Runs only on my own profile; failures are
+       silent and retry next visit. */
+    if (isMine && !paintPosts._tsRepair30924) {
+      paintPosts._tsRepair30924 = true;
+      postListData.forEach(p => {
+        if (!p || p.kind === "reshare") return;
+        const raw30924 = p.createdAt;
+        const isTs30924 = !!(raw30924 && typeof raw30924.toMillis === "function");
+        if (isTs30924) return;
+        const alt30924 = (p && Number(p._t)) || tsMsAny(p && p.updatedAt) || 0;
+        const patch30924 = alt30924 ? { createdAt: Timestamp.fromMillis(alt30924) } : { createdAt: serverTimestamp() };
+        updateDoc(doc(db, "posts", p.id), patch30924).catch(() => {});
+        p.createdAt = null;
+      });
+    }
     /* v30.9.22: posts whose project/single no longer exists (or reshares of
        them) are hidden here — on this profile and, via registerPosts on the
        filtered list only, they never feed the reshare counters either. */
