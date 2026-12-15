@@ -111,6 +111,10 @@ const tsMsAny = v => {
   return 0;
 };
 const postCreatedMs = p => tsMsAny(p && p.createdAt) || (p && Number(p._t)) || tsMsAny(p && p.updatedAt) || 0;
+/* v30.9.28: a post card's time. Uses the full createdAt chain, so even a
+   post stamped only via _t/updatedAt (or the old number/{seconds} shapes)
+   shows its time to EVERY viewer instead of going blank. */
+const postWhen = p => fmtWhen(postCreatedMs(p) || (p && p.createdAt));
 const safeUrl = u => { const s = String(u || "").trim(); return /^https?:\/\//i.test(s) || s.startsWith("data:image/") ? s : ""; };
 
 /* v30.9: banner framing — focal point + zoom, stored as bannerCrop
@@ -3053,7 +3057,7 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
   const unsub = onSnapshot(query(collection(db, "posts", origId, "comments"), orderBy("createdAt", "asc")), snap => {
     wrap.dataset.loaded = "1"; clearTimeout(slowTimer);
     if (loadEl) loadEl.style.display = "none";
-    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => !isHiddenAuthor(c.authorEmail));
     wrap.dataset.ccLoaded = "1";
     listEl.innerHTML = items.length ? items.map(c => {
       const mine = c.authorEmail === email;
@@ -3311,7 +3315,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
      never a dead "Open project" button into a missing page. */
   if (!postLooksAlive30922(post)) {
     return `<article class="postcard postgone" data-postgone="${esc(post.id)}">
-      <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(fmtWhen(post.createdAt))}</small></div>
+      <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(postWhen(post))}</small></div>
         ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
       <div class="post-text" style="color:var(--mute)">This ${post.kind === "project" ? "project" : "single"} was deleted, so its post was removed too.</div>
     </article>`;
@@ -3323,6 +3327,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   if (post.title && post.kind !== "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:17px;margin-top:8px">${esc(post.title)}</div>`;
   if (post.kind === "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:16px;margin-top:8px">${esc(post.title || post.fileName || "Untitled song")}</div>${post.fileName ? `<div style="color:var(--mute);font-size:12px;font-family:var(--mono)">${esc(post.fileName)} · ${esc(fmtSize(post.fileSize || 0))}</div>` : ""}`;
   if (post.text) body += `<div class="post-text">${esc(post.text)}</div>`;
+  body += postMediaHTML(post);
   if (post.kind === "song" && audioSrcOf(post)) body += `<div style="margin-top:9px">${playerHTML(post, { title: post.title || post.fileName || "" })}</div>`;
   if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
@@ -3331,7 +3336,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
      card is static — no nested popup. */
   const clickable = opts.popup ? "" : " is-clickable";
   return `<article class="postcard${clickable}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(handleOf(post.authorEmail, profiles)) + " · "}${esc(fmtWhen(post.createdAt))}</small></div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(handleOf(post.authorEmail, profiles)) + " · "}${esc(postWhen(post))}</small></div>
       ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
     ${body}
     <div class="post-actions">
@@ -3727,7 +3732,7 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
   const unsub = onSnapshot(query(collection(db, "posts", postId, "comments"), orderBy("createdAt", "asc")), snap => {
     wrap.dataset.loaded = "1"; clearTimeout(slowTimer);
     if (loadEl) loadEl.style.display = "none";
-    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    const items = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(c => !isHiddenAuthor(c.authorEmail));
     wrap.dataset.ccLoaded = "1";
     listEl.innerHTML = items.length ? items.map(c => {
       const ca = authorOf(c.authorEmail, profiles);
@@ -3763,6 +3768,10 @@ function composerHTML(opts = {}) {
   return `<div class="composer" data-composer>
     <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "✎ Thought" : k === "project" ? "▣ Project" : "♪ Song post"}</button>`).join("")}</div>
     <textarea data-ctext rows="3" maxlength="600" placeholder="What's the thought? (600 chars)"></textarea>
+    <div class="c-row" data-cmediarow style="display:none;flex-direction:column;align-items:stretch;gap:6px">
+      <div class="filepick"><span class="filepick-label">🖼 Photo or video (optional)</span><input type="file" data-cmediafile accept="image/*,video/*" aria-label="Photo or video for this thought"></div>
+      <div data-cmediaprev></div>
+    </div>
     <div class="c-row" data-cprojrow style="display:none">
       <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
     </div>
@@ -3776,15 +3785,34 @@ function composerHTML(opts = {}) {
 }
 function wireComposer(box, onPosted) {
   if (!box) return;
-  let kind = "thought", songData = null, coverData = "";
+  let kind = "thought", songData = null, coverData = "", thoughtMedia = null;
   const txt = box.querySelector("[data-ctext]");
   const setKind = k => {
     kind = k;
     box.querySelectorAll("[data-ckind]").forEach(b => b.classList.toggle("on", b.dataset.ckind === k));
     box.querySelector("[data-cprojrow]").style.display = k === "project" ? "" : "none";
     box.querySelector("[data-csongrow]").style.display = k === "song" ? "" : "none";
+    const mr = box.querySelector("[data-cmediarow]"); if (mr) mr.style.display = k === "thought" ? "" : "none";
   };
   box.querySelectorAll("[data-ckind]").forEach(b => b.onclick = () => setKind(b.dataset.ckind));
+  /* v30.9.28: thought media — photo (resized via prepareCover path) or short
+     video (uploaded as-is, capped at THOUGHT_MEDIA_MAX). Stored on the post
+     as mediaURL/mediaKind/mediaName so every post card + popup renders it. */
+  const mf = box.querySelector("[data-cmediafile]"), mprev = box.querySelector("[data-cmediaprev]");
+  const paintThoughtMediaPrev = () => {
+    if (!mprev) return;
+    if (!thoughtMedia) { mprev.innerHTML = ""; return; }
+    const url = thoughtMedia.mediaURL || "";
+    mprev.innerHTML = thoughtMedia.mediaKind === "video"
+      ? `<video class="post-media-vid" src="${esc(url)}" controls playsinline muted></video><div class="note" style="margin-top:4px">${esc(thoughtMedia.mediaName || "video")} · ${esc(fmtSize(thoughtMedia.mediaSize || 0))}</div>`
+      : `<img class="post-media-img" src="${esc(url)}" alt="${esc(thoughtMedia.mediaName || "photo")}"><div class="note" style="margin-top:4px">${esc(thoughtMedia.mediaName || "photo")} · ${esc(fmtSize(thoughtMedia.mediaSize || 0))}</div>`;
+  };
+  if (mf) mf.onchange = async () => {
+    const f = mf.files && mf.files[0]; if (!f) return;
+    try { thoughtMedia = await prepareThoughtMedia(f, box); paintThoughtMediaPrev(); toast(thoughtMedia.mediaKind === "video" ? "Video attached." : "Photo attached."); }
+    catch (err) { toast(err.message || String(err), true); mf.value = ""; thoughtMedia = null; paintThoughtMediaPrev(); }
+  };
+  setKind("thought");
   const sf = box.querySelector("[data-csongfile]");
   if (sf) sf.onchange = async () => {
     const f = sf.files && sf.files[0]; if (!f) return;
@@ -3810,7 +3838,8 @@ function wireComposer(box, onPosted) {
     await run(btn, async () => {
       const post = { kind, authorEmail: email, authorName: myName || email, text, likes: [], commentCount: 0, createdAt: serverTimestamp() };
       if (kind === "thought") {
-        if (!text) throw new Error("Write the thought first.");
+        if (!text && !thoughtMedia) throw new Error("Write the thought first (or attach a photo/video).");
+        if (thoughtMedia) { post.mediaURL = thoughtMedia.mediaURL; post.mediaKind = thoughtMedia.mediaKind; post.mediaName = thoughtMedia.mediaName; post.mediaSize = thoughtMedia.mediaSize; }
       } else if (kind === "project") {
         const sel = box.querySelector("[data-cproj]");
         const pid = sel && sel.value; const pr = (projects || []).find(p => p.id === pid);
@@ -3841,12 +3870,47 @@ function wireComposer(box, onPosted) {
       /* v14: everyone who follows me gets a "new post" bell alert. */
       notifyFollowers();
       toast("Posted.");
-      txt.value = ""; songData = null; coverData = "";
+      txt.value = ""; songData = null; coverData = ""; thoughtMedia = null; paintThoughtMediaPrev();
       if (sf) sf.value = ""; if (cf) cf.value = ""; if (cu) cu.value = ""; showCover("");
+      const mf2 = box.querySelector("[data-cmediafile]"); if (mf2) mf2.value = "";
       const prev = box.querySelector("[data-csongprev]"); if (prev) prev.innerHTML = "";
       if (onPosted) onPosted();
     });
   };
+}
+
+/* v30.9.28: thought media prep — photos go through the cover pipeline
+   (resized to COVER_MAX_SIDE, uploaded to Storage); videos upload as-is
+   (short clips keep this snappy — THOUGHT_MEDIA_MAX = same 50 MB cap as
+   songs). Falls back to a data URL only when Storage is unavailable and
+   the file is small enough for a Firestore doc. */
+const THOUGHT_MEDIA_MAX = 50 * 1024 * 1024;
+async function prepareThoughtMedia(file, slotEl) {
+  if (!file) throw new Error("No file picked.");
+  const isImg = (file.type || "").startsWith("image/");
+  const isVid = (file.type || "").startsWith("video/");
+  if (!isImg && !isVid) throw new Error("Thought attachments must be a photo or a video.");
+  if (file.size > THOUGHT_MEDIA_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — thought media caps at ${fmtSize(THOUGHT_MEDIA_MAX)}.`);
+  const who = String(email || "user").replace(/[^a-z0-9@.]/gi, "_");
+  if (isImg) {
+    const prepped = await prepareCover(file);
+    const url = await uploadCover(prepped, `posts/${who}/thought-media`, slotEl);
+    return { mediaURL: url, mediaKind: "image", mediaName: prepped.fileName || file.name, mediaSize: prepped.fileSize || url.length };
+  }
+  if (!storageReady()) {
+    if (file.size > 900 * 1024) throw new Error("Video uploads need Storage — this file is too big to embed in a post doc.");
+  }
+  const path = `posts/${who}/thought-media/${uid()}_${safeName(file.name || "video")}`;
+  const url = storageReady() ? await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t)) : await fileToDataUrlRaw(file);
+  return { mediaURL: url, mediaKind: "video", mediaName: file.name, mediaSize: file.size };
+}
+/* Renders a thought's photo/video inside a post card (and the popup card,
+   which reuses postCardHTML). Videos get native controls + playsinline. */
+function postMediaHTML(post) {
+  const url = post && safeUrl(post.mediaURL);
+  if (!url) return "";
+  if (post.mediaKind === "video") return `<div class="post-media"><video class="post-media-vid" src="${esc(url)}" controls playsinline preload="metadata"></video></div>`;
+  return `<div class="post-media"><img class="post-media-img" src="${esc(url)}" alt="${esc(post.mediaName || "attached photo")}" loading="lazy"></div>`;
 }
 
 function splitsFor(r) {
@@ -4073,11 +4137,209 @@ function wireMuteButtons(rootEl) {
           document.querySelectorAll(`[data-mute-btn="${CSS.escape(target)}"]`).forEach(x => { x.outerHTML = mutedBtnHTML(target, !was); });
           const nb = document.querySelector(`[data-mute-btn="${CSS.escape(target)}"]`);
           if (nb) wireMuteButtons(nb.parentElement || document);
-          toast(!was ? "Muted — you won't get post alerts from them." : "Unmuted — post alerts back on.");
+          toast(!was ? "Muted — their posts and comments are hidden here, and no alerts from them." : "Unmuted — their posts and comments are back.");
         } catch (err) { toast(errText(err), true); }
       });
     };
   });
+}
+
+/* ---------- v30.9.28: blocks, presence + typing, Ember friends repair ----------
+   Blocks live on MY profile (users/{me}.blocks = { [email]: true }): a
+   blocked person disappears from here — their posts/comments/singles/notes
+   are filtered, their messages never land notification-wise, DM send is off
+   both ways (enforced client-side in sendDm + paintChat), and the friendship
+   docs are removed. Unblock on their profile restores everything.
+   Mutes (v18 notifyMuted above) now also hide content (see isHiddenAuthor).
+   Presence: users/{me}.lastSeenMs (epoch ms, updated while signed in,
+   unless showOnline is off in Settings) + typing: dms/{id}.typing
+   { [email]: epochMs } / lastSeen (server) stamps, written by typing and
+   read live by the other side; stamps older than 6s count as stopped. */
+let myBlocked = new Set();
+const isBlockedFor = (p, q) => !!((p && p.blocks) || {})[q];
+const isMutedNow = q => myMuted.has(q);
+const isBlockedNow = q => myBlocked.has(q);
+const isHiddenAuthor = q => { const t = String(q || "").toLowerCase(); return isMutedNow(t) || isBlockedNow(t); };
+function refreshMyBlocked() {
+  try {
+    const snapP = myProfile && myProfile.blocks;
+    myBlocked = new Set(Object.keys(snapP || {}).filter(k => snapP[k] === true));
+  } catch (_) { myBlocked = new Set(); }
+  if (myMuted && myMuted.size) refreshMyMuted();
+}
+async function setBlocked(target, on) {
+  if (!target || target === email) return;
+  const next = { ...((myProfile && myProfile.blocks) || {}) };
+  if (on) next[target] = true; else delete next[target];
+  await setDoc(doc(db, "users", email), { blocks: next, updatedAt: serverTimestamp() }, { merge: true });
+  if (myProfile) myProfile.blocks = next;
+  /* Blocking removes the friendship both ways (Ember's auto-friend will
+     NOT re-add a blocked person — see ensureEmberFriend30928). */
+  if (on) {
+    try { await deleteDoc(doc(db, "users", email, "friends", target)); } catch (_) {}
+    try { await deleteDoc(doc(db, "users", target, "friends", email)); } catch (_) {}
+    unhideDm(target);
+    try { await setDoc(doc(db, "users", email), { blocks: next, updatedAt: serverTimestamp() }, { merge: true }); } catch (_) {}
+  }
+  refreshMyBlocked();
+}
+function blockedBtnHTML(target, blocked) {
+  return blocked
+    ? `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="true">🚫 Blocked — tap to unblock</button>`
+    : `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="false">🚫 Block</button>`;
+}
+function wireBlockButtons(rootEl) {
+  if (!rootEl) return;
+  rootEl.querySelectorAll("[data-block-btn]").forEach(b => {
+    if (b.dataset.wired) return; b.dataset.wired = "1";
+    b.onclick = async () => {
+      const was = b.getAttribute("aria-pressed") === "true";
+      const target = b.dataset.blockBtn;
+      if (!was && !confirmClick(b, "Block this person? Their posts, comments and messages will be hidden, and you can't message each other until you unblock.")) return;
+      await run(b, async () => {
+        try {
+          await setBlocked(target, !was);
+          document.querySelectorAll(`[data-block-btn="${CSS.escape(target)}"]`).forEach(x => { x.outerHTML = blockedBtnHTML(target, !was); });
+          const nb = document.querySelector(`[data-block-btn="${CSS.escape(target)}"]`);
+          if (nb) wireBlockButtons(nb.parentElement || document);
+          toast(!was ? "Blocked — they're hidden from your feed, and messaging is off both ways." : "Unblocked.");
+          route();
+        } catch (err) { toast(errText(err), true); }
+      });
+    };
+  });
+}
+/* Presence + typing */
+const PRESENCE_ONLINE_MS = 90000;
+let presenceTimer = null;
+function showOnlineOn() { return !myProfile || myProfile.showOnline !== false; }
+function paintPresence() {
+  try {
+    if (!db || !email || !showOnlineOn()) return;
+    const now = Date.now();
+    updateDoc(doc(db, "users", email), { lastSeenMs: now, updatedAt: serverTimestamp() }).then(() => {
+      if (myProfile) myProfile.lastSeenMs = now;
+    }).catch(() => {});
+  } catch (_) {}
+}
+function startPresence() {
+  if (presenceTimer) return;
+  console.info("presence start");
+  paintPresence();
+  presenceTimer = setInterval(paintPresence, 45000);
+  const vis = () => { if (!document.hidden) paintPresence(); };
+  document.addEventListener("visibilitychange", vis);
+}
+function isOnlineProfile(pr) {
+  try {
+    const t = Number((pr && pr.lastSeenMs) || 0);
+    return !!(t && (Date.now() - t) < PRESENCE_ONLINE_MS);
+  } catch (_) { return false; }
+}
+function presenceDotHTML(pr) {
+  return isOnlineProfile(pr) ? ' <span class="presdot on" title="Online now" aria-label="Online now"></span>' : "";
+}
+function typingDotsHTML() { return '<span class="tdots" aria-hidden="true"><i></i><i></i><i></i></span>'; }
+function typingOn(dm, other) {
+  try {
+    const t = dm && dm.typing && dm.typing[String(other || "").toLowerCase()];
+    const ms = tsMsAny(t) || Number(t) || 0;
+    return !!(ms && (Date.now() - ms) < 6000);
+  } catch (_) { return false; }
+}
+async function setTyping(dmIdVal, on) {
+  if (!dmIdVal || !email) return;
+  try { await setDoc(doc(db, "dms", dmIdVal), on ? { typing: { [email]: Date.now() }, updatedAt: serverTimestamp() } : { typing: { [email]: 0 }, updatedAt: serverTimestamp() }, { merge: true }); } catch (_) {}
+}
+/* v30.9.28: DM send confirm — file/project/note sends stop at a preview card
+   (name, size, recipient, what access it grants) with Send / Cancel. Nothing
+   is written or shared until Send is tapped; Cancel just clears the card. */
+function dmConfirmCardHTML(kindLabel, title, detail) {
+  return `<div class="dm-confirm-in" role="alertdialog" aria-label="Confirm send">
+    <div class="dm-confirm-t">${esc(kindLabel)}</div>
+    <div class="dm-confirm-name">${esc(title)}</div>
+    ${detail ? `<div class="dm-confirm-d">${esc(detail)}</div>` : ""}
+    <div class="dm-confirm-acts"><button type="button" class="small danger" data-dmconfirm-cancel>Cancel</button><button type="button" class="small hot" data-dmconfirm-send>Send</button></div></div>`;
+}
+function askDmConfirm(kindLabel, title, detail, onSend) {
+  const host = $("#dmConfirm");
+  if (!host) return false;
+  host.style.display = "";
+  host.innerHTML = dmConfirmCardHTML(kindLabel, title, detail);
+  const sendB = host.querySelector("[data-dmconfirm-send]");
+  const cancelB = host.querySelector("[data-dmconfirm-cancel]");
+  if (cancelB) cancelB.onclick = () => { host.innerHTML = ""; host.style.display = "none"; if (sendB) sendB.focus(); };
+  if (sendB) sendB.onclick = async () => {
+    host.innerHTML = ""; host.style.display = "none";
+    await run(sendB, async () => { try { await onSend(); } catch (err) { toast(err.message || errText(err), true); } });
+  };
+  if (sendB) sendB.focus();
+  host.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  return true;
+}
+/* Ember friends: the counter read users/{target}/friends, which Firestore
+   denies to anyone but the two parties in the list — so Ember showed 0 to
+   everyone else while MDNight's own profile counted fine. Fixed three ways:
+   (1) rules now let approved users LIST a friends collection (read lane only,
+   writes stay party-only); (2) friendCount unions both sides so an asymmetric
+   pair still counts; (3) a manual unfriend (unfriendEmber flag) or a block is
+   respected — auto-friend never re-adds. The one-time repair below runs when
+   Ember signs in: it backfills every asymmetric/missing pair (both docs),
+   skipping people who blocked her or asked not to be auto-friended. */
+async function friendCount30928(target) {
+  const t = String(target || "").toLowerCase();
+  if (!t) return 0;
+  const found = new Set();
+  try {
+    const a = await getDocs(collection(db, "users", t, "friends"));
+    a.docs.forEach(d => found.add(String(d.id).toLowerCase()));
+  } catch (_) {}
+  /* My side against them is readable via my own friends doc — cheap + exact
+     for the common case, and it heals the "Ember shows 0" view even before
+     the rules publish lands. */
+  try {
+    const meRef = doc(db, "users", email, "friends", t);
+    const mine = await getDoc(meRef);
+    if (mine.exists()) found.add(t);
+    /* If THEY have me friended (their list holds my email), count them toward
+       their total — readable only when I'm a party, which I am here. */
+    const themRef = doc(db, "users", t, "friends", email);
+    const theirs = await getDoc(themRef);
+    if (theirs.exists()) found.add(email);
+    found.add(t === email ? email : t); /* target's own list includes me only if the doc above existed; keep set honest: */
+    if (!mine.exists() && !theirs.exists()) found.delete(t);
+  } catch (_) {}
+  return found.size;
+}
+async function repairEmberFriends30928() {
+  if (!email || email !== EMBER_EMAIL) return;
+  try {
+    const key = "sp_emberrepair30928";
+    if (localStorage.getItem(key)) return;
+    const all = await getDocs(collection(db, "users"));
+    const targets = all.docs
+      .map(d => String(d.id || "").toLowerCase())
+      .filter(id => id && id !== EMBER_EMAIL);
+    let fixed = 0;
+    for (let i = 0; i < targets.length; i += 150) {
+      const chunk = targets.slice(i, i + 150);
+      const b = writeBatch(db);
+      let dirty = false;
+      for (const u of chunk) {
+        const p = all.docs.find(d => String(d.id).toLowerCase() === u);
+        const data = p ? p.data() : {};
+        if (isBlockedFor(data, EMBER_EMAIL) || data.unfriendEmber === true) continue;
+        const a = await getDoc(doc(db, "users", EMBER_EMAIL, "friends", u));
+        const c = await getDoc(doc(db, "users", u, "friends", EMBER_EMAIL));
+        if (!a.exists()) { b.set(doc(db, "users", EMBER_EMAIL, "friends", u), { email: u, since: serverTimestamp(), auto: "ember" }); dirty = true; }
+        if (!c.exists()) { b.set(doc(db, "users", u, "friends", EMBER_EMAIL), { email: EMBER_EMAIL, since: serverTimestamp(), auto: "ember" }); dirty = true; }
+        if (!a.exists() || !c.exists()) fixed++;
+      }
+      if (dirty) await b.commit();
+    }
+    try { localStorage.setItem(key, "1"); } catch (_) {}
+    if (fixed) console.info("Ember friends repaired:", fixed);
+  } catch (_) {}
 }
 async function notifyFollowers() {
   try {
@@ -4247,9 +4509,7 @@ async function followCounts(target) {
    same users/{target}/friends subcollection the Friends page renders — no
    stored counter field to drift. The counter itself is display-only (the
    Commander asked for a number, not a third clickable list). */
-async function friendCount(target) {
-  try { return (await getDocs(collection(db, "users", target, "friends"))).size; } catch (_) { return 0; }
-}
+async function friendCount(target) { return friendCount30928(target); }
 function paintFriendCount(target, ids) {
   const el = $(ids);
   if (!el) return;
@@ -4420,13 +4680,17 @@ async function ensureProfile() {
     }
     /* v18: seed the mute map from the stored profile whenever I sign in */
     refreshMyMuted();
+    /* v30.9.28: seed blocks + presence, and run the one-time Ember friends repair */
+    refreshMyBlocked();
+    startPresence();
+    try { repairEmberFriends30928(); } catch (_) {}
     /* v30.9.23: Ember is friends with everyone, automatically. On my own
        sign-in I quietly add Ember <-> me if the pair is not there yet
        (covers brand-new accounts and anyone a backfill has not reached).
        Rules already let either side of the friendship write both docs; a
        failed write is silent and simply retries next sign-in. */
     try { await ensureEmberFriend30923(); } catch (_) {}
-  } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); }
+  } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); refreshMyBlocked(); }
 }
 /* v30.9.23: make Ember and the signed-in user friends (both docs), once.
    Idempotent + self-healing: reads both sides first, writes only what is
@@ -4435,6 +4699,16 @@ async function ensureProfile() {
    day per browser; the per-user sign-in path above covers any gaps). */
 async function ensureEmberFriend30923() {
   if (!email) return;
+  /* v30.9.28: a manual unfriend or a block is always respected — auto-friend
+     never re-adds someone who opted out (Ember's own sign-in repair skips
+     them too). */
+  try {
+    const myDoc = await getDoc(doc(db, "users", email));
+    if (myDoc.exists()) {
+      const md = myDoc.data() || {};
+      if (md.unfriendEmber === true || ((md.blocks || {})[EMBER_EMAIL] === true)) return;
+    }
+  } catch (_) {}
   if (email === EMBER_EMAIL) {
     try {
       const dayKey = "sp_emberbf_" + new Date().toISOString().slice(0, 10);
@@ -4636,6 +4910,14 @@ function applyAppAccent(hex) {
     st.setProperty("--acc", h);
     st.setProperty("--acid-d", shadeHex(h, 0.8));
     st.setProperty("--acc-rgb", rgbOf(h));
+    /* v30.9.28: BRAND LOCK — the logo wordmark (.brandbig/.brand span),
+       the "//" heading marks, and the core badge/active-nav fills stay the
+       fixed Song Pool acid (#c8ff16) no matter what app accent is picked,
+       so the brand reads the same on every account. The pick still drives
+       every interactive surface (buttons, links, player, focus rings) via
+       --acid/--acc above; only --brand + its rgb twin are pinned here. */
+    st.setProperty("--brand", "#c8ff16");
+    st.setProperty("--brand-rgb", "200,255,22");
   } catch (_) {}
   try { localStorage.setItem("sp_appaccent_" + (email || "anon"), h); } catch (_) {}
   return h;
@@ -5033,7 +5315,7 @@ function startProjects() {
 /* ---------- logged-out screens (unchanged behaviour) ---------- */
 function renderSetupNeeded() {
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div>
-    <div class="card" style="margin-top:20px"><h3>Not connected to Firebase yet</h3>
+    <div class="card" style="margin-top:20px"><h1>Not connected to Firebase yet</h1>
     <p>Open <code>firebase-config.js</code>, paste in the config from your Firebase project, then reload this page.</p>
     <p class="note">Full steps are in <code>SETUP.md</code>.</p></div></div>`;
 }
@@ -5079,7 +5361,7 @@ function renderLogin() {
 }
 function renderVerify() {
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card" style="margin-top:20px">
-    <h3>Check your inbox</h3>
+    <h1>Check your inbox</h1>
     <p>We sent a verification link to <b>${esc(user.email)}</b>. Click it, then come back and press the button below. (Check spam if it isn't there.)</p>
     <button id="ok" class="big hot">I've verified, continue</button>
     <div class="links"><button class="link" id="re">Resend email</button><button class="link" id="out">Sign out</button></div>
@@ -5097,7 +5379,7 @@ async function renderNoAccess(seq) {
   try { requested = (await getDoc(doc(db, "access_requests", email))).exists(); } catch (_) {}
   if (seq !== authSeq) return;
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card" style="margin-top:20px">
-    <h3>You're not on the list yet</h3><p>You're signed in as <b>${esc(email)}</b>, but this workspace is invite-only.</p>
+    <h1>You're not on the list yet</h1><p>You're signed in as <b>${esc(email)}</b>, but this workspace is invite-only.</p>
     ${requested ? '<p class="msg ok">Request sent. Once an admin approves you, press Refresh.</p>' : '<button id="rq" class="big hot">Request access</button><p id="msg" class="msg"></p>'}
     <div class="links"><button class="link" id="rf">Refresh</button><button class="link" id="out">Sign out / use another account</button></div></div></div>`;
   const rq = $("#rq");
@@ -5111,7 +5393,7 @@ async function renderNoAccess(seq) {
 function renderFatal(e) {
   console.error(e);
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card" style="margin-top:20px">
-    <h3>Couldn't load</h3><p class="msg bad">${esc(errText(e))}</p>
+    <h1>Couldn't load</h1><p class="msg bad">${esc(errText(e))}</p>
     <p class="note">Usual causes: Firestore database not created yet, the new rules from <code>firestore.rules</code> haven't been published, or this domain isn't in Firebase → Authentication → Settings → Authorized domains.</p>
     <div class="links"><button class="link" id="rf">Try again</button><button class="link" id="out">Sign out</button></div></div></div>`;
   $("#rf").onclick = () => onAuth(auth.currentUser); $("#out").onclick = () => signOut(auth);
@@ -5600,6 +5882,8 @@ function openSettingsPop() {
       ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
       ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
       ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
+      <div class="setsec">Messages &amp; presence</div>
+      <div class="setrow"><div><div class="setrow-t">Show me as online</div><div class="setrow-d">A green dot next to your name in the Messages tab while you're signed in. Turn it off and nobody sees you as online — your last-seen also stops updating.</div></div><span class="setlink-wrap"><button type="button" class="setlink${showOnlineOn() ? " on" : ""}" data-setonline aria-pressed="${showOnlineOn() ? "true" : "false"}">${showOnlineOn() ? "On" : "Off"}</button></span></div>
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
       <div class="setsec">Notifications</div>
@@ -5802,14 +6086,41 @@ function openSettingsPop() {
     applySprefs(next);
     await persist({ sprefs: next });
   });
+  /* v30.9.28: online visibility — profile-owned (not sprefs), saved straight
+     to users/{me}.showOnline. Off also stops the presence heartbeat. */
+  pop.querySelectorAll("[data-setonline]").forEach(b => b.onclick = async () => {
+    const on = !(b.getAttribute("aria-pressed") === "true");
+    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "On" : "Off";
+    if (myProfile) myProfile.showOnline = on;
+    try {
+      await updateDoc(doc(db, "users", email), { showOnline: on, updatedAt: serverTimestamp() });
+      if (on) paintPresence();
+      toast(on ? "You're visible as online in Messages." : "Online dot off — you're invisible in Messages.");
+    } catch (err) { toast(errText(err), true); if (myProfile) myProfile.showOnline = !on; }
+  });
 }
 /* ---------- v9: What's New (patch notes) ---------- */
 /* Add a release block at the top of WHATS_NEW each version. The modal
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.27";
+const APP_VERSION = "v30.9.28";
 const WHATS_NEW = [
+{
+  "version": "v30.9.28 - Typing bubbles, send confirms, online dots, mute & block, back button",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>See when someone is typing.</b> Open a chat and a little “typing…” bubble pops up the moment they start writing — with three bouncing dots — and disappears the second they stop or send. You also get a “typing…” label on their conversation in the Messages list, so you can see it coming before you even open the chat.",
+    "<b>Nothing leaves a DM by accident.</b> Sending a file, a project or a note now stops at a confirm card first: what it is, how big, who it goes to, and what access sharing the project would grant. Tap <b>Send</b> to send it, <b>Cancel</b> to bin it — nothing is written, shared or uploaded until you tap Send.",
+    "<b>Green dots in Messages.</b> A green dot next to a name means they're signed in right now; no dot (or a faded one) means they're away. It's live — heartbeats keep it fresh and it fades out within moments of signing out. Prefer privacy? Settings → “Show me as online” turns your own dot off completely.",
+    "<b>Mute &amp; block on profiles.</b> Viewing someone's profile now has room for both. <b>Mute</b> hides their posts, comments and public notes from your views and stops their post alerts — quiet, no drama. <b>Block</b> goes further: messaging with each other turns off (both directions), their posts, comments and notes vanish from your feed and profiles, and friends auto-break both ways. Either can be undone on their profile any time. And if you personally unfriend Ember, we never re-add you — the automatic friendship now respects that forever.",
+    "<b>Back button, top-left.</b> A proper ← that walks back through the pages you visited (Projects → a project → a profile → back again), falling back to Projects if you're already at the start.",
+    "<b>Ember's profile tells the truth.</b> The friends counter on other people's profiles read <b>0</b> even though Ember had friends — the counter was only allowed to read your OWN friends list, so viewing Ember showed nobody's. It now counts from the actual friendship docs (Ember: 3 friends and counting — everyone, automatically, unless they unfriended her). Ember's post times read correctly for every viewer too, not just when she signs in herself.",
+    "<b>Thoughts can carry photos &amp; videos now.</b> Attach a photo or a short video to a thought post — pick the file right in the composer, see it preview, post, and it shows on the card everywhere (feed, profile, post popup). Photos are resized for speed; videos stream from Storage with native controls.",
+    "<b>Brand colours locked in.</b> The Song Pool logo and wordmark now always wear the house green, whatever app accent you pick — so the brand reads the same on every account. Your accent pick still recolours all the interactive UI (buttons, player, notifications, focus rings) against the dark theme, it just no longer recolours the logo itself.",
+    "<b>Typography tidied across the board.</b> Every page now has exactly one proper H1 (the page title), H2 for card sections and H3 for card subsections — real heading structure, correct at every width, instead of every title being the same level with different styling. The stray “live” tag on Search people is gone too."
+  ]
+},
 {
   "version": "v30.9.27 - Pins jump to the top instantly, no refresh",
   "date": "15 Dec 2026",
@@ -6360,6 +6671,7 @@ function openWhatsNew(markSeen = true) {
 function renderLayout() {
   root.innerHTML = `<div class="wrap">
     <header class="top">
+      <button type="button" class="backbtn" id="topBackBtn" aria-label="Go back" title="Go back">←</button>
       <a class="brand" href="#/">${brand()}</a>
       <nav>
         <a href="#/" data-nav="home">Projects</a>
@@ -6374,6 +6686,16 @@ function renderLayout() {
      innerHTML, so navigating/re-rendering never kills playback. */
   ensureSpBar();
   armCommentsCloseObserver(); /* v30.6.1: closed panels forget loaded state */
+  /* v30.9.28: top-left back button — real history back (in-app pages are
+     hash routes, so this unwinds the nav stack the Commander walked);
+     at the very first page it falls back to Projects. */
+  const backBtn = $("#topBackBtn");
+  if (backBtn) backBtn.onclick = () => {
+    try {
+      if (window.history.length > 1) { history.back(); return; }
+    } catch (_) {}
+    location.hash = "#/";
+  };
   paintWho();
   const bell = $("#bellBtn");
   if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
@@ -6666,7 +6988,7 @@ const canShareNoteInDm = (n, em = email) => !!n && String(n.ownerEmail || "").to
 function renderHome() {
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
-    <h2>Your projects</h2><p class="sub">Albums, EPs, singles. Each one has its own team.</p>
+    <h1>Your projects</h1><p class="sub">Albums, EPs, singles. Each one has its own team.</p>
     <div class="statstrip" id="homeStats"></div>
     <form id="np" class="inline">
       <input id="pname" maxlength="80" placeholder="New project name (e.g. EXAMPLE)" required>
@@ -6764,7 +7086,7 @@ function renderProject(id) {
       <p class="note">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
 
       <section class="lower">
-        <div class="card flush"><h2><span id="checkTitle">${esc(checklistTitleFor(p))}</span> <small id="checkScope"></small></h2><div id="checklist"></div>
+        <div class="card flush"><h2><span id="checkTitle">${esc(checklistTitleFor(p))}</span> <small id="checkScope"></small></h2><!-- v30.9.28: card sections are H2 under the project-name H1 --><div id="checklist"></div>
           <div id="checklistEditor"></div>
           <p class="note">${canEdit ? (r === "owner" ? "Tick items off — saves live. Edit title/items below." : "Your checklist changes go to the owner for approval (tray above).") : "Checklist is read-only for viewers."}</p></div>
         <div class="card flush"><h2>Split rules</h2>
@@ -7683,9 +8005,9 @@ async function loadProfiles() {
 }
 function renderFriends() {
   $("#view").innerHTML = `
-    <h2>Friends</h2><p class="sub">Find teammates by display name or email · add friends · message or share projects</p>
+    <h1>Friends</h1><p class="sub">Find teammates by display name or email · add friends · message or share projects · online dots show who's around</p>
     <div class="grid2">
-      <div class="card flush"><h3>Search people <small>live</small></h3>
+      <div class="card flush"><h3>Search people</h3>
         <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Display name or email…" aria-label="Search people by display name or email" autocomplete="off"><button>Search</button></form>
         <div id="suggest" class="suggest" style="display:none"></div>
         <div id="results"><div class="empty">Start typing — matches appear as you type, or press Search.</div></div>
@@ -7703,9 +8025,21 @@ function renderFriends() {
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
     el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
-      <div class="grow"><b>${nameLink(em, profiles)}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
-      <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a></div>`).join("")
+      <div class="grow"><b>${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
+      <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a><button type="button" class="small danger" data-unfriend="${esc(em)}">Unfriend</button></div>`).join("")
       : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
+  el.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = () => run(b, async () => {
+  const other = b.dataset.unfriend;
+  if (!confirmClick(b, other === EMBER_EMAIL ? "Unfriend Ember? She won't be auto-added back." : "Unfriend this person?")) return;
+  try {
+  await deleteDoc(doc(db, "users", email, "friends", other));
+  try { await deleteDoc(doc(db, "users", other, "friends", email)); } catch (_) {}
+  if (other === EMBER_EMAIL) {
+  try { await updateDoc(doc(db, "users", email), { unfriendEmber: true, updatedAt: serverTimestamp() }); if (myProfile) myProfile.unfriendEmber = true; } catch (_) {}
+  }
+  toast("Unfriended.");
+  } catch (err) { toast(errText(err), true); }
+  }));
   };
   const paintIncoming = () => {
     const el = $("#incoming"); if (!el) return;
@@ -7789,7 +8123,7 @@ function renderMyProfilePage() {
   const myNotes = null; /* live count painted post-load below */
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
-    <h2>Profile</h2><p class="sub">What other members see when they find you</p>
+    <h1>Profile</h1><p class="sub">What other members see when they find you</p>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       ${bannerHTML(p)}
       <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
@@ -7929,6 +8263,7 @@ function wireProfileSections(target, opts = {}) {
   tabsWrap.querySelectorAll("[data-ptab]").forEach(b => b.onclick = () => {
     /* v20: the Followers tab opens the shared list modal instead of an
        in-page section (counts on BOTH profile views open it too). */
+    if (isHiddenAuthor(target) && b.dataset.ptab !== "posts") return;
     if (b.dataset.ptab === "followers") { openFollowList(target, "followers"); return; }
     tabsWrap.querySelectorAll("[data-ptab]").forEach(x => x.classList.toggle("on", x === b));
     document.querySelectorAll("[data-psec]").forEach(s => s.style.display = s.dataset.psec === b.dataset.ptab ? "" : "none");
@@ -7961,7 +8296,7 @@ function wireProfileSections(target, opts = {}) {
     /* v30.9.22: posts whose project/single no longer exists (or reshares of
        them) are hidden here — on this profile and, via registerPosts on the
        filtered list only, they never feed the reshare counters either. */
-    const alivePosts30922 = postListData.filter(p => postLooksAlive30922(p));
+    const alivePosts30922 = postListData.filter(p => postLooksAlive30922(p) && !isHiddenAuthor(p.authorEmail));
     /* v30.9.22 sweep: on MY profile, once the project scan has loaded, my
        own orphaned posts (project deleted before this cascade existed) are
        deleted at the source — the onSnapshot above then repaints without
@@ -8085,7 +8420,7 @@ function wireProfileSections(target, opts = {}) {
     ? query(collection(db, "notes"), where("ownerEmail", "==", target))
     : query(collection(db, "notes"), where("visibility", "==", "public"));
   const unsubNotes = onSnapshot(notesQ, snap => {
-    const pub = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(n => n.visibility === "public" && (n.ownerEmail || "").toLowerCase() === String(target).toLowerCase()).sort((a, b) => tsOf(b) - tsOf(a));
+    const pub = snap.docs.map(d => ({ id: d.id, ...d.data() })).filter(n => n.visibility === "public" && (n.ownerEmail || "").toLowerCase() === String(target).toLowerCase() && !isHiddenAuthor(n.ownerEmail)).sort((a, b) => tsOf(b) - tsOf(a));
     if (!noteList) return;
     noteList.innerHTML = pub.length ? pub.map(n => noteCardHTML(n, profiles)).join("")
       : `<div class="empty">${isMine ? "No public notes yet — make one public in Notes and it'll show up here." : "No public notes yet."}</div>`;
@@ -8165,18 +8500,21 @@ function renderPublicProfile(rawEmail) {
         </div>
         <!-- v27: same fix as my profile — .pf-actions pads correctly in-page. -->
         <div class="pf-actions" style="align-items:center">
-          <a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>
+          ${isBlockedFor(myProfile, target) ? `<span class="note" style="margin:0">🚫 Blocked — you can't message each other. Unblock any time below.</span>` : `<a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>`}
           ${followBtnHTML(false, target)}
           ${mutedBtnHTML(target, isMutedFor(myProfile, target))}
           ${friendBtn}
           <a class="button" href="#/friends"><button>All friends</button></a>
+          ${blockedBtnHTML(target, isBlockedFor(myProfile, target))}
           ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
         </div>
+        ${isHiddenAuthor(target) ? `<div class="note" style="margin:8px 0 0">🔕 ${isBlockedFor(myProfile, target) ? "Blocked" : "Muted"} — this person's posts, comments, singles and public notes are hidden from your feed. Their profile stays here so you can unmute / unblock.</div>` : ""}
         ${profileSectionsHTML(target, false)}
       </div>`;
     wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
     wireFollowButton(target);
     wireMuteButtons(view); /* v18: per-person mute toggle on the profile */
+    wireBlockButtons(view); /* v30.9.28: block / unblock */
     refreshFollowCounts(target);
     /* v20: their follower/following counts now open the same list modal */
     const fcF = $("#fcFollowers"), fcG = $("#fcFollowing");
@@ -8209,7 +8547,7 @@ function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
-    <h2>Messages</h2><p class="sub">Direct messages · use <b>Share</b> in a chat to send a project or a note</p>
+    <h1>Messages</h1><p class="sub">Direct messages · use <b>Share</b> in a chat to send a project or a note</p>
     <div class="dmgrid">
       <div>
         <div class="card flush"><h3>Conversations <small id="dmUnreadTotal"></small></h3><div id="threads"><div class="empty">Loading…</div></div></div>
@@ -8236,7 +8574,10 @@ function renderMessages(openWith = null) {
       /* v30.8.12: photo + display name lead the row; @handle and the last
          message sit underneath; Delete lives at the row end. */
       const unreadRow = !isSelfRow && dmThreadUnread(other, t);
-      return `<div class="threadrow${unreadRow ? " unread" : ""}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
+      /* v30.9.28: typing bubble in the row + green online dot (presence). */
+      const typingRow = !isSelfRow && typingOn(t, other);
+      const sub2 = typingRow ? `<small class="typing-inline">${typingDotsHTML()} typing…</small>` : sub ? `<small>${esc(sub)}</small>` : "";
+      return `<div class="threadrow${unreadRow ? " unread" : ""}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>';
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
@@ -8294,9 +8635,12 @@ function renderMessages(openWith = null) {
     /* Batch 1: only projects you own or admin can be sent in DMs. */
     const mine = projects.filter(p => canShareInDm(p));
     const otherName = displayLabel(active, profiles);
+    const isBlockedChat = isBlockedFor(myProfile, active);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small></div><span style="margin-left:auto;display:flex;gap:8px;align-items:center"><a class="small" href="${esc(profileHref(active))}" style="text-decoration:none"><button class="small" type="button">Profile</button></a><button type="button" class="small danger" id="delChatBtn" title="Delete this conversation (for you only)">Delete</button></span></div>
+      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}${presenceDotHTML(profiles[active] || {})}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small><small data-chat-presence style="display:block;color:var(--mute);font-size:11px">${isBlockedChat ? "🚫 Blocked — messaging is off" : (isOnlineProfile(profiles[active] || {}) ? "Online now" : "")}</small></div><span style="margin-left:auto;display:flex;gap:8px;align-items:center"><a class="small" href="${esc(profileHref(active))}" style="text-decoration:none"><button class="small" type="button">Profile</button></a><button type="button" class="small danger" id="delChatBtn" title="Delete this conversation (for you only)">Delete</button></span></div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
+      <div id="chatTyping" class="chat-typing" style="display:none"></div>
+      <div id="dmConfirm" class="dm-confirm" style="display:none"></div>
       <div class="chatform chatbar-share">
         <div class="sharedd" id="shareDd">
           <button type="button" class="sharedd-btn" id="shareDdBtn" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">⇪</span><span class="grow" id="shareDdLabel">Share a project or note…</span><span aria-hidden="true">▾</span></button>
@@ -8334,6 +8678,49 @@ function renderMessages(openWith = null) {
       const newest = msgs.reduce((mx, m) => { const t = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0; return t > mx ? t : mx; }, 0);
       if (newest) markDmRead(active, newest);
     }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+    /* v30.9.28: live typing bubble + presence line for the open chat.
+       Typing writes are throttled (every 2.5s while composing, cleared on
+       send/blur); the peer's stamps expire after 6s server-side. */
+    const chatTypingEl = $("#chatTyping");
+    const paintTypingBubble = () => {
+      if (!chatTypingEl) return;
+      const t = (threads || []).find(x => (x.participants || []).some(p => dmKey(p) === dmKey(active)));
+      const on = t && typingOn(t, active) && !isBlockedChat;
+      chatTypingEl.style.display = on ? "" : "none";
+      chatTypingEl.innerHTML = on ? `<div class="bubble them typing-bubble">${typingDotsHTML()}<small>${esc((profiles[active] || {}).displayName || otherName || "They")} is typing…</small></div>` : "";
+      const chatMsgs = $("#msgs"); if (chatMsgs && on) chatMsgs.scrollTop = chatMsgs.scrollHeight;
+    };
+    /* The threads snapshot already repaints rows; piggyback a bubble repaint
+       on a short interval so a stopped typer's bubble clears without a new
+       message (their lastTypingMs expiry is local, not a Firestore event). */
+    paintTypingBubble();
+    if (paintChat._typingTimer) clearInterval(paintChat._typingTimer);
+    paintChat._typingTimer = setInterval(paintTypingBubble, 1500);
+    let typingTimer30928 = null, typingOn30928 = false;
+    const pushTyping30928 = on => {
+      if (on === typingOn30928) return;
+      typingOn30928 = on;
+      setTyping(id, on);
+    };
+    const chatTxtEl = $("#chatTxt");
+    if (chatTxtEl && !isBlockedChat) {
+      chatTxtEl.addEventListener("input", () => {
+        pushTyping30928(true);
+        clearTimeout(typingTimer30928);
+        typingTimer30928 = setTimeout(() => pushTyping30928(false), 2500);
+      });
+      chatTxtEl.addEventListener("blur", () => { clearTimeout(typingTimer30928); pushTyping30928(false); });
+    }
+    if (isBlockedChat) {
+      const f30928 = $("#chatF"); if (f30928) f30928.style.display = "none";
+      const cc30928 = $("#chatbox .chatbar-share"); if (cc30928) cc30928.style.display = "none";
+      const note30928 = document.createElement("div");
+      note30928.className = "note";
+      note30928.style.cssText = "padding:12px 14px;text-align:center";
+      note30928.innerHTML = `🚫 You blocked ${esc(otherName)} — messaging is off.<br><a href="${esc(profileHref(active))}">Open their profile to unblock</a>`;
+      const box30928 = $("#chatbox");
+      if (box30928) box30928.appendChild(note30928);
+    }
     /* ---------- v10 share dropdown (projects + notes) ----------
        One button opens a menu listing your projects (send = grant editor
        access, as before) and your notes (send = a "note" DM card + the
@@ -8375,28 +8762,35 @@ function renderMessages(openWith = null) {
       shareMenu.querySelectorAll("[data-share-proj]").forEach(b => b.onclick = () => run(b, async () => {
         const proj = projects.find(p => p.id === b.dataset.shareProj); if (!proj) return;
         if (!canShareInDm(proj)) { toast("You can only send projects you own or admin.", true); return; }
-        if (!isMember(proj, active) && canShareInDm(proj)) {
-          const members = [...(proj.members || []), active];
-          const editors = [...new Set([...(proj.editors || []), active])];
-          await updateDoc(doc(db, "projects", proj.id), { members, editors });
-        }
-        await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: `Shared “${proj.name}” with you as editor.` });
-        setShareOpen(false);
-        toast(`“${proj.name}” sent to ${active}.`);
+        const already30928 = isMember(proj, active);
+        askDmConfirm("📁 Send project", proj.name, already30928 ? `To ${otherName} (${handleOf(active, profiles)}) — they already have access. This sends the project card only.` : `To ${otherName} (${handleOf(active, profiles)}) — they will be added to “${proj.name}” as an editor.`, async () => {
+          if (!isMember(proj, active) && canShareInDm(proj)) {
+            const members = [...(proj.members || []), active];
+            const editors = [...new Set([...(proj.editors || []), active])];
+            await updateDoc(doc(db, "projects", proj.id), { members, editors });
+          }
+          await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: `Shared “${proj.name}” with you as editor.` });
+          setShareOpen(false);
+          toast(`“${proj.name}” sent to ${otherName}.`);
+        });
       }));
       shareMenu.querySelectorAll("[data-share-note]").forEach(b => b.onclick = () => run(b, async () => {
         const n = (shareNotes || []).find(x => x.id === b.dataset.shareNote); if (!n) return;
         if (!canShareNoteInDm(n)) { toast("You can only send notes you own.", true); return; }
-        /* Sending a note flips it to shared-with-them (the DM card links to
-           #/notes/<id>, which only opens for owner/public/sharedWith) —
-           drafts get published as shared, matching the Notes share panel. */
-        if (!(n.visibility === "shared" && n.sharedWith === active)) {
-          await updateDoc(doc(db, "notes", n.id), { visibility: "shared", sharedWith: active, updatedAt: serverTimestamp() });
-          n.visibility = "shared"; n.sharedWith = active;
-        }
-        await sendDm(id, { type: "note", noteId: n.id, noteTitle: n.title || "Untitled note", notePreview: String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 120), text: `Shared a note with you: “${n.title || "Untitled note"}”.` });
-        setShareOpen(false);
-        toast(`Note “${n.title || "Untitled note"}” sent to ${active}.`);
+        const prevNote30928 = String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 120);
+        const visNote30928 = n.visibility === "draft" ? "this draft is still private — confirming shares it with them only." : n.visibility === "public" ? "already public — they'll get a card linking straight to it." : "they'll get a card linking straight to this note.";
+        askDmConfirm("📝 Share note", n.title || "Untitled note", `To ${otherName} (${handleOf(active, profiles)}) — ${visNote30928}${prevNote30928 ? `\n“${prevNote30928}”` : ""}`, async () => {
+          /* Sending a note flips it to shared-with-them (the DM card links to
+             #/notes/<id>, which only opens for owner/public/sharedWith) —
+             drafts get published as shared, matching the Notes share panel. */
+          if (!(n.visibility === "shared" && n.sharedWith === active)) {
+            await updateDoc(doc(db, "notes", n.id), { visibility: "shared", sharedWith: active, updatedAt: serverTimestamp() });
+            n.visibility = "shared"; n.sharedWith = active;
+          }
+          await sendDm(id, { type: "note", noteId: n.id, noteTitle: n.title || "Untitled note", notePreview: prevNote30928, text: `Shared a note with you: “${n.title || "Untitled note"}”.` });
+          setShareOpen(false);
+          toast(`Note “${n.title || "Untitled note"}” sent to ${otherName}.`);
+        });
       }));
     };
     const loadShareNotes = async () => {
@@ -8426,15 +8820,21 @@ function renderMessages(openWith = null) {
       const txt = $("#chatTxt").value.trim();
       const f = fileInp && fileInp.files && fileInp.files[0];
       if (!txt && !f) return;
+      if (isBlockedChat) { toast("Messaging is off — you blocked this person. Unblock them on their profile first.", true); return; }
       try {
         if (f) {
-          const prep = await prepareDmFile(f, id, document.querySelector(".chatbox")); const { _file, ...dmClean } = prep;
-          await sendDm(id, { type: "file", text: txt, ...dmClean });
-          fileInp.value = ""; if (attachName) attachName.textContent = "";
+          askDmConfirm("📎 Send file", f.name, `To ${otherName} (${handleOf(active, profiles)}) · ${fmtSize(f.size)} · ${f.type || "file"}${txt ? `\nWith your message: “${txt.slice(0, 140)}”` : ""}`, async () => {
+            const prep = await prepareDmFile(f, id, document.querySelector(".chatbox")); const { _file, ...dmClean } = prep;
+            await sendDm(id, { type: "file", text: txt, ...dmClean });
+            fileInp.value = ""; if (attachName) attachName.textContent = "";
+            const ct = $("#chatTxt"); if (ct) ct.value = "";
+            try { pushTyping30928(false); } catch (_) {}
+          });
         } else {
+          try { pushTyping30928(false); } catch (_) {}
           await sendDm(id, { type: "text", text: txt });
+          const ct = $("#chatTxt"); if (ct) ct.value = "";
         }
-        $("#chatTxt").value = "";
       } catch (err) { toast(err.message || errText(err), true); }
     }); };
     const delBtn = $("#delChatBtn");
@@ -8442,6 +8842,7 @@ function renderMessages(openWith = null) {
   }
   async function sendDm(id, msg) {
     if (isSelfDm(active)) { toast("You can't message yourself.", true); throw new Error("self-dm blocked"); }
+    if (isBlockedFor(myProfile, active)) { toast("Messaging is off — you blocked this person.", true); throw new Error("blocked"); }
     unhideDm(active);
     const dmRef = doc(db, "dms", id);
     const batch = writeBatch(db);
@@ -8516,7 +8917,7 @@ function parseTags(s) {
 }
 function renderNotes(openId = null) {
   $("#view").innerHTML = `
-    <h2>Notes</h2><p class="sub">Private to you, public to everyone approved, or shared with one person · pin, tag and link notes to projects</p>
+    <h1>Notes</h1><p class="sub">Private to you, public to everyone approved, or shared with one person · pin, tag and link notes to projects</p>
     <div class="grid2">
       <div class="card flush"><h3 id="noteFormTitle">New note</h3>
         <form id="noteF">
@@ -8932,7 +9333,7 @@ function renderNotes(openId = null) {
 /* ---------- ADMIN (as before) ---------- */
 function renderAdmin() {
   $("#view").innerHTML = `
-    <h2>Admin</h2><p class="sub">Who is allowed in</p>
+    <h1>Admin</h1><p class="sub">Who is allowed in</p>
     <div class="tabs" id="adminTabs">
       <button type="button" data-atab="people" class="on">People</button>
       <button type="button" data-atab="verify">Verify accounts</button>

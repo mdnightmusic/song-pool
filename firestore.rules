@@ -345,7 +345,12 @@ service cloud.firestore {
       // Friends subcollection: either side of the friendship may write,
       // so accepting a request can mirror the entry onto both profiles.
       match /friends/{other} {
-        allow read, write: if approved() && (em == me() || other == me());
+        // v30.9.28: profiles show a friends COUNT to every viewer, so any
+        // approved user may read a friends list (the app only ever displays
+        // the size). Writes stay limited to the two parties, so nobody can
+        // add or remove someone else's friendships.
+        allow read: if approved();
+        allow write: if approved() && (em == me() || other == me());
       }
 
       // v11: singles published to this profile (audio data URLs in-doc).

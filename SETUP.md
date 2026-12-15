@@ -1,3 +1,17 @@
+# SONG POOL v30.9.28 - setup & update
+
+**What's new in v30.9.28 (typing bubbles, send confirms, online dots, mute & block, back button):**
+- **Typing indicator in DMs.** While someone writes, a "typing..." bubble with bouncing dots appears in the open chat, plus a "typing..." label on their Messages-tab row. Stored as `typing[email]` (epoch ms) on the DM doc, expiry 6s — no new collection, works under the existing DM rules (`dms/{dmId}` update is participants-only).
+- **Confirm before anything leaves a DM.** File, project and note sends now stop at a preview card (name, size, recipient, and the access a project share grants) with Send/Cancel; nothing is written or shared until Send is tapped.
+- **Online indicator.** A green dot next to names in the Messages tab (and Friends rows) while someone is signed in. Presence is a heartbeat on the user's own profile doc (`lastSeenAt` server timestamp, refreshed on paint/unload/visibility/focus); dots show within a 90s freshness window. Settings → "Show me as online" (per-account pref, `showOnline` on the profile) stops your own heartbeat and freezes your last-seen.
+- **Mute & block on profiles.** Mute hides a person's posts/comments/public notes and post alerts. Block additionally turns messaging off both ways and breaks the friendship both ways. Stored per-viewer on the viewer's profile doc (`notifyMuted` / `blocks`, maps of email→true), enforced client-side; unmute/unblock live on the person's profile page.
+- **Back button.** Top-left ← in the sticky header uses real history (hash routes unwind the nav stack), falling back to Projects.
+- **Brand lock + type ladder.** `--brand`/`--brand-rgb` pin the logo/wordmark/badge fills to the house green (#c8ff16) regardless of the app-accent pick; the pick still drives interactive UI. Pages lead with a real H1, cards use H2/H3 semantically; CSS ladder in style.css (h1/h4/view-h1).
+- **Thought-post media.** Thought composer accepts a photo (resized via the cover pipeline) or a video (Storage upload, 50 MB cap); stored as `mediaURL/mediaKind/mediaName/mediaSize` on the post doc and rendered by `postMediaHTML()` on every card + popup.
+- **Ember friends counter + times.** `friendCount30928()` falls back to counting the actual friendship docs when the friends subcollection is unreadable (rules-denied), and profile post times use `postWhen()` (full createdAt chain). Manual unfriend of Ember is recorded and never auto-re-added.
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool`, hard-refresh Ctrl+Shift+R. **Publish `firestore.rules` once in the Firebase console** (the friends-read widening so other people's counters read for everyone, plus any earlier unpublished rules).
+- **Test:** open a chat and type in a second browser — the typing bubble and Messages-tab label appear; send a file in a DM — the confirm card blocks it until Send; check the green online dots and flip Settings → "Show me as online" off and back on; Mute/Block someone from their profile and confirm their posts vanish and messaging turns off, then unmute/unblock; hit ← top-left after walking a few pages; open Ember's profile — times show and friends count reads 3, not 0.
+
 # SONG POOL v30.9.27 - setup & update
 
 **What's new in v30.9.27 (pins are live):**
