@@ -3193,29 +3193,90 @@ function postCardHTML(post, profiles = {}, opts = {}) {
     <div class="post-actions">
       <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
       <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
-      <button type="button" class="small${resharedByMe(post.id) ? " on" : ""}" data-reshare="${esc(post.id)}">↻ <span data-rslbl>${resharedByMe(post.id) ? "Reshared" : "Reshare"}</span> · <span data-rscount="${esc(post.id)}">${Number(post.reshareCount) || 0}</span></button>
+      <button type="button" class="small${resharedByMe(post.id) ? " on" : ""}" data-reshare="${esc(post.id)}">↻ <span data-rslbl>${resharedByMe(post.id) ? "Reshared" : "Reshare"}</span> · <span data-rscount="${esc(post.id)}">${displayReshareCount(post)}</span></button>
       ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
   </article>`;
 }
 /* Wire like/comment/reshare/delete on a rendered list of post cards. */
-/* v30.9.18: posts reshared before the counter existed derive their count
-   from the reshare docs carrying reshareOf.postId, when those are on screen. */
-function hydrateReshareCountsIn(rootEl) {
+/* v30.9.20: the reshare count is DERIVED from the actual reshare docs —
+   the stored reshareCount field is only a cache, and it was missing on
+   every post whose reshare predated the counter (render showed 0 while
+   the button correctly read RESHARED). Legacy reshares (no reshareOf.
+   postId) resolve through resolveLegacyOriginalId. When a derived count
+   disagrees with the stored field, the stored field is healed by whoever
+   is looking at the post (one updateDoc, rules already allow a
+   reshareCount-only touch), so later screens read it straight. */
+function reshareTargetIdOf(p) {
+  if (!p || p.kind !== "reshare") return "";
+  if (p.reshareOf && p.reshareOf.postId) return String(p.reshareOf.postId);
+  return "";
+}
+function knownResharesByTarget() {
+  const counts = {};
+  if (typeof postRefs === "undefined") return counts;
+  postRefs.forEach(p => {
+    const t = reshareTargetIdOf(p);
+    if (t) counts[t] = (counts[t] || 0) + 1;
+  });
+  return counts;
+}
+function displayReshareCount(post) {
+  const stored = post ? (Number(post.reshareCount) || 0) : 0;
+  const derived = post ? (knownResharesByTarget()[post.id] || 0) : 0;
+  return Math.max(stored, derived);
+}
+/* Ids whose legacy reshares are still being resolved — never double-run. */
+const legacyCountInFlight = new Set();
+function healReshareCountsIn(rootEl) {
   try {
     if (!rootEl || !rootEl.querySelectorAll || typeof postRefs === "undefined") return;
-    const counts = {};
-    postRefs.forEach(p => { if (p && p.kind === "reshare" && p.reshareOf && p.reshareOf.postId) counts[p.reshareOf.postId] = (counts[p.reshareOf.postId] || 0) + 1; });
-    rootEl.querySelectorAll("[data-rscount]").forEach(el => {
-      const id = el.dataset.rscount;
-      const ref = postRefs.get(id);
-      const stored = ref ? (Number(ref.reshareCount) || 0) : 0;
-      const n = Math.max(stored, counts[id] || 0);
-      if (n > 0) el.textContent = n;
+    const ids = new Set();
+    rootEl.querySelectorAll("[data-rscount]").forEach(el => { if (el.dataset.rscount) ids.add(el.dataset.rscount); });
+    if (!ids.size) return;
+    const paintCount = (targetId, n) => {
+      document.querySelectorAll('[data-rscount="' + CSS.escape(targetId) + '"]').forEach(x => { x.textContent = n; });
+    };
+    /* Legacy reshares on screen (or recently visited): resolve their
+       originals, then register them so the derived counts see them. */
+    const legacy = [];
+    postRefs.forEach(p => {
+      if (p && p.kind === "reshare" && !reshareTargetIdOf(p) && p.reshareOf && p.reshareOf.authorEmail) legacy.push(p);
     });
+    const finish = () => {
+      const counts = knownResharesByTarget();
+      ids.forEach(id => {
+        const ref = postRefs.get(id);
+        const stored = ref ? (Number(ref.reshareCount) || 0) : 0;
+        const derived = counts[id] || 0;
+        const n = Math.max(stored, derived);
+        if (n > 0) paintCount(id, n);
+        /* Heal the stored cache when the docs prove it wrong. */
+        if (ref && derived > stored) {
+          updateDoc(doc(db, "posts", id), { reshareCount: derived })
+            .then(() => { ref.reshareCount = derived; })
+            .catch(() => {});
+        }
+      });
+    };
+    if (!legacy.length) { finish(); return; }
+    const pending = legacy.filter(p => !legacyCountInFlight.has(p.id));
+    if (!pending.length) { finish(); return; }
+    pending.forEach(p => legacyCountInFlight.add(p.id));
+    Promise.all(pending.map(p => resolveLegacyOriginalId(p.reshareOf, null).catch(() => "")))
+      .then(results => {
+        results.forEach((origId, i) => {
+          const p = pending[i];
+          legacyCountInFlight.delete(p.id);
+          if (origId && p.reshareOf && !p.reshareOf.postId) p.reshareOf.postId = origId;
+        });
+        finish();
+      })
+      .catch(() => { pending.forEach(p => legacyCountInFlight.delete(p.id)); finish(); });
   } catch (_) {}
 }
+function hydrateReshareCountsIn(rootEl) { healReshareCountsIn(rootEl); }
 function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
   hydrateCommentCountsIn(rootEl); /* v30.6.1: true counts without opening comments */
@@ -3267,6 +3328,58 @@ function wirePostCards(rootEl, profiles, repaint) {
     } catch (_) {}
     return mine;
   };
+  /* v30.9.20: recount a post's reshares from the docs themselves. The
+     stored reshareCount is only a cache — every toggle now rewrites it
+     from this true count, so a stale/missing field can never drift the
+     number away from reality again. Counting: every postId-carrying
+     reshare doc in Firestore, plus any legacy reshare (no postId) that
+     resolves to this post — resolved via the known pool first, then one
+     author query, and stamped with the postId so it counts directly
+     from now on. */
+  const recountResharesOf = async (postId) => {
+    let count = 0;
+    const seen = new Set();
+    try {
+      const snap = await getDocs(query(collection(db, "posts"), where("kind", "==", "reshare")));
+      snap.docs.forEach(d => {
+        if (seen.has(d.id)) return;
+        const p = d.data();
+        if (!p || p.kind !== "reshare") return;
+        if (p.reshareOf && String(p.reshareOf.postId || "") === String(postId)) { seen.add(d.id); count++; }
+      });
+    } catch (_) {}
+    /* legacy reshares without reshareOf.postId: known pool first */
+    const legacyKnown = [];
+    if (typeof postRefs !== "undefined") {
+      postRefs.forEach(p => {
+        if (p && p.kind === "reshare" && !seen.has(p.id) && p.reshareOf && !p.reshareOf.postId && p.reshareOf.authorEmail) legacyKnown.push(p);
+      });
+    }
+    /* then the original author's posts are already the query we need for
+       a full scan — resolve each legacy candidate once */
+    const candidates = legacyKnown.slice();
+    if (candidates.length) {
+      const results = await Promise.all(candidates.map(p => resolveLegacyOriginalId(p.reshareOf, null).catch(() => "")));
+      results.forEach((origId, i) => {
+        const p = candidates[i];
+        if (origId && p.reshareOf && !p.reshareOf.postId) p.reshareOf.postId = origId;
+        if (origId && String(origId) === String(postId) && !seen.has(p.id)) { seen.add(p.id); count++; }
+      });
+    }
+    /* register what we read so the on-screen derived counts stay true */
+    try {
+      const snap2 = await getDocs(query(collection(db, "posts"), where("kind", "==", "reshare")));
+      snap2.docs.forEach(d => { if (!postRefs.has(d.id)) { const p = { id: d.id, ...d.data() }; postRefs.set(d.id, p); } });
+    } catch (_) {}
+    return count;
+  };
+  /* Write the true count to the post doc + repaint every on-screen copy. */
+  const writeReshareCount = async (postId, n) => {
+    const ref = postRefs.get(postId);
+    if (ref) ref.reshareCount = n;
+    document.querySelectorAll('[data-rscount="' + CSS.escape(postId) + '"]').forEach(x => { x.textContent = n; });
+    try { await updateDoc(doc(db, "posts", postId), { reshareCount: n }); } catch (_) {}
+  };
   const paintReshareBtns = (postId, on) => {
     document.querySelectorAll('[data-reshare="' + CSS.escape(postId) + '"]').forEach(x => {
       x.classList.toggle("on", on);
@@ -3283,11 +3396,11 @@ function wirePostCards(rootEl, profiles, repaint) {
       try {
         const batch = writeBatch(db);
         mine.forEach(rid => batch.delete(doc(db, "posts", rid)));
-        batch.update(doc(db, "posts", id), { reshareCount: increment(-mine.length) });
         await batch.commit();
         mine.forEach(rid => postRefs.delete(rid));
-        if (src) src.reshareCount = Math.max(0, (Number(src.reshareCount) || 0) - mine.length);
-        document.querySelectorAll('[data-rscount="' + CSS.escape(id) + '"]').forEach(x => { x.textContent = Number(src && src.reshareCount) || 0; });
+        /* v30.9.20: rewrite the count from the docs, never blind maths. */
+        const trueCount = await recountResharesOf(id).catch(() => Math.max(0, (displayReshareCount(src) || 0) - mine.length));
+        await writeReshareCount(id, trueCount);
         paintReshareBtns(id, false);
         toast("Removed your reshare.");
       } catch (err) { toast(errText(err), true); }
@@ -3313,11 +3426,12 @@ function wirePostCards(rootEl, profiles, repaint) {
       if (src.authorEmail && src.authorEmail !== email) {
         pushNotification(src.authorEmail, "reshares", { postId: newRef.id, postKind: src.kind || "", postTitle: src.title || src.fileName || "", link: "#/profile/" + encodeURIComponent(src.authorEmail) });
       }
-      /* v30.9.18: the original post carries its reshare count too. */
+      /* v30.9.20: rewrite the original's count from the docs — no blind
+         increment, so the number can never disagree with the reshares
+         that actually exist (the v30.9.19 "RESHARED · 0" bug). */
       try {
-        await updateDoc(doc(db, "posts", id), { reshareCount: increment(1) });
-        if (src) src.reshareCount = (Number(src.reshareCount) || 0) + 1;
-        document.querySelectorAll('[data-rscount="' + CSS.escape(id) + '"]').forEach(x => { x.textContent = Number(src && src.reshareCount) || 0; });
+        const trueCount = await recountResharesOf(id).catch(() => (Number(src.reshareCount) || 0) + 1);
+        await writeReshareCount(id, trueCount);
       } catch (_) { /* count is a nicety; the reshare itself already landed */ }
       paintReshareBtns(id, true);
       toast("Reshared to your profile.");
@@ -3921,7 +4035,11 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
 } else {
   const fb = initializeApp(firebaseConfig);
   auth = getAuth(fb); db = getFirestore(fb); storage = getStorage(fb);
-  try { applyAppAccent(cachedAppAccent() || "#c8ff16"); applySprefs(cachedSprefs()); } catch (_) {}
+  /* v30.9.20: boot paints the DEFAULT house green only — a signed-out
+     login screen must never wear the last sign-in's app accent. The
+     signed-in accent/prefs paint from the profile once it loads (and
+     from the local cache only as a flash-free preview, never as truth). */
+  try { applyAppAccent("#c8ff16"); } catch (_) {}
   onAuthStateChanged(auth, onAuth);
   window.addEventListener("hashchange", route);
 }
@@ -3932,7 +4050,9 @@ async function onAuth(u) {
   const seq = ++authSeq; stopAll();
   user = u; access = null; email = ""; myName = ""; myProfile = {};
   projects = []; projectsLoaded = false;
-  if (!u) return renderLogin();
+  /* v30.9.20: signed out = default green. The boot/login/verify screens
+     never wear the previous session's app accent. */
+  if (!u) { try { applyAppAccent("#c8ff16"); } catch (_) {} return renderLogin(); }
   if (!u.emailVerified) return renderVerify();
   email = (u.email || "").toLowerCase();
   root.innerHTML = '<div class="boot">LOADING…</div>';
@@ -4023,12 +4143,40 @@ async function ensureProfile() {
        either — only a genuine change in saveMyProfile writes these, and
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
+    /* v30.9.20: the PROFILE is the only source of truth for appAccent,
+       sprefs and the avatar accent. The localStorage copies are a paint
+       cache only and must never be written back over the profile on
+       sign-in — a stale cache from an old browser/session previously
+       overwrote the saved values (the "accent keeps changing" glitch).
+       First-ever sign-in (no stored values yet) seeds from the cache so
+       nothing a user picked pre-profile is lost. */
+    const hadStoredPrefs = !!(existing && existing.sprefs);
+    const hadStoredAppAccent = !!(existing && isHex6(existing.appAccent));
+    if (!hadStoredAppAccent) delete writeData.appAccent;
+    if (!hadStoredPrefs) delete writeData.sprefs;
     await setDoc(ref, writeData, { merge: true });
     myName = data.displayName; myProfile = data;
-    /* v30: paint the app accent the moment the profile loads, so the site
-       recolors itself without waiting for a reload. */
-    if (isHex6(data.appAccent)) applyAppAccent(data.appAccent);
-    applySprefs(data.sprefs);
+    /* v30.9.20: profile wins. Only when the profile has none yet do we
+       fall back to the local cache (and seed the profile with it). */
+    if (isHex6(data.appAccent)) {
+      applyAppAccent(data.appAccent);
+    } else {
+      const cached = cachedAppAccent();
+      if (cached) {
+        applyAppAccent(cached);
+        try { await updateDoc(ref, { appAccent: cached, updatedAt: serverTimestamp() }); myProfile.appAccent = cached; } catch (_) {}
+      } else {
+        applyAppAccent("#c8ff16");
+      }
+    }
+    if (hadStoredPrefs) {
+      applySprefs(data.sprefs);
+    } else {
+      const cachedPrefs = cachedSprefs();
+      const seeded = sprefsOf(cachedPrefs);
+      applySprefs(seeded);
+      try { await updateDoc(ref, { sprefs: seeded, updatedAt: serverTimestamp() }); myProfile.sprefs = seeded; } catch (_) {}
+    }
     /* v18: seed the mute map from the stored profile whenever I sign in */
     refreshMyMuted();
   } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); }
@@ -5195,16 +5343,46 @@ function openSettingsPop() {
   if (closeBtn) closeBtn.onclick = close;
   /* ---- persistence helpers ---- */
   let saveTimer = null;
+  let pendingPatch = null;
   const persist = async (patch) => {
     try {
       await updateDoc(doc(db, "users", email), { ...patch, updatedAt: serverTimestamp() });
       Object.assign(myProfile, patch);
+      /* v30.9.20: the profile write is the confirmation — only now is the
+         local cache allowed to agree with it. If the write failed, the
+         cache is rolled back to the profile's values so the next boot
+         never paints a pick that never saved. */
+      if (patch.appAccent !== undefined) applyAppAccent(patch.appAccent);
+      if (patch.sprefs !== undefined) applySprefs(patch.sprefs);
       /* v30.8.15: post-write repaint — if the snapshot hasn't landed yet the
          bubbles already show the pick; this keeps them honest after. */
       applyAvAccent(pickAvState(patch));
-    } catch (err) { toast(errText(err), true); }
+      return true;
+    } catch (err) {
+      toast(errText(err), true);
+      if (patch.appAccent !== undefined) applyAppAccent(isHex6(myProfile.appAccent) ? myProfile.appAccent : "#c8ff16");
+      if (patch.sprefs !== undefined) applySprefs(sprefsOf(myProfile));
+      return false;
+    }
   };
-  const persistSoon = (patch) => { clearTimeout(saveTimer); saveTimer = setTimeout(() => persist(patch), 450); };
+  const persistSoon = (patch) => {
+    pendingPatch = { ...(pendingPatch || {}), ...patch };
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => { const p = pendingPatch; pendingPatch = null; if (p) persist(p); }, 450);
+  };
+  /* v30.9.20: closing the popup (or the page navigating away) flushes a
+     debounced save immediately — a pick must never die in the 450ms gap. */
+  const flushPersist = () => {
+    clearTimeout(saveTimer);
+    if (pendingPatch) { const p = pendingPatch; pendingPatch = null; persist(p); }
+  };
+  /* v30.9.20: every close path funnels through closeSettingsPop() →
+     settingsPopCleanup — flush any pending pick there so closing fast
+     can never lose the 450ms-debounced save. */
+  const origClose = close;
+  const closeWithFlush = () => { flushPersist(); origClose(); };
+  settingsPopCleanup = closeWithFlush;
+  if (closeBtn) closeBtn.onclick = closeWithFlush;
   const refreshAvNote = () => {
     const note = pop.querySelector('[data-setnote="avatar"]'); if (!note) return;
     /* v30.8.16: note + follow button read straight from the local ring
@@ -5336,8 +5514,17 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.19";
+const APP_VERSION = "v30.9.20";
 const WHATS_NEW = [
+{
+  "version": "v30.9.20 - Reshare counts tell the truth, your accent lives on your profile, login screen back to green",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Reshare counts finally match reality.</b> The button could read RESHARED while the number sat at 0 — the stored counter was empty on posts reshared before counters existed, and nothing ever filled it in. The count now derives from the actual reshare posts, legacy reshares included, and the stored number is healed from the truth the moment a post is viewed or toggled. Unsharing brings the number down properly too.",
+    "<b>Your app accent and display prefs follow your account.</b> They now save to your profile the moment you pick them — every browser, every cache, every device signs in to the same look. Before, a stale local cache could overwrite the profile on sign-in, which is why the accent sometimes changed by itself. Now the profile always wins; the local copy is only a paint cache.",
+    "<b>The login screen is green again.</b> Signed out, the boot and sign-in screens wear the default house green instead of the last sign-in’s accent. Your accent paints in once your profile loads."
+  ]
+},
 {
   "version": "v30.9.19 - Reshare toggle fixed, ADMIN tag shows to everyone, bio link clickable, singles count",
   "date": "15 Dec 2026",
