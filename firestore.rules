@@ -640,8 +640,22 @@ service cloud.firestore {
       allow update: if approved()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(["likes", "reshareCount"]);
+      // v30.9.22: deletion cascades. The project's owner may delete its feed
+      // post and reshares of it when deleting the project itself, and the
+      // post's author may delete reshares OF their post when deleting it.
+      // isProjectOwner needs the project doc alive, so the cascade must run
+      // BEFORE the project doc is deleted (the app does exactly that).
       allow delete: if approved()
-        && resource.data.authorEmail.lower() == me().lower();
+        && (resource.data.authorEmail.lower() == me().lower()
+            || (resource.data.kind == "project"
+                && resource.data.get("projectId", "") != ""
+                && isProjectOwner(resource.data.projectId))
+            || (resource.data.kind == "reshare"
+                && resource.data.get("reshareOf", {}).get("kind", "") == "project"
+                && resource.data.get("reshareOf", {}).get("projectId", "") != ""
+                && isProjectOwner(resource.data.reshareOf.projectId))
+            || (resource.data.kind == "reshare"
+                && resource.data.get("reshareOf", {}).get("authorEmail", "").lower() == me().lower()));
 
             match /comments/{cid} {
         allow read: if approved();

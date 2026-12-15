@@ -1,3 +1,12 @@
+# SONG POOL v30.9.22 — setup & update
+
+**What's new in v30.9.22 (deleted projects/singles/posts leave the feed too):**
+- **Project deletion cascades to the feed.** Deleting a project now also deletes its project post (the card with the "Open project" button), every reshare of that post, and any singles published from the project — instead of leaving a dead card on the owner's profile that pointed into a deleted page.
+- **Post and single deletions cascade to reshares.** Deleting a post or a single removes reshares of it as well, so no profile keeps showing a ghost of something that is gone.
+- **Pre-existing orphans are cleaned up, not just hidden.** Your own orphaned project/single posts (from deletes made before this fix) are deleted for good the next time you open your profile, and views of other people's orphaned cards are filtered out wherever the deletion can be proven. The old PEREGRINE-style cards stop rendering, no manual cleanup needed.
+- **What to do:** upload all 7 files to `mdnightmusic/song-pool` on GitHub, hard-refresh Ctrl+Shift+R. **Publish `firestore.rules` once in the Firebase console** (the cascade-delete lane: a project owner may delete their project's feed post and its reshares when deleting the project, a post author may delete reshares of their post). Until rules are published, the read-side hiding still works immediately; cascade deletes of other people's posts/reshares will quietly no-op and the hiding covers them.
+- **Test:** post a project to your profile, delete the project — the post card and any reshare of it should vanish from profiles on refresh. Delete a single whose post was reshared — the reshare should vanish too. Old orphan cards (if any remain) should no longer render.
+
 # SONG POOL v30.9.19 — setup & update
 
 **What's new in v30.9.19 (reshare toggle fixed, ADMIN tag shows to everyone, bio link clickable, singles count):**

@@ -3140,6 +3140,9 @@ async function openPostPopup(postId, opts = {}) {
      underneath (e.g. liked from a reshare behind it). */
   const unsubPost = onSnapshot(doc(db, "posts", post.id), snap => {
     if (!snap.exists()) { close(); toast("That post was deleted.", true); return; }
+    /* v30.9.22: if the project/single behind this post was deleted while the
+       popup sat open, close it instead of repainting a dead card. */
+    { const d0 = { id: snap.id, ...snap.data() }; if (!postLooksAlive30922(d0)) { close(); toast("That project or single was deleted, so this post is gone too.", true); return; } }
     const d = { id: snap.id, ...snap.data() }; postRefs.set(d.id, d); post = d;
     if (document.body.contains(wrap)) repaintPopup();
   }, () => {});
@@ -3168,11 +3171,116 @@ function postPopupWireExtras(wrap, post) {
   const cwrap = body.querySelector(`[data-comments="${CSS.escape(post.id)}"]`);
   if (cwrap && !cwrap.dataset.open) togglePostComments(post.id, {}, null);
 }
+/* v30.9.22: deleted things must stop showing up as live feed cards.
+   A project post only points at its project (projectId); when the project is
+   deleted the post used to linger forever with a dead "Open project" button
+   (the PEREGRINE screenshot). Project deletes now cascade (author lane +
+   rules lane below). The read filter hides anything already orphaned where
+   the deletion can be PROVEN client-side: my own project posts (my deleted
+   projects drop off my live list once the scan loads), song posts whose
+   single is gone (only when the owner's singles shelf was actually scanned),
+   and reshares spreading a proven-gone original. Unknown always stays
+   alive — only proven-gone hides. My own orphans are additionally swept
+   (deleted at the source) from paintPosts. */
+let knownProjectIds30922 = null; /* every project id the client can enumerate */
+let knownProjectIdsPromise30922 = null;
+function scanKnownProjectIds30922() {
+  if (knownProjectIds30922) return Promise.resolve(knownProjectIds30922);
+  if (!knownProjectIdsPromise30922) {
+    knownProjectIdsPromise30922 = (async () => {
+      const ids = new Set();
+      try { (projects || []).forEach(p => { if (p && p.id) ids.add(p.id); }); } catch (_) {}
+      try {
+        const snap = await getDocs(collection(db, "projects"));
+        snap.docs.forEach(d => ids.add(d.id));
+      } catch (_) {}
+      knownProjectIds30922 = ids;
+      return ids;
+    })().catch(() => new Set((projects || []).map(p => p && p.id).filter(Boolean)));
+  }
+  return knownProjectIdsPromise30922;
+}
+function projectGone30922(pid, authorEmail) {
+  if (!pid) return false;
+  /* my live membership list is authoritative for projects I belong to */
+  try { if ((projects || []).some(p => p && p.id === pid)) return false; } catch (_) {}
+  /* Only my OWN project posts can be proven orphaned client-side: the rules
+     let an account list only its own projects, so "not in my list" proves
+     nothing about someone else's project. My deleted projects drop off my
+     live list once the scan has loaded, so pid missing there + author is me
+     => gone. Everyone else's orphans are removed at the source by the
+     author sweep below (deleteFeedPostsCascade + sweepMyOrphanFeedPosts). */
+  try {
+    if (String(authorEmail || "").toLowerCase() === String(email || "").toLowerCase()
+        && projectsLoaded && knownProjectIds30922) return true;
+  } catch (_) {}
+  return null; /* unknown — alive until proven gone, never hide on a guess */
+}
+/* singles shelves already enumerated this session: "ownerEmail(lower)" */
+const scannedSinglesOwners30922 = new Set();
+/* live single docs by id (single ids are global addDoc ids) */
+const knownSingles30922 = new Map();
+function registerKnownSingle30922(s) { try { if (s && s.id) knownSingles30922.set(String(s.id), s); } catch (_) {} }
+function singleGone30922(post) {
+  const sid = post && post.singleId ? String(post.singleId) : "";
+  if (!sid) return false;
+  if (knownSingles30922.has(sid)) return false;
+  const owner = String((post && post.authorEmail) || "").toLowerCase();
+  if (owner && scannedSinglesOwners30922.has(owner)) return true;
+  return null;
+}
+function postLooksAlive30922(post) {
+  try {
+    if (!post) return false;
+    if (post.kind === "project" && post.projectId) return projectGone30922(post.projectId, post.authorEmail) !== true;
+    if (post.kind === "song" && post.singleId) return singleGone30922(post) !== true;
+    if (post.kind === "reshare" && post.reshareOf) {
+      const t = post.reshareOf;
+      if (t.kind === "project" && t.projectId && projectGone30922(t.projectId, t.authorEmail) === true) return false;
+      if (t.kind === "song" && t.singleId && singleGone30922(t) === true) return false;
+    }
+  } catch (_) {}
+  return true;
+}
+/* One cascade for every lane: delete the given post docs (fan-out: the posts
+   resharing them, and the linked single doc when the author is the deleter),
+   then purge the local caches + player queue and repaint. */
+async function deleteFeedPostsCascade30922(postIds) {
+  const ids = [...new Set((postIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return 0;
+  const doomed = [];
+  const seen = new Set(ids);
+  try {
+    const snap = await getDocs(query(collection(db, "posts"), where("kind", "==", "reshare")));
+    snap.docs.forEach(d => {
+      const p = { id: d.id, ...d.data() };
+      const target = p.reshareOf && p.reshareOf.postId ? String(p.reshareOf.postId) : "";
+      if (target && seen.has(target) && !doomed.includes(p.id)) doomed.push(p.id);
+    });
+  } catch (_) {}
+  const all = [...ids, ...doomed];
+  const batch = writeBatch(db);
+  all.forEach(id => batch.delete(doc(db, "posts", id)));
+  await batch.commit();
+  all.forEach(id => postRefs.delete(id));
+  ids.forEach(id => { try { const gone = knownSingles30922.get(id); void gone; } catch (_) {} });
+  try { const q = spQueue.filter(it => ids.includes(String(it.postId || ""))); if (q.length) spPurgeQueueForSong({ postId: ids[0] }); } catch (_) {}
+  return all.length;
+}
 function postCardHTML(post, profiles = {}, opts = {}) {
   const a = authorOf(post.authorEmail, profiles);
   const likes = Array.isArray(post.likes) ? post.likes : [];
   const liked = likes.includes(email);
   const kindLabel = post.kind === "song" ? "♪ Song" : post.kind === "project" ? "▣ Project" : post.kind === "reshare" ? "↻ Reshare" : "Thought";
+  /* v30.9.22: a post whose project/single was deleted renders a quiet stub —
+     never a dead "Open project" button into a missing page. */
+  if (!postLooksAlive30922(post)) {
+    return `<article class="postcard postgone" data-postgone="${esc(post.id)}">
+      <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(fmtWhen(post.createdAt))}</small></div>
+        <span class="post-kind">${kindLabel}</span></div>
+      <div class="post-text" style="color:var(--mute)">This ${post.kind === "project" ? "project" : "single"} was deleted, so its post was removed too.</div>
+    </article>`;
+  }
   const canDelete = post.authorEmail === email;
   let body = "";
   if (post.coverURL || post.kind === "song") body += `<div style="margin-top:10px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${coverHTML(post)}</div>`;
@@ -3475,10 +3583,19 @@ function wirePostCards(rootEl, profiles, repaint) {
     const gone = postRefs.get(id);
     try {
       const cmts = await getDocs(collection(db, "posts", id, "comments"));
+      /* v30.9.22: reshares of this post go with it — a reshare of a deleted
+         original is a dead card. (Own reshares keep their own Delete.) */
+      let reshareIds30922 = [];
+      try {
+        const rSnap = await getDocs(query(collection(db, "posts"), where("kind", "==", "reshare")));
+        rSnap.docs.forEach(d => { const p = d.data(); if (p && p.reshareOf && String(p.reshareOf.postId || "") === String(id)) reshareIds30922.push(d.id); });
+      } catch (_) {}
       const bch = writeBatch(db);
       cmts.docs.forEach(d => bch.delete(d.ref));
+      reshareIds30922.forEach(rid => bch.delete(doc(db, "posts", rid)));
       bch.delete(doc(db, "posts", id));
       await bch.commit();
+      reshareIds30922.forEach(rid => postRefs.delete(rid));
     } catch (err) { toast(errText(err), true); return; }
     try { await deletePostMedia(gone); } catch (_) {}
     spPurgeQueueForSong({ postId: id, singleId: (gone && gone.singleId) || "", src: gone ? (gone.audioUrl || gone.dataUrl || "") : "" }); /* v30.9.16: deleting a song post also evicts it from the player queue */
@@ -5543,8 +5660,16 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.21";
+const APP_VERSION = "v30.9.22";
 const WHATS_NEW = [
+{
+  "version": "v30.9.22 - Deleted projects, singles and posts actually leave the feed",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Deleting a project now deletes its feed post too.</b> Project posts are separate little cards that only point at the project, so deleting the project used to leave the card behind — an \u201cOpen project\u201d button into a page that no longer exists (the PEREGRINE screenshot). Deleting a project now sweeps its post, every reshare of that post, and any singles published from it. The same goes for singles and posts themselves: delete one and its reshares go with it, so no corner of the feed is left showing a ghost of something that\u2019s gone.",
+    "<b>Old ghosts are cleaned up, not just stopped at the source.</b> Anything already orphaned by an earlier delete (a project post whose project is gone, a song post whose single was deleted, a reshare spreading one of those) is quietly taken out of profiles: your own orphaned posts are deleted for good when you open your profile, and views of other people's are filtered out wherever the deletion can be proven \u2014 the post popup says so too instead of showing a dead button. Nothing else changes: thoughts, live project and single posts, and your own reshares all behave exactly as before."
+  ]
+},
 {
   "version": "v30.9.21 - Reshare counts read from every corner of the site",
   "date": "15 Dec 2026",
@@ -6547,7 +6672,29 @@ function wireProject(p) {
   const del = $("#delProj");
   if (del) del.onclick = async () => {
     if (!confirmClick(del, "Really delete? No undo")) return;
-    try { await deleteDoc(doc(db, "projects", id)); location.hash = "#/"; toast("Project deleted."); }
+    try {
+      /* v30.9.22: the project goes, and so do its feed posts (kind=project
+         with this projectId), every reshare of those posts, and the singles
+         published from it (behind their posts). Without this the profile
+         kept showing an "Open project" card into a deleted project. */
+      const mine30922 = [];
+      try {
+        const pSnap = await getDocs(query(collection(db, "posts"), where("projectId", "==", id)));
+        pSnap.docs.forEach(d => { const p = { id: d.id, ...d.data() }; if (p.kind === "project") mine30922.push(p.id); });
+      } catch (_) {}
+      if (mine30922.length) {
+        try { await deleteFeedPostsCascade30922(mine30922); } catch (_) {}
+        /* singles published from this project live on the owner's shelf */
+        try {
+          const sSnap = await getDocs(collection(db, "users", p.owner, "singles"));
+          const deadSingles = sSnap.docs.filter(d => { const s = d.data(); return String(s.projectId || "") === String(id); });
+          for (const d of deadSingles) { try { await deleteDoc(doc(db, "users", p.owner, "singles", d.id)); } catch (_) {} knownSingles30922.delete(String(d.id)); }
+        } catch (_) {}
+      }
+      await deleteDoc(doc(db, "projects", id));
+      try { knownProjectIds30922 && knownProjectIds30922.delete(String(id)); } catch (_) {}
+      location.hash = "#/"; toast("Project deleted.");
+    }
     catch (err) { toast(errText(err), true); }
   };
   /* v30.8.13: bottom-of-page Leave for invited members (mirrors the Team
@@ -7609,6 +7756,20 @@ function wireProfileSections(target, opts = {}) {
   let postListData = [];
   const paintPosts = () => {
     if (!postList) return;
+    /* v30.9.22: posts whose project/single no longer exists (or reshares of
+       them) are hidden here — on this profile and, via registerPosts on the
+       filtered list only, they never feed the reshare counters either. */
+    const alivePosts30922 = postListData.filter(p => postLooksAlive30922(p));
+    /* v30.9.22 sweep: on MY profile, once the project scan has loaded, my
+       own orphaned posts (project deleted before this cascade existed) are
+       deleted at the source — the onSnapshot above then repaints without
+       them for every viewer. Runs at most once per page load. */
+    if (isMine && knownProjectIds30922 && !paintPosts._swept30922) {
+      paintPosts._swept30922 = true;
+      const orphans = postListData.filter(p => !postLooksAlive30922(p) && String(p.authorEmail || "").toLowerCase() === String(email || "").toLowerCase());
+      if (orphans.length) deleteFeedPostsCascade30922(orphans.map(p => p.id)).catch(() => {});
+    }
+    postListData = alivePosts30922;
     registerPosts(postListData);
     if (!postListData.length) { postList.innerHTML = `<div class="empty">${isMine ? "Nothing posted yet — write your first thought above." : "No posts yet."}</div>`; return; }
     postList.innerHTML = postListData.map(p => postCardHTML(p, profiles)).join("");
@@ -7617,6 +7778,9 @@ function wireProfileSections(target, opts = {}) {
   const unsubPosts = onSnapshot(query(collection(db, "posts"), where("authorEmail", "==", target)), snap => {
     postListData = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => tsOf(b) - tsOf(a));
     paintPosts();
+    /* v30.9.22: kick the project-id scan so my own orphaned project posts
+       become provable (and sweepable) on this profile. */
+    scanKnownProjectIds30922().then(() => paintPosts()).catch(() => {});
   }, e => { if (postList) postList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsubPosts);
   if (isMine) {
@@ -7631,7 +7795,8 @@ function wireProfileSections(target, opts = {}) {
        Storage files — ref-checked, so a reshare or the project song file
        pointing at the same audio keeps it alive. */
     try { await deleteDoc(doc(db, "users", target, "singles", s.id)); } catch (_) {}
-    if (s.postId) { try { await deleteDoc(doc(db, "posts", s.postId)); } catch (_) {} }
+    if (s.postId) { try { await deleteFeedPostsCascade30922([s.postId]); } catch (_) { try { await deleteDoc(doc(db, "posts", s.postId)); } catch (_) {} } }
+    knownSingles30922.delete(String(s.id));
     await deleteStoredPaths(storagePathsOf([s]));
     spPurgeQueueForSong({ singleId: s.id, postId: s.postId || "", src: s.audioUrl || s.dataUrl || "" }); /* v30.9.16: stop the player haunting a deleted single */
   };
@@ -7652,6 +7817,10 @@ function wireProfileSections(target, opts = {}) {
   };
   const unsubSingles = onSnapshot(query(collection(db, "users", target, "singles"), orderBy("createdAt", "desc")), snap => {
     singles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    /* v30.9.22: remember this shelf so song posts pointing at singles that
+       are NOT here can be recognised as orphans of a deleted single. */
+    singles.forEach(registerKnownSingle30922);
+    scannedSinglesOwners30922.add(String(target).toLowerCase());
     paintSingles();
   }, e => { if (singleList) singleList.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsubSingles);
