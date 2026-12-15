@@ -66,7 +66,7 @@ nav a:hover{color:var(--ink);border-color:var(--line-strong);background:rgba(242
 nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
 .navcount{background:var(--cut);color:#fff;font-size:10.5px;font-weight:800;padding:1px 6px;margin-left:5px;border-radius:2px;vertical-align:2px;font-family:var(--mono)}
 /* v30.8 Batch 1: admin badge + team role picker */
-.badge.admin{background:var(--acid);border-color:var(--acid);color:#0a0a0b}
+.badge.admin{background:var(--acid);border-color:var(--acid);color:#0a0a0b} .badge.ai{background:#7dd3fc;border-color:#7dd3fc;color:#071018} .badge.banned{background:#3a0d12;border-color:#e5484d;color:#ffb4b8} .adm-tagbtns{display:inline-flex;gap:4px;flex-wrap:wrap} .adm-tag.on{background:var(--acid);border-color:var(--acid);color:#0a0a0b} .sp-fb-ava.has-photo{overflow:hidden;padding:0;background:transparent} .sp-fb-ava.has-photo img{width:100%;height:100%;object-fit:cover;display:block}
 .team-role-sel{font-family:var(--mono);font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.6px;background:var(--card2);color:var(--ink);border:1px solid var(--line-strong);border-radius:2px;padding:5px 6px;cursor:pointer}
 .who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--mute);min-width:0}
 .who span{overflow-wrap:anywhere}
@@ -243,7 +243,7 @@ label input,label select,label textarea{margin-top:5px;text-transform:none;lette
 .grid2{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;margin-top:18px;align-items:start}
 .badge{display:inline-block;border:1px solid var(--line-strong);border-radius:2px;padding:2px 9px;font-size:10.5px;font-weight:700;
   text-transform:uppercase;letter-spacing:1px;background:var(--card2);color:var(--mute);font-family:var(--mono)}
-.badge.owner,.badge.admin{background:var(--acid);border-color:var(--acid);color:#0a0a0b}
+.badge.owner,.badge.admin{background:var(--acid);border-color:var(--acid);color:#0a0a0b} .badge.ai{background:#7dd3fc;border-color:#7dd3fc;color:#071018} .badge.banned{background:#3a0d12;border-color:#e5484d;color:#ffb4b8} .adm-tagbtns{display:inline-flex;gap:4px;flex-wrap:wrap} .adm-tag.on{background:var(--acid);border-color:var(--acid);color:#0a0a0b} .sp-fb-ava.has-photo{overflow:hidden;padding:0;background:transparent} .sp-fb-ava.has-photo img{width:100%;height:100%;object-fit:cover;display:block}
 .badge.editor{background:var(--ink);border-color:var(--ink);color:#0a0a0b}
 .badge.pending{background:rgba(255,178,36,.14);border-color:var(--maybe);color:var(--maybe)}
 .empty{padding:20px 4px;color:var(--mute);font-size:14px}
@@ -530,7 +530,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 /* Main link on the profile page + editor preview: globe icon + real URL. */
 .pf-mainlink{display:inline-flex;align-items:center;gap:6px;color:var(--acid);vertical-align:middle}
 .pf-mainlink svg{display:block;flex:none}
-.pf-mainlink a{color:var(--acid);text-decoration:none;overflow-wrap:anywhere}
+.pf-mainlink a{color:var(--acid);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
 .pf-mainlink a:hover{text-decoration:underline}
 .pf-head .pf-meta .pf-mainlink{margin-top:6px;font-family:var(--mono);font-size:12.5px}
 /* What's New modal (v9, restyled v10: no thick white border — the panel now

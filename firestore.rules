@@ -328,13 +328,15 @@ service cloud.firestore {
           isAdmin()
           // Normal save: tick must be exactly what is already stored
           // (absent stays absent-equivalent via get() with false default).
-          || request.resource.data.get("verified", false)
+          || (request.resource.data.get("verified", false)
              == resource.data.get("verified", false)
+             && request.resource.data.get("tag", resource.data.get("tag", null))
+             == resource.data.get("tag", null))
         );
       allow update: if isAdmin() && approved()
         && request.resource.data.email == em
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(["verified", "verifiedBy", "verifiedAt", "updatedAt"]);
+             .hasOnly(["verified", "verifiedBy", "verifiedAt", "tag", "updatedAt"]);
       allow delete: if isSiteOwner();
 
       // Friends subcollection: either side of the friendship may write,
@@ -634,7 +636,7 @@ service cloud.firestore {
       // Toggle likes only: the like button changes `likes` and nothing else.
       allow update: if approved()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(["likes"]);
+             .hasOnly(["likes", "reshareCount"]);
       allow delete: if approved()
         && resource.data.authorEmail.lower() == me().lower();
 

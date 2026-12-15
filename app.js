@@ -17,7 +17,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection,
-  query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch
+  query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBytes, getMetadata
@@ -136,6 +136,21 @@ function avatarFor(em, profiles = {}, cls = "") {
 function subLabel(em, profiles = {}) {
   const name = displayLabel(em, profiles);
   return name && name !== em ? em : "";
+}
+/* v30.9.18: profile TAG — stored on the user doc ('AI' | 'ADMIN' | 'MEMBER'),
+   set only by admins (Admin > Ban panel). Falls back to allowlist access for
+   the signed-in user themselves when no tag is stored (old docs stay fine). */
+function tagTextOf(pr, em) {
+  const t = pr && typeof pr.tag === "string" ? pr.tag.trim().toUpperCase() : "";
+  if (t === "AI" || t === "ADMIN" || t === "MEMBER") return t;
+  if (em && dmKey(em) === dmKey(email) && access === "admin") return "ADMIN";
+  return "MEMBER";
+}
+function tagBadgeHTML(pr, em) {
+  const t = tagTextOf(pr, em);
+  if (t === "AI") return '<span class="badge ai">AI</span>';
+  if (t === "ADMIN") return '<span class="badge admin">ADMIN</span>';
+  return '<span class="pf-helper">member</span>';
 }
 /* v30.8 Batch 1: what shows under a display name on profile heads is
    ALWAYS the @handle now. The old "Show email under my name" toggle
@@ -271,7 +286,7 @@ function mainLinkHTML(p) {
   const href = linkHref(p && p.link);
   if (!href) return "";
   const label = href.replace(/^https?:\/\//i, "").replace(/\/$/, "") || String(p.link || "");
-  return `<span class="pf-mainlink">${SOCIAL_SVG.website}<a href="${esc(href)}" target="_blank" rel="noopener" title="${esc(href)}">${esc(label)}</a></span>`;
+  return `<span class="pf-mainlink">${SOCIAL_SVG.website}<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}" onclick="event.stopPropagation()">${esc(label)}</a></span>`;
 }
 function cleanSocials(raw) {
   const src = (raw && typeof raw === "object") ? raw : {};
@@ -2348,7 +2363,7 @@ function paintSpFeedback() {
     html += items.map(f => {
       const mine = f.by === email;
             const pc = spAvatarColor(f.by);
-      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava" style="--pin:${pc}" aria-hidden="true">${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
+      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? " has-photo" : ""}" style="--pin:${pc}" aria-hidden="true">${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? `<img src="${esc(safeUrl(spProfiles[f.by].photoURL))}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}'">` : esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
     }).join("");
   }
   box.innerHTML = html;
@@ -3169,16 +3184,33 @@ function postCardHTML(post, profiles = {}, opts = {}) {
     <div class="post-actions">
       <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
       <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
-      <button type="button" class="small" data-reshare="${esc(post.id)}">↻ Reshare</button>
+      <button type="button" class="small" data-reshare="${esc(post.id)}">↻ Reshare · <span data-rscount="${esc(post.id)}">${Number(post.reshareCount) || 0}</span></button>
       ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
   </article>`;
 }
 /* Wire like/comment/reshare/delete on a rendered list of post cards. */
+/* v30.9.18: posts reshared before the counter existed derive their count
+   from the reshare docs carrying reshareOf.postId, when those are on screen. */
+function hydrateReshareCountsIn(rootEl) {
+  try {
+    if (!rootEl || !rootEl.querySelectorAll || typeof postRefs === "undefined") return;
+    const counts = {};
+    postRefs.forEach(p => { if (p && p.kind === "reshare" && p.reshareOf && p.reshareOf.postId) counts[p.reshareOf.postId] = (counts[p.reshareOf.postId] || 0) + 1; });
+    rootEl.querySelectorAll("[data-rscount]").forEach(el => {
+      const id = el.dataset.rscount;
+      const ref = postRefs.get(id);
+      const stored = ref ? (Number(ref.reshareCount) || 0) : 0;
+      const n = Math.max(stored, counts[id] || 0);
+      if (n > 0) el.textContent = n;
+    });
+  } catch (_) {}
+}
 function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
   hydrateCommentCountsIn(rootEl); /* v30.6.1: true counts without opening comments */
+  hydrateReshareCountsIn(rootEl); /* v30.9.18: reshare counts */
   wirePlayer(rootEl); /* v14: dark custom players inside song posts */
   wireReshareBoxes(rootEl, profiles, repaint); /* v30: tap-through + live original likes/comments */
   /* v30.3: click a post card's body (not its buttons/links/inputs) → its
@@ -3233,6 +3265,12 @@ function wirePostCards(rootEl, profiles, repaint) {
       if (src.authorEmail && src.authorEmail !== email) {
         pushNotification(src.authorEmail, "reshares", { postId: newRef.id, postKind: src.kind || "", postTitle: src.title || src.fileName || "", link: "#/profile/" + encodeURIComponent(src.authorEmail) });
       }
+      /* v30.9.18: the original post carries its reshare count too. */
+      try {
+        await updateDoc(doc(db, "posts", id), { reshareCount: increment(1) });
+        if (src) src.reshareCount = (Number(src.reshareCount) || 0) + 1;
+        document.querySelectorAll('[data-rscount="' + CSS.escape(id) + '"]').forEach(x => { x.textContent = Number(src && src.reshareCount) || 0; });
+      } catch (_) { /* count is a nicety; the reshare itself already landed */ }
       toast("Reshared to your profile.");
     } catch (err) { toast(errText(err), true); }
   });
@@ -3858,6 +3896,8 @@ async function resolveAccess() {
   if (!snap.exists()) {
     try { await setDoc(ref, { email, role: "admin", addedBy: email, addedAt: serverTimestamp() }); snap = await getDoc(ref); } catch (_) {}
   }
+  /* v30.9.18: banned accounts are kept out entirely (Admin > Ban panel). */
+  if (snap.exists() && snap.data().banned === true) return null;
   return snap.exists() ? snap.data().role : null;
 }
 async function ensureProfile() {
@@ -4001,6 +4041,7 @@ async function saveMyProfile(patch) {
      merge untouched (any stored type survives), and the rules lane-1
      check compares the merged post-write values. */
   if (handleClock) Object.assign(clean, handleClock);
+  clean.tag = (myProfile && typeof myProfile.tag === "string" && myProfile.tag) || "";
   clean.verified = myProfile.verified === true;
   /* v26: replacing or removing a profile pic/banner deletes the OLD Storage
      file too (ref-checked, ours only — external URLs are left alone). */
@@ -5232,8 +5273,20 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.16";
+const APP_VERSION = "v30.9.18";
 const WHATS_NEW = [
+{
+  "version": "v30.9.18 - Profile tags that show to everyone, clickable bio links, feedback photos, a ban panel, and reshare counts",
+  "date": "15 Dec 2026",
+  "items": [
+    "<b>Ember wears an AI tag now — and ADMIN shows to everyone too.</b> Your tag (MEMBER / ADMIN / AI) is stored on your profile and set from the new Ban panel in Admin. The old public profile quietly fell back to MEMBER for everyone, because it looked for a role on the wrong record; admins now read ADMIN on other people\u2019s profiles, and Ember reads AI.",
+    "<b>Your bio link is a real link.</b> The address under your bio now opens in a new tab properly, with a proper underline and hover, instead of sitting there as plain text.",
+    "<b>Feedback pins wear your photo.</b> Next to your name on a feedback note you now see your profile picture when you\u2019ve set one — the little initial bubble is only for people who haven\u2019t uploaded one yet.",
+    "<b>The admin tab grows a Ban panel.</b> Search anyone approved, ban them in one tap (they stop at the \u201cnot on the list\u201d screen), and unban them just as easily. The profile-tag buttons live there too.",
+    "<b>Reshare counts.</b> Every post\u2019s Reshare button now shows how many times it has been reshared, and the number updates the moment someone reshares it.",
+    "<b>Ready for module 3.</b> With the volume pop-up, profile tags, bans, feedback photos and the reshare counter all in, the player/profile layer is settled — module 3 comes next."
+  ]
+},
 {
 "version": "v30.9.17 - Volume pop-up you can actually tap, centred slider dots, shuffle/repeat that say what they are",
       "date": "15 Dec",
@@ -7117,12 +7170,12 @@ function renderMyProfilePage() {
     <div class="card flush rise" style="padding:0;overflow:hidden">
       ${bannerHTML(p)}
       <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
-        <div class="pf-roleline"><span class="badge ${access === "admin" ? "admin" : "editor"}">${esc(access || "member")}</span><span class="pf-helper">signed in</span></div></div></div>
+        <div class="pf-roleline">${tagBadgeHTML(p, email)}<span class="pf-helper">signed in</span></div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
         ${p.location ? `<span>◎ ${esc(p.location)}</span>` : ""}
         ${mainLinkHTML(p)}
-        <span>member · ${esc(access || "")}</span>
+        <span>member · ${esc(tagTextOf(p, email).toLowerCase())}</span>
       </div>
       <section class="meters pf-meters" aria-label="Profile stats">
         ${(!p.profileCompleteDismissed && comp.pct < 100) ? `<div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>` : ""}
@@ -7417,12 +7470,12 @@ function renderPublicProfile(rawEmail) {
       <div class="card flush rise" style="padding:0;overflow:hidden">
         ${bannerHTML(pr)}
         <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(nm)}${verifiedTick(pr)}</b><span class="pf-email">${esc(headSubline(target, pr))}</span></span>${socialsHTML(pr, true)}
-          <div class="pf-roleline">${isAdminRole ? `<span class="badge admin">admin</span>` : ""}<span class="pf-helper">member</span></div></div></div>
+          <div class="pf-roleline">${tagBadgeHTML(pr, target)}</div></div></div>
         ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
         <div class="pf-facts">
           ${pr.location ? `<span>◎ ${esc(pr.location)}</span>` : ""}
           ${mainLinkHTML(pr)}
-          <span>member</span>
+          <span>${esc(tagTextOf(pr, target).toLowerCase())}</span>
         </div>
         <div class="pf-followline">
           <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button></span>
@@ -8201,6 +8254,7 @@ function renderAdmin() {
     <div class="tabs" id="adminTabs">
       <button type="button" data-atab="people" class="on">People</button>
       <button type="button" data-atab="verify">Verify accounts</button>
+      <button type="button" data-atab="ban">Ban panel</button>
     </div>
     <div id="adminPeople">
     <div class="grid2">
@@ -8219,12 +8273,14 @@ function renderAdmin() {
         <div id="vresults"><div class="empty">Search above — try part of a name or an email.</div></div>
       </div>
       <div class="card"><h3>Verified accounts</h3><div id="vlist"><div class="empty">Loading…</div></div></div>
-    </div>`;
+    </div>
+    <div id="adminBan" style="display:none"><div id="admBanPanel"><div class="empty">Loading…</div></div></div>`;
   $("#adminTabs").onclick = ev => {
     const b = ev.target.closest("button[data-atab]"); if (!b) return;
     document.querySelectorAll("#adminTabs button").forEach(x => x.classList.toggle("on", x === b));
     $("#adminPeople").style.display = b.dataset.atab === "people" ? "" : "none";
     $("#adminVerify").style.display = b.dataset.atab === "verify" ? "" : "none";
+    $("#adminBan").style.display = b.dataset.atab === "ban" ? "" : "none";
   };
   const reqEl = $("#reqs"), allowEl = $("#allow"); let allowed = [];
   const approve = async em => {
@@ -8243,7 +8299,7 @@ function renderAdmin() {
     allowEl.innerHTML = allowed.map(a => { const self = a.email === email; return `<div class="row">
       <div class="grow"><b>${esc(a.email)}</b>${a.addedBy && a.addedBy !== a.email ? `<small>added by ${esc(a.addedBy)}</small>` : ""}</div>
       <span class="badge ${a.role}">${esc(a.role)}</span>
-      ${self ? "" : `<button class="small" data-act="role" data-email="${esc(a.email)}" data-role="${a.role === "admin" ? "member" : "admin"}">${a.role === "admin" ? "Make member" : "Make admin"}</button><button class="small" data-act="remove" data-email="${esc(a.email)}">Remove</button>`}</div>`; }).join("") || '<div class="empty">Nobody yet.</div>';
+      ${self ? "" : `<button class="small" data-act="role" data-email="${esc(a.email)}" data-role="${a.role === "admin" ? "member" : "admin"}">${a.role === "admin" ? "Make member" : "Make admin"}</button><button class="small danger" data-act="ban" data-email="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button><button class="small" data-act="remove" data-email="${esc(a.email)}">Remove</button>`}${a.banned ? '<span class="badge banned">banned</span>' : ""}</div>`; }).join("") || '<div class="empty">Nobody yet.</div>';
   }, e => { allowEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
   reqEl.onclick = async ev => { const b = ev.target.closest("button[data-act]"); if (!b) return;
     try { if (b.dataset.act === "approve") { await approve(b.dataset.email); toast(`${b.dataset.email} approved.`); } else await deleteDoc(doc(db, "access_requests", b.dataset.email)); }
@@ -8252,6 +8308,7 @@ function renderAdmin() {
     try {
       if (b.dataset.act === "role") await updateDoc(doc(db, "allowlist", b.dataset.email), { role: b.dataset.role });
       else if (b.dataset.act === "remove") { if (!confirmClick(b)) return; await deleteDoc(doc(db, "allowlist", b.dataset.email)); toast(`${b.dataset.email} removed.`); }
+      else if (b.dataset.act === "ban") { const cur = allowed.find(x => x.email === b.dataset.email); const on = !(cur && cur.banned === true); await updateDoc(doc(db, "allowlist", b.dataset.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? `${b.dataset.email} banned.` : `${b.dataset.email} unbanned.`); }
     } catch (err) { toast(errText(err), true); } };
   $("#addf").onsubmit = async ev => { ev.preventDefault();
     const em = $("#aem").value.trim().toLowerCase();
@@ -8314,4 +8371,47 @@ function renderAdmin() {
     vRes.querySelectorAll("[data-verify]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.verify, true)));
     vRes.querySelectorAll("[data-unverify2]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.unverify2, false)));
   }); };
+  /* ---- v30.9.18: Ban panel (own tab) + profile tags ---- */
+  const banHost = $("#admBanPanel");
+  let banProfiles = {};
+  const renderBanPanel = () => {
+    if (!banHost) return;
+    const bannedList = allowed.filter(a => a.banned === true);
+    const rowHTML = a => { const p = banProfiles[String(a.email).toLowerCase()] || {}; const cur = String(p.tag || "").toUpperCase(); const tg = ["MEMBER", "AI", "ADMIN"].map(t => `<button type="button" class="small adm-tag${cur === t ? " on" : ""}" data-admtag="${t}:${esc(a.email)}">${t}</button>`).join(""); return `<div class="row">${avatarHTML(p, p.displayName || a.email)}<div class="grow"><b>${esc(p.displayName || a.email)}${verifiedTick(p)}</b><small>${esc(a.email)} · ${esc(a.role || "member")}${a.banned ? " · banned" : ""}</small></div><span class="adm-tagbtns">${tg}</span><button type="button" class="small ${a.banned ? "" : "danger"}" data-banrow="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button></div>`; };
+    banHost.innerHTML = `<div class="card"><h3>Ban panel</h3><p class="note" style="margin-top:0">Ban someone and they are kept out of Song Pool entirely — sign-in stops at the \u201cnot on the list\u201d screen. Unban lets them straight back in. The three tag buttons set what shows on their profile to everyone: a plain member, the AI account, or an admin.</p>
+      <h4 style="margin:14px 0 6px">Currently banned (${bannedList.length})</h4>
+      ${bannedList.length ? bannedList.map(rowHTML).join("") : '<p class="note">Nobody is banned.</p>'}
+      <h4 style="margin:16px 0 6px">Everyone approved</h4>
+      <input type="search" id="admBanSearch" placeholder="Filter by name or email…" aria-label="Filter people" maxlength="120" style="width:100%">
+      <div id="admBanList" style="margin-top:8px"></div></div>`;
+    const listEl = banHost.querySelector("#admBanList");
+    const renderList = q => {
+      const needle = String(q || "").toLowerCase();
+      const hits = allowed.filter(a => { const p = banProfiles[String(a.email).toLowerCase()] || {}; return !needle || String(p.displayName || a.email).toLowerCase().includes(needle) || a.email.toLowerCase().includes(needle); }).slice(0, 60);
+      listEl.innerHTML = hits.length ? hits.map(rowHTML).join("") : '<p class="note">No matches.</p>';
+      wireBanRowButtons(banHost);
+    };
+    const srch = banHost.querySelector("#admBanSearch");
+    if (srch) srch.oninput = () => renderList(srch.value);
+    renderList("");
+    wireBanRowButtons(banHost);
+  };
+  const wireBanRowButtons = rootEl => {
+    if (!rootEl) return;
+    rootEl.querySelectorAll("[data-banrow]").forEach(b => b.onclick = async () => {
+      const em = String(b.dataset.banrow || "").toLowerCase();
+      const cur = allowed.find(x => String(x.email).toLowerCase() === em);
+      const on = !(cur && cur.banned === true);
+      try { await updateDoc(doc(db, "allowlist", em), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? em + " banned." : em + " unbanned."); renderBanPanel(); }
+      catch (e) { toast(errText(e), true); }
+    });
+    rootEl.querySelectorAll("[data-admtag]").forEach(b => b.onclick = async () => {
+      const parts = String(b.dataset.admtag || "").split(":"); const tag = parts[0]; const em = String(parts.slice(1).join(":") || "").toLowerCase();
+      try { await updateDoc(doc(db, "users", em), { tag }); if (banProfiles[em]) banProfiles[em].tag = tag; toast(em + " tagged " + tag + "."); renderBanPanel(); }
+      catch (e) { toast(errText(e), true); }
+    });
+  };
+  loadProfiles().then(m => { banProfiles = m; renderBanPanel(); }).catch(() => {});
+  routeSubs.push(onSnapshot(collection(db, "users"), snap => { banProfiles = {}; snap.docs.forEach(d => { banProfiles[d.id] = d.data(); }); renderBanPanel(); }, () => {}));
+  renderBanPanel();
 }
