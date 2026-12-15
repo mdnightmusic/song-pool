@@ -1442,6 +1442,16 @@ body.sp-full-open #toast{bottom:26px}
 .dm-confirm-title{font-family:var(--display);font-weight:700;font-size:17px;margin-top:4px;overflow-wrap:anywhere}
 .dm-confirm-d{font-size:12.5px;color:var(--mute);font-family:var(--mono);white-space:pre-wrap;margin-top:4px}
 .dm-confirm-btns{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+/* v30.9.29: confirm rendered in a fixed top layer — above the share-sheet
+   menu (z 40), the sticky header (z 50) and the player bar (z 120), so the
+   Send/Cancel card can never be hidden underneath another popup again.
+   Pointer events stay on the card only; the rest of the page stays usable. */
+.dm-confirm-top{position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:300;width:min(520px,calc(100vw - 24px));pointer-events:none}
+.dm-confirm-top .dm-confirm-in{pointer-events:auto;border:2px solid var(--acid);border-left:6px solid var(--acid);background:#0c0d10;border-radius:var(--radius);box-shadow:0 18px 48px rgba(0,0,0,.65);padding:16px 18px}
+.dm-confirm-top .dm-confirm-t{font-family:var(--mono);font-size:11px;font-weight:700;letter-spacing:1.4px;text-transform:uppercase;color:var(--acid)}
+.dm-confirm-top .dm-confirm-name{font-family:var(--display);font-weight:700;font-size:18px;margin-top:4px;overflow-wrap:anywhere}
+.dm-confirm-top .dm-confirm-d{font-size:12.5px;color:var(--mute);font-family:var(--mono);white-space:pre-wrap;margin-top:4px}
+.dm-confirm-top .dm-confirm-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 /* Thought-post media: photo or video attached to a "thought". */
 .post-media{margin-top:10px;max-width:640px}
 .post-media-img{max-width:100%;height:auto;display:block;border:1px solid var(--line-strong);border-radius:var(--radius-sm)}

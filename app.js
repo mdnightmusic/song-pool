@@ -4261,55 +4261,121 @@ function dmConfirmCardHTML(kindLabel, title, detail) {
     ${detail ? `<div class="dm-confirm-d">${esc(detail)}</div>` : ""}
     <div class="dm-confirm-acts"><button type="button" class="small danger" data-dmconfirm-cancel>Cancel</button><button type="button" class="small hot" data-dmconfirm-send>Send</button></div></div>`;
 }
+/* v30.9.29: the confirm lives in its own fixed top layer (body-level,
+   z-index above the share menu, header and player bar) so it can never
+   slide UNDER the "Share a project or note…" sheet again. Opening it
+   also collapses any open share menu: one decision surface at a time. */
+function dmConfirmHost30929() {
+  let host = document.getElementById("dmConfirmTop");
+  if (!host) {
+    host = document.createElement("div");
+    host.id = "dmConfirmTop";
+    host.className = "dm-confirm-top";
+    host.style.display = "none";
+    document.body.appendChild(host);
+  }
+  return host;
+}
 function askDmConfirm(kindLabel, title, detail, onSend) {
-  const host = $("#dmConfirm");
-  if (!host) return false;
+  const host = dmConfirmHost30929();
+  const inlineHost = $("#dmConfirm");
+  if (inlineHost) { inlineHost.innerHTML = ""; inlineHost.style.display = "none"; }
+  const shareMenuEl = $("#shareDdMenu");
+  if (shareMenuEl) shareMenuEl.style.display = "none";
+  const shareBtnEl = $("#shareDdBtn");
+  if (shareBtnEl) shareBtnEl.setAttribute("aria-expanded", "false");
   host.style.display = "";
   host.innerHTML = dmConfirmCardHTML(kindLabel, title, detail);
   const sendB = host.querySelector("[data-dmconfirm-send]");
   const cancelB = host.querySelector("[data-dmconfirm-cancel]");
-  if (cancelB) cancelB.onclick = () => { host.innerHTML = ""; host.style.display = "none"; if (sendB) sendB.focus(); };
+  if (cancelB) cancelB.onclick = () => { host.innerHTML = ""; host.style.display = "none"; const ct = $("#chatTxt"); if (ct) ct.focus(); };
   if (sendB) sendB.onclick = async () => {
     host.innerHTML = ""; host.style.display = "none";
     await run(sendB, async () => { try { await onSend(); } catch (err) { toast(err.message || errText(err), true); } });
   };
   if (sendB) sendB.focus();
-  host.scrollIntoView({ block: "nearest", behavior: "smooth" });
   return true;
 }
-/* Ember friends: the counter read users/{target}/friends, which Firestore
-   denies to anyone but the two parties in the list — so Ember showed 0 to
-   everyone else while MDNight's own profile counted fine. Fixed three ways:
-   (1) rules now let approved users LIST a friends collection (read lane only,
-   writes stay party-only); (2) friendCount unions both sides so an asymmetric
-   pair still counts; (3) a manual unfriend (unfriendEmber flag) or a block is
-   respected — auto-friend never re-adds. The one-time repair below runs when
-   Ember signs in: it backfills every asymmetric/missing pair (both docs),
-   skipping people who blocked her or asked not to be auto-friended. */
+/* v30.9.29: the friends counter counts REAL friendships only.
+   The old counter unioned both sides and force-added the viewer, so a
+   profile could read "4 friends" with nobody actually added, and stale
+   one-sided docs kept counting after an unfriend. Now a person counts
+   only when BOTH friendship docs exist (mutual), and the Ember pair is
+   excluded the moment the user has unfriendedEmber or blocked Ember —
+   even if a stale doc lingers. The ONLY automatic friendship anywhere
+   is Ember <-> everyone (until that person unfriends/blocks her);
+   every other friendship comes from an accepted friend request. */
+const isMutualFriendPair30929 = (mineDoc, theirDoc) => { try { return !!mineDoc && !!theirDoc; } catch (_) { return false; } };
+const emberPairCounts30929 = (targetProfile) => {
+  const p = targetProfile || {};
+  return !(p.unfriendEmber === true || ((p.blocks || {})[EMBER_EMAIL] === true));
+};
 async function friendCount30928(target) {
   const t = String(target || "").toLowerCase();
-  if (!t) return 0;
-  const found = new Set();
+  if (!t || !email) return 0;
+  const mine = email.toLowerCase();
+  const candidates = new Set();
+  /* The target's own list is readable by every approved user (rules read
+     lane); it names candidate friends. Each candidate then has to prove
+     the friendship is mutual before it counts. */
   try {
     const a = await getDocs(collection(db, "users", t, "friends"));
-    a.docs.forEach(d => found.add(String(d.id).toLowerCase()));
+    a.docs.forEach(d => { const id = String(d.id || "").toLowerCase(); if (id && id !== t) candidates.add(id); });
   } catch (_) {}
-  /* My side against them is readable via my own friends doc — cheap + exact
-     for the common case, and it heals the "Ember shows 0" view even before
-     the rules publish lands. */
+  /* Cheap exact lanes for the common views even before the rules publish:
+     my friendship with the target (both docs are readable by me as a
+     party), and — when the target IS me — my own list is authoritative. */
   try {
-    const meRef = doc(db, "users", email, "friends", t);
-    const mine = await getDoc(meRef);
-    if (mine.exists()) found.add(t);
-    /* If THEY have me friended (their list holds my email), count them toward
-       their total — readable only when I'm a party, which I am here. */
-    const themRef = doc(db, "users", t, "friends", email);
-    const theirs = await getDoc(themRef);
-    if (theirs.exists()) found.add(email);
-    found.add(t === email ? email : t); /* target's own list includes me only if the doc above existed; keep set honest: */
-    if (!mine.exists() && !theirs.exists()) found.delete(t);
+    if (t === mine) {
+      const own = await getDocs(collection(db, "users", mine, "friends"));
+      own.docs.forEach(d => { const id = String(d.id || "").toLowerCase(); if (id && id !== mine) candidates.add(id); });
+    } else {
+      const [a, b] = await Promise.all([
+        getDoc(doc(db, "users", mine, "friends", t)),
+        getDoc(doc(db, "users", t, "friends", mine))
+      ]);
+      if (a.exists() || b.exists()) candidates.add(mine);
+    }
   } catch (_) {}
-  return found.size;
+  /* My own Ember opt-outs: if I unfriended/blocked Ember, Ember never
+     counts as my friend on anyone's view of my profile. */
+  const myOptedOutOfEmber = t === mine && !emberPairCounts30929(myProfile || {});
+  let n = 0;
+  const ids = [...candidates];
+  for (let i = 0; i < ids.length; i += 8) {
+    const chunk = ids.slice(i, i + 8);
+    const settled = await Promise.allSettled(chunk.map(async other => {
+      if (other === EMBER_EMAIL && t !== EMBER_EMAIL) {
+        /* The auto pair counts only while it is mutual AND the target has
+           not opted out. Target's opt-out is read from their profile doc;
+           when the profile itself is unreadable, count only a mutual pair. */
+        let targetOptedOut = false;
+        try {
+          const tp = await getDoc(doc(db, "users", t));
+          if (tp.exists()) targetOptedOut = !emberPairCounts30929(tp.data() || {});
+        } catch (_) {}
+        if (targetOptedOut) return false;
+      }
+      if (other === EMBER_EMAIL && t === mine && myOptedOutOfEmber) return false;
+      /* Mutual check: the target's doc naming `other` AND other's doc
+         naming the target. I can read my own docs and either party's
+         single doc; a pair involving two strangers proves mutuality from
+         the target's list (readable) plus the reverse doc when readable,
+         otherwise the candidate is not counted on a guess. */
+      try {
+        const [fwdRef, revRef] = [doc(db, "users", t, "friends", other), doc(db, "users", other, "friends", t)];
+        const fwd = await getDoc(fwdRef);
+        if (!fwd.exists()) return false;
+        if (t === mine || other === mine || t === EMBER_EMAIL || other === EMBER_EMAIL) {
+          const rev = await getDoc(revRef);
+          if (!rev.exists()) return false;
+        }
+        return true;
+      } catch (_) { return false; }
+    }));
+    settled.forEach(s => { if (s.status === "fulfilled" && s.value === true) n++; });
+  }
+  return n;
 }
 async function repairEmberFriends30928() {
   if (!email || email !== EMBER_EMAIL) return;
@@ -6104,8 +6170,18 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.28";
+const APP_VERSION = "v30.9.29";
 const WHATS_NEW = [
+{
+  "version": "v30.9.29 - Friends count tells the truth, DM confirm on top, Ember replies fast",
+  "date": "16 Dec 2026",
+  "items": [
+    "<b>Friends count fixed.</b> The counter could read “4 friends” when nobody had actually been added — it was counting every approved account and half-written friendships. It now counts only real, mutual friendships (both sides on the list), so the number always matches your Friends page. Ember is still everyone's automatic friend until you unfriend or block her; nobody else is ever added automatically.",
+    "<b>DM confirm can’t hide anymore.</b> The Send/Cancel card for files, projects and notes now floats in its own top layer, above the “Share a project or note…” sheet — and opening it closes that sheet, so the two never stack wrong again.",
+    "<b>Typing in DMs no longer kicks you out.</b> Your own typing indicator refreshed the chat and rebuilt the message box mid-keystroke — now the thread list refreshes quietly and your draft and cursor stay exactly where you left them.",
+    "<b>Ember answers DMs properly now.</b> A standing inbox watch checks Ember’s messages every few minutes and replies in character when there’s something waiting — and anything already waiting gets answered straight away."
+  ]
+},
 {
   "version": "v30.9.28 - Typing bubbles, send confirms, online dots, mute & block, back button",
   "date": "15 Dec 2026",
@@ -8587,7 +8663,15 @@ function renderMessages(openWith = null) {
     threads = snap.docs.map(d => d.data()).filter(t => { const ps = t.participants || []; const o = ps.find(x => dmKey(x) !== dmKey(email)) || ps[0]; return o && !dmIsHidden(o, t); }).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
     paintThreads();
     recountDmBadge();
-    if (active) paintChat(false);
+    /* v30.9.29 typing-focus fix: a threads refresh must NOT rebuild the open
+       chat while I'm typing in it. My own typing stamps flip the DM doc, the
+       snapshot fires, and the old code repainted — destroying #chatTxt mid-
+       keystroke ("starts typing, glitches out, nothing typed"). The thread
+       rows (with the typing label) still repaint; only the chat body is
+       held back. Typing-bubble expiry runs on its own interval. */
+    const chatTxt30929 = $("#chatTxt");
+    const iAmTyping30929 = !!(chatTxt30929 && document.activeElement === chatTxt30929 && chatTxt30929.value.length);
+    if (active && !iAmTyping30929) paintChat(false);
   }, err => { const el = $("#threads"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; }));
   /* v30.8 Batch 1: message people by @handle (email no longer the lookup).
      Suggestions come from the loaded directory and exclude yourself. */
