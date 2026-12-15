@@ -3919,6 +3919,8 @@ async function ensureProfile() {
       prevHandle: existing.prevHandle || "",
       prevHandleAt: prevHandleAtOf(existing),
       verified: existing.verified === true,
+      /* v30.9.18: carry the admin-set tag into the in-memory copy (merge keeps it in Firestore; without this the own-profile view falls back to the role, the v28 verified-tick trap). */
+      tag: (existing.tag && typeof existing.tag === "string") ? existing.tag : "",
       bio: existing.bio || "", location: existing.location || "",
       link: existing.link || "", photoURL: photo, bannerURL: safeUrl(existing.bannerURL),
       /* v30.9: banner framing carried through sign-in (merge keeps the
