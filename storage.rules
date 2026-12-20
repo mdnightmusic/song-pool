@@ -1,41 +1,16 @@
 rules_version = '2';
 
-// SONG POOL v29 — Firebase Storage security rules
+// SONG POOL v31 — Firebase Storage security rules
+// v31: DM attachments now require your email to be EXACTLY one of the two
+//   people in the "emailA__emailB" conversation id (split on "__"),
+//   instead of appearing anywhere inside it.
+// v29: firestore. prefix on every cross-database lookup (root-cause fix
+//   for non-owner uploads). Own-path writes need only signedIn() + isMe().
+//   The first publish may ask to grant Storage read access to Firestore —
+//   accept it.
+// Publish: Firebase console -> Storage -> Rules -> paste all -> Publish.
 // ---------------------------------------------------------------------------
-// v29 ROOT-CAUSE FIX (the test-account upload bug):
-// Firebase's Storage docs require the `firestore.` PREFIX for cross-database
-// lookups: firestore.get(...) and firestore.exists(...). An unprefixed
-// get()/exists() is only valid INSIDE Firestore rules — in Storage rules it
-// can never succeed, so EVERY lookup silently failed and every expression
-// fell through to DENY for non-owners. That is why the site owner (checked
-// with no lookup at all) uploaded fine while every approved non-admin —
-// khaylym condon on pfp/banner/song/cover alike — was denied. The v17–v28
-// files used the bare prefix-less form throughout. v29 prefixes every call.
-// (Docs: firebase.google.com/docs/storage/security/rules-conditions,
-// "Enhance with Cloud Firestore".)
-//
-// Two more v29 safeguards, same lesson portfolio:
-//   * "Own path" writes (your singles audio, your avatar/banner, your post
-//     audio, your single/post covers) now need only signedIn() + isMe() —
-//     NO allowlist lookup — so an approved user's own uploads can never be
-//     denied by a lookup hiccup again. approved() still gates READS and
-//     project-based writes, exactly as before.
-//   * The first publish of rules using firestore.get/exists makes Firebase
-//     prompt to grant the Storage service account read access to Firestore.
-//     That prompt MUST be accepted or the lookups still fail (owner-only
-//     would still pass, everyone else still denied — the exact symptom
-//     above). If it was ever dismissed, re-publish: console -> Build ->
-//     Storage -> Rules -> click at the end, add a blank line -> Publish ->
-//     accept the permissions prompt.
-// ---------------------------------------------------------------------------
-// Publish: Firebase console -> Build -> Storage -> Rules tab (top tabs:
-// Files / Rules) -> select all -> paste this file -> Publish (and accept
-// the Firestore-access prompt if it appears). The Files tab just lists
-// objects; the Firestore Rules tab publishes firestore.rules. Neither
-// publishes THESE rules — only Storage -> Rules does. If Publish stays
-// greyed out, click at the very end of the text and add a blank line.
-// ---------------------------------------------------------------------------
-// Paths (mirror the Firestore permission boundaries):
+// Paths:
 //   projects/{pid}/songs/{file}     project members read, editors/owner write
 //   users/{email}/singles/{file}    approved read; the profile owner writes
 //   users/{email}/profile/{file}    approved read; the profile owner writes
@@ -45,9 +20,6 @@ rules_version = '2';
 //   covers/posts/{author}/{file}    approved read; author writes
 //   posts/{author}/audio/{file}     approved read; author writes
 //   dms/{dmId}/{file}               the two DM participants only
-// Audio under projects/, users/ and posts/ must be MP3 (v13 MP3-only rule).
-// At most two Firestore docs may be read per Storage evaluation (Firebase
-// limit): project paths read the allowlist doc + the project doc = 2.
 // ---------------------------------------------------------------------------
 
 service firebase.storage {
@@ -59,21 +31,15 @@ service firebase.storage {
     function me() {
       return request.auth.token.email.lower();
     }
-    // Site owner — checked FIRST everywhere, no Firestore lookup needed.
-    // Keep in sync with firestore.rules.
+    // Site owner — keep in sync with firestore.rules.
     function isSiteOwner() {
-      return signedIn() && me() == "[redacted-secret]";
+      return signedIn() && me() == "mdnightmusic@gmail.com";
     }
-    // Approved = on the allowlist (doc id = lower-case email). The
-    // firestore. prefix is REQUIRED in Storage rules (v29 fix).
     function approved() {
       return signedIn()
         && (isSiteOwner()
             || firestore.exists(/databases/(default)/documents/allowlist/$(me())));
     }
-    // Project membership, read straight off the project doc, with the
-    // required firestore. prefix. get() is only called after exists()
-    // passes, and one failed field never poisons the rest.
     function proj(pid) {
       return firestore.get(/databases/(default)/documents/projects/$(pid)).data;
     }
@@ -94,10 +60,11 @@ service firebase.storage {
       return isSiteOwner()
         || (approved() && (isProjOwner(pid) || inList(pid, "editors")));
     }
-    // Own-profile path segment: lower-case, and tolerate the app's
-    // sanitised form (emails with odd characters become underscores).
     function isMe(em) {
       return signedIn() && em.lower() == me();
+    }
+    function inDm(dmId) {
+      return signedIn() && me() in dmId.lower().split('__');
     }
     function isAudio() {
       return request.resource == null
@@ -115,20 +82,19 @@ service firebase.storage {
       allow write: if isProjEditor(pid) && isAudio() && audioFile();
     }
 
-    // --- singles audio (uploaded from a profile) ------------------------------
-    // v29: the profile owner's own write needs no allowlist lookup.
+    // --- singles audio ------------------------------------------------------
     match /users/{em}/singles/{file=**} {
       allow read: if approved();
       allow write: if isMe(em) && isAudio() && audioFile();
     }
 
-    // --- avatar / banner ------------------------------------------------------
+    // --- avatar / banner ----------------------------------------------------
     match /users/{em}/profile/{file=**} {
       allow read: if approved();
       allow write: if isMe(em) && isImage() && smallFile();
     }
 
-    // --- covers -----------------------------------------------------------------
+    // --- covers -------------------------------------------------------------
     match /covers/projects/{pid}/{file=**} {
       allow read: if isProjMember(pid);
       allow write: if isProjEditor(pid) && smallFile();
@@ -146,16 +112,16 @@ service firebase.storage {
       allow write: if isMe(author) && smallFile();
     }
 
-    // --- song-post audio (uploaded from the composer) ----------------------------
+    // --- song-post audio ----------------------------------------------------
     match /posts/{author}/audio/{file=**} {
       allow read: if approved();
       allow write: if isMe(author) && isAudio() && audioFile();
     }
 
-    // --- DM attachments ------------------------------------------------------------
+    // --- DM attachments (v31 exact participant check) -----------------------
     match /dms/{dmId}/{file=**} {
-      allow read: if approved() && dmId.matches(".*" + me() + ".*");
-      allow write: if dmId.matches(".*" + me() + ".*") && smallFile();
+      allow read: if approved() && inDm(dmId);
+      allow write: if inDm(dmId) && smallFile();
     }
 
     // Everything else: denied.
