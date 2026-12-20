@@ -1,151 +1,29 @@
 rules_version = '2';
 
-// SONG POOL v30.8 — Firestore security rules
-// v30.8: type-tolerant handle-clock stamps. handleChangeOk() now
-//   compares stamp milliseconds (int stamps, or Timestamp stamps via
-//   .toMillis()) instead of raw values, so a legacy Timestamp-shaped
-//   handleChangeAt/prevHandleAt can no longer deny an unchanged-handle
-//   profile save (the main-account “Not allowed” on Save profile bug).
-//   Lanes, windows and the free first change are unchanged from v30.4.
-// v30.4: compile fix only (no logic change) — the grouped (A || B || C)
-//   lanes term in handleChangeOk() was parenthesised one open short, so
-//   Firebase rejected the file (line 253 mismatched ')'). Same lanes,
-//   same conditions as v30.3; the free first manual @ change is unchanged.
-// v30.3: your FIRST manual @handle change is free. handleChangeOk() gains
-//   a first-change lane: while the stored manualChanges counter is 0/absent
-//   a change is allowed even inside the 30-day cooldown, and every real
-//   change must stamp manualChanges = stored + 1 (so the free pick is
-//   spent exactly once). Unchanged-handle writes must carry the counter
-//   through byte-identical, and fresh docs must start at 0. Everything
-//   else is identical to v30.2.
-// v30.2: compile fix only (no logic change) — handleChangeOk() rewritten
-//   under Firebase's 10-variable function limit; two unused note helpers
-//   removed. Behaviour is identical to v30.1.
+// SONG POOL v31 — Firestore security rules
+// v31 security fixes (on top of v30.8 logic, everything else unchanged):
+//   * DMs: inDm() now checks your email is EXACTLY one of the two people in
+//     the conversation id (split on "__"), not just somewhere inside it.
+//     Before, an@gmail.com could match dan@gmail.com's conversations.
+//   * friendRequests get: same exact-match fix on the request id.
+//   * following/followers: you can only write YOUR following list and
+//     YOUR entry in someone else's followers list (no fake follows).
+//     Either side may still delete the edge (unfollow / remove follower).
+//   * posts update: likes can only change by adding/removing YOURSELF;
+//     reshareCount only moves by exactly 1; createdAt repair is author-only
+//     and only when the post has no createdAt yet.
+//   * singles: a project editor can only publish a single onto a profile
+//     whose owner is a member of that project.
+// Still TODO: friends entries (require an accepted request) and
+// notification opt-outs enforced in rules (needs app.js check first).
 // ---------------------------------------------------------------------------
-// v30.1 changes (handle clock + hold, enforced server-side):
-//   * handleChangeOk() on users/{email}: a handle CHANGE needs
-//     (a) no change within the last 30 days by the stored timestamp, OR
-//         a reclaim of your immediately previous handle inside its
-//         30-day hold window; and
-//     (b) the clock fields moving exactly with the change —
-//         handleChangeAt + prevHandleAt must land at request.time
-//         (server time, so client clocks can't forge them) when the
-//         handle changes, and must stay byte-identical when it doesn't.
-//         Unchanged writes while a hold EXPIRES (e.g. stale client
-//         re-saving the stored prevHandle) are still allowed.
-//   * The clock fields are only writable by the account owner on their
-//     own doc, under the same check. Sign-in/create writes strip them.
-//   * Verified tick unchanged: admin-only to change, as before.
-//   * Everything else is unchanged from v22 (= v16 logic + v14 features,
-//     verified tick from v9.1). Publish so the deployed rules match.
-// ---------------------------------------------------------------------------
-// v22 change (comment/header only — logic unchanged from v21):
-//   * The profile-completion tracker now dissolves at 100% in the app and
-//     stays gone. A normal profile save may set profileCompleteDismissed
-//     to true once complete; it is never required and never blocks saves.
-// v21 change (small, targeted):
-//   * Notes list: added one clause — a list query filtering on
-//     ownerEmail==<someone else> AND visibility=="public" is now allowed.
-//     That is exactly the query the Profile → Public notes tab runs for
-//     OTHER people (the app also filters client-side to public), so the
-//     tab stops erroring with "Not allowed". The clause is only provable
-//     when the query carries BOTH filters, so it cannot widen anyone's
-//     access: every doc it admits is a public note by that owner. Your own
-//     profile keeps the ownerEmail==me() lane (unchanged).
-//   * Everything else is unchanged from v20 (= v16 logic + v14 features).
-// ---------------------------------------------------------------------------
-// v30.9.2 changes:
-//   * Singles/post feedback lanes (parity with projects): feedback pins
-//     under users/{em}/singles/{sid}/feedback and posts/{pid}/feedback.
-//     Any approved user may read/create; author or single/post owner may
-//     delete. Lyric fields on singles/posts already ride the existing
-//     owner-only write lanes (no change needed there).
-// ---------------------------------------------------------------------------
-// v16 changes:
-//   * Header only — logic below is current through v14 (posts, project
-//     songs, singles, follows, notifications). Publish so the deployed
-//     rules match this download exactly.
-// v14 changes (kept for history):
-//   * users/{email}/following + followers: one-directional follows.
-//   * users/{email}/notifications: own inbox; anyone approved may create
-//     a notification stamped from themselves.
-// ---------------------------------------------------------------------------
-// v11 changes (new collections, everything else unchanged):
-//   * posts/{id} (+comments): profile feed. Any approved user may read and
-//     list posts. Only the author may create a post as themselves or delete
-//     it; any approved user may toggle `likes` (and nothing else) on other
-//     people's posts. Comments: anyone approved may read/comment as
-//     themselves; the comment author or the post author may delete.
-//   * projects/{pid}/songs: audio files attached to a project. Project
-//     members read; editors/owner create (as themselves) and maintain.
-//   * users/{email}/singles: songs published to a profile. Anyone approved
-//     may read; the profile owner writes their own, and a project editor may
-//     publish a single from that project onto the owner's profile
-//     (projectId stamps who vouches for it).
-// ---------------------------------------------------------------------------
-// v10 changes (small, targeted):
-//   * Verified tick: an ADMIN may now verify their OWN account too. This is
-//     already how the rules below read — the owner-write clause lets an
-//     admin editing their own profile move `verified` either way
-//     ("isAdmin()" arm) — v9.1's Admin UI just hid the button for yourself
-//     ("that's you" badge). v10's app.js shows Verify/Remove for admins
-//     including themselves. Regular members still cannot set or strip
-//     their own tick: the normal-save arm requires the stored value to be
-//     unchanged, so this file needs NO logic change for v10 — publish it
-//     anyway so the deployed rules match this download exactly.
-//   * DM note shares: new message type "note" rides the existing
-//     participants-only DM rules (no change needed). Clicking a shared
-//     note in a chat opens #/notes/<id>, which is a normal note read.
-// ---------------------------------------------------------------------------
-// v9.1 change (small, targeted):
-//   * Verified tick: `verified` on users/{email} can only be CHANGED by an
-//     admin (or site owner). A normal profile save must keep the field as
-//     it was — so nobody can tick themselves, even with a doctored client.
-//     (Unique display names are enforced in app.js save; rules can't scan
-//     every profile, so this stays app-level — the tick is the security part.)
-// ---------------------------------------------------------------------------
-// v8 changes (small, targeted):
-//   * Notes: ownership is checked case-insensitively (inline, below).
-//     Notes created through Google sign-in in older builds can carry a
-//     capitalised ownerEmail (e.g. "YourName@Gmail.com") while me() is
-//     always lower-case — an exact == then denies the owner their own
-//     delete/pin/share. Also: comment deletes under a note use the same
-//     helper, so cleaning a note's comments on delete works for those.
-//   * Everything else (v7 delete split, v6 list proofs) is unchanged.
-// ---------------------------------------------------------------------------
-// v7 fix: deleting a note always failed with "Not allowed". The old rule
-// read request.resource.data.ownerEmail on BOTH update and delete — but on
-// a delete request.resource is null, so the check errored and every delete
-// was denied (updates worked because request.resource exists there).
-// Split: update keeps the owner-lock, delete only requires you own the note
-// (comments live under it and are inaccessible once it is gone). Also: the
-// note owner may now delete comments on their own notes.
-// ---------------------------------------------------------------------------
-// v6 fixes (both were "list query can't be proven" denials — the rules as
-// written below are provable from the exact queries the app runs):
-//   * dms: the list rule no longer also demands inDm(dmId). Doc IDs are not
-//     provable in a list query, so the Conversations pane was denied even
-//     though the query already filters participants array-contains me.
-//   * notes: get and list are split. A list query can only carry ONE
-//     where() filter, so each clause below matches one of the app's three
-//     listeners (ownerEmail / visibility / sharedWith). The old combined
-//     OR could never be proven for a list, so Notes loaded nothing.
-// Everything else is unchanged from v5 (profile fields, EXAMPLE seeding is
-// plain writes by the project owner, checklist/split edits ride the
-// existing owner-write + editor-proposal paths).
-// ---------------------------------------------------------------------------
-// BEFORE PUBLISHING: replace  you@example.com  below with YOUR email
-// (all lowercase) — the email you sign in with. That makes you site owner.
+// History: v30.8 handle-clock stamps tolerant · v30.3 free first @ change ·
+// v30.1 handle clock + hold · v30.9.x feedback pins, deletion cascades,
+// friends count readable · v22 profile tracker · v21 public notes on
+// profiles · v14 follows + notifications · v11 posts, project songs,
+// singles · v10/v9.1 verified tick (admin only) · v8 case-insensitive note
+// owners · v7 note delete fix · v6 list-query proofs.
 // Publish: Firebase console -> Firestore Database -> Rules -> paste all -> Publish.
-//
-// What changed from v2 (this was the "not allowed" bug):
-//   * Admins can now CREATE allowlist entries for OTHER people
-//     (approving requests / "Approve" in Admin). v2 only allowed creating
-//     your OWN entry, so adding a person always failed.
-//   * Editors can update a project's members/editors (needed for
-//     "Send project" in Messages and team invites).
-//   * friendRequests ids are symmetric (sorted), and either participant
-//     may read their own request docs.
 // ---------------------------------------------------------------------------
 
 service cloud.firestore {
@@ -190,19 +68,11 @@ service cloud.firestore {
     }
     // v30.8 Batch 1: project Admin — Editor powers plus team management
     // (invite/remove, role changes) and DM send rights for this project.
-    // `admins` is a new array on the project doc; older projects omit it.
     function isProjectAdmin(pid) {
       return approved() && exists(/databases/$(database)/documents/projects/$(pid))
         && (proj(pid).owner == me() || me() in proj(pid).get("admins", []));
     }
-    // Bounds what a non-owner team update may do (set algebra — Firestore
-    // rules have no loops). `hasAll` proves the RECEIVER contains the
-    // argument, so:
-    //   newAdmins ⊇ oldAdmins  -> no existing admin was removed/demoted
-    //   newMembers ⊇ oldAdmins -> no existing admin lost membership
-    //   newMembers ⊇ newEditors / newAdmins (role holders stay members)
-    // The admin lane adds: only the owner may grow the admin list
-    // (oldAdmins ⊇ newAdmins), written inline in the project match below.
+    // Bounds what a non-owner team update may do (set algebra).
     function roleSetsBounded(pid) {
       let newAdmins = request.resource.data.get("admins", []);
       let oldAdmins = proj(pid).get("admins", []);
@@ -218,13 +88,10 @@ service cloud.firestore {
     // ---- allowlist/{email} -------------------------------------------------
     match /allowlist/{em} {
       // v30.9.19: approved viewers may READ the allowlist so profile ADMIN tags
-      // render correctly on other people's screens (roles only; writes stay admin-only).
+      // render correctly on other people's screens (writes stay admin-only).
       allow read: if approved();
-      // You can read your own entry (the app checks it on sign-in).
       allow get: if signedIn() && em == me();
       allow list: if isAdmin();
-      // FIX: admins/owner may approve (create) entries for OTHER people,
-      // and the owner may still bootstrap their own admin entry.
       allow create: if (isAdmin() && request.resource.data.email == em)
         || (isSiteOwner() && em == me()
             && request.resource.data.email == me()
@@ -241,31 +108,7 @@ service cloud.firestore {
       allow update, delete: if isAdmin();
     }
 
-    // ---- users/{email} — profiles people search for (v30.8 stamps tolerant) -
-    // v9.1 verified tick: only admins may change `verified`. The owner-write
-    // clause below additionally requires the tick field to be identical to
-    // the stored one, so a normal save can neither grant nor strip it.
-    //
-    // v30.1 @handle clock (handleChangeOk):
-    //   * Changing `handle` requires either no change in the last 30 days
-    //     (stored handleChangeAt at 0/absent, or >= 30 days old), a reclaim
-    //     of the stored prevHandle inside its 30-day hold window, OR
-    //     (v30.3) your first manual change — stored manualChanges at
-    //     0/absent — which is free even inside the cooldown.
-    //   * When the handle DOES change, handleChangeAt + prevHandleAt must
-    //     be stamped with request.time (server time — client clocks can't
-    //     forge them), the new prevHandle must be the old handle, and
-    //     manualChanges must be exactly stored + 1.
-    //   * When the handle does NOT change, all four clock fields must be
-    //     byte-identical to what's stored — an expired-hold re-save by a
-    //     stale client (fields re-sent as stored) is identical anyway,
-    //     so any re-stamp without a handle change is denied.
-    //   * Only the account owner writing their OWN doc may move the clock
-    //     (admin-verify writes stay limited to the tick fields).
-    //   * First-seed exception: a legacy doc with NO stored handle yet may
-    //     be seeded once on sign-in with the clock fields all at their
-    //     zero defaults — the seed carries prevHandle "" and no stamp, so
-    //     it neither consumes the cooldown nor starts a hold.
+    // ---- users/{email} — @handle clock (v30.1 / v30.3 / v30.8) ------------
     function handleChangeOk() {
       let oldH = resource.data.get("handle", "");
       let newH = request.resource.data.get("handle", "");
@@ -276,20 +119,6 @@ service cloud.firestore {
       let newPrev = request.resource.data.get("prevHandle", "");
       let newPrevAt = request.resource.data.get("prevHandleAt", 0);
       let now = request.time.toMillis();
-      // v30.2/v30.3: inlined to stay under Firebase's 10-variables-per-
-      // function limit (this helper has 9 lets). The manualChanges counter
-      // is read inline in the return below — a let pair would break the cap.
-      // Lanes: (1) handle unchanged + clock fields byte-identical;
-      // (2) first seed of a legacy doc (oldH == "") with clock identical;
-      // (3) a real change inside the 30-day rules, re-stamped to now;
-      // (4) v30.3 first-manual-change lane (oldMc at 0) inside lane (3)'s
-      //     stamp checks, counter moving to exactly oldMc + 1.
-      // v30.4 paren fix: the lanes term is now grouped as (A || B || C)
-      // and the stamp checks bind to the whole grouped change, so the
-      // checks can never be read as standing outside the handle test.
-      // v30.8: stamps compared as milliseconds so a stored Timestamp
-      // stamp (legacy dual-name fields) cannot deny an unchanged save.
-      // int stamps read directly; Timestamp stamps via toMillis().
       return (
           (newAt is int ? newAt : (newAt is timestamp ? newAt.toMillis() : -1))
             == (oldAt is int ? oldAt : (oldAt is timestamp ? oldAt.toMillis() : -1))
@@ -317,8 +146,6 @@ service cloud.firestore {
       allow create: if approved() && em == me()
         && request.resource.data.email == me()
         && !(request.resource.data.verified == true)
-        // v30.1: no pre-stamped handle clock on a fresh doc — sign-in
-        // writes strip it, and a seeded starter handle starts no clock.
         && request.resource.data.get("handleChangeAt", 0) == 0
         && request.resource.data.get("prevHandle", "") == ""
         && request.resource.data.get("prevHandleAt", 0) == 0
@@ -327,10 +154,7 @@ service cloud.firestore {
         && request.resource.data.email == me()
         && handleChangeOk()
         && (
-          // Admin editing own profile: tick may move either way.
           isAdmin()
-          // Normal save: tick must be exactly what is already stored
-          // (absent stays absent-equivalent via get() with false default).
           || (request.resource.data.get("verified", false)
              == resource.data.get("verified", false)
              && request.resource.data.get("tag", resource.data.get("tag", null))
@@ -342,29 +166,25 @@ service cloud.firestore {
              .hasOnly(["verified", "verifiedBy", "verifiedAt", "tag", "updatedAt"]);
       allow delete: if isSiteOwner();
 
-      // Friends subcollection: either side of the friendship may write,
-      // so accepting a request can mirror the entry onto both profiles.
+      // Friends: readable for the friends count. (TODO v32: require an
+      // accepted friend request before an entry can be created.)
       match /friends/{other} {
-        // v30.9.28: profiles show a friends COUNT to every viewer, so any
-        // approved user may read a friends list (the app only ever displays
-        // the size). Writes stay limited to the two parties, so nobody can
-        // add or remove someone else's friendships.
         allow read: if approved();
         allow write: if approved() && (em == me() || other == me());
       }
 
-      // v11: singles published to this profile (audio data URLs in-doc).
-            match /singles/{sid} {
+      // Singles published to this profile.
+      match /singles/{sid} {
         allow read: if approved();
+        // v31: a project editor may only publish onto the profile of
+        // someone who is a member of that project.
         allow create: if approved()
           && (em == me()
               || (request.resource.data.get("projectId", "") != ""
                   && exists(/databases/$(database)/documents/projects/$(request.resource.data.projectId))
-                  && isProjectEditor(request.resource.data.projectId)));
+                  && isProjectEditor(request.resource.data.projectId)
+                  && em in proj(request.resource.data.projectId).members));
         allow update, delete: if approved() && em == me();
-        // v30.9.2: timestamped feedback pins on singles (parity with
-        // projects/{pid}/songs/{sid}/feedback). Any approved user may
-        // pin; the note author or the single's owner deletes.
         match /feedback/{fid} {
           allow read: if approved();
           allow create: if approved()
@@ -377,31 +197,26 @@ service cloud.firestore {
         }
       }
 
-      // v14: one-directional follows. Either edge of the pair may be
-      // written by the follower (so the client can mirror both edges in
-      // one batch): my following/{them} — I'm the writer; their
-      // followers/{me} — the doc id is me and the path owner is them.
+      // v31: one-directional follows, locked down. You write only your own
+      // following list, and only YOUR entry in someone's followers list.
+      // Either side may delete the edge (unfollow / remove a follower).
       match /following/{other} {
         allow read: if approved();
-        allow write: if approved() && (em == me() || other == me());
+        allow create, update: if approved() && em == me();
+        allow delete: if approved() && (em == me() || other == me());
       }
       match /followers/{other} {
         allow read: if approved();
-        allow write: if approved() && (em == me() || other == me());
+        allow create, update: if approved() && other == me();
+        allow delete: if approved() && (other == me() || em == me());
       }
 
-      // v30.8.20: per-partner DM read stamps (users/{me}/dmReads/{other}).
-      // Reading a chat on one device marks it read on every device: the
-      // app listens to this subcollection for realtime badge/outline sync.
-      // Owner-only — nobody else can see or write your read state.
+      // Per-partner DM read stamps — owner only.
       match /dmReads/{other} {
         allow read, write: if approved() && em == me();
       }
 
-      // v14: notification inbox. Only the owner reads/marks their own;
-      // anyone approved may DROP a notification in (creates only, and
-      // only stamped from themselves) — the app checks the recipient's
-      // notifyPrefs before writing, so opt-outs are honoured.
+      // Notification inbox. (TODO v32: enforce the recipient's opt-outs here.)
       match /notifications/{nid} {
         allow read, update, delete: if approved() && em == me();
         allow create: if approved()
@@ -412,16 +227,15 @@ service cloud.firestore {
 
     // ---- friendRequests/{sortedA__sortedB} ----------------------------------
     match /friendRequests/{rid} {
+      // v31: exact match on the id, not "contains".
       allow get: if approved()
-        && (me() in resource.data.participants || rid.matches(".*" + me() + ".*"));
+        && (me() in resource.data.participants || me() in rid.split('__'));
       allow list: if approved() && me() in resource.data.participants;
       allow create: if approved()
         && request.resource.data.from == me()
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
         && request.resource.data.status == "pending";
-      // Only the person who received the request can accept/decline it,
-      // and they can't rewrite who the request is between.
       allow update: if approved() && resource.data.to == me()
         && request.resource.data.from == resource.data.from
         && request.resource.data.to == resource.data.to
@@ -433,25 +247,11 @@ service cloud.firestore {
     // ---- projects/{pid} ------------------------------------------------------
     match /projects/{pid} {
       allow get: if isProjectMember(pid);
-      // The app lists with where("members", "array-contains", yourEmail),
-      // which this rule can prove.
       allow list: if approved() && me() in resource.data.members;
 
       allow create: if approved()
         && request.resource.data.owner == me()
         && me() in request.resource.data.members;
-      // Owner: anything except changing who owns it.
-      // Admin: team management only — members/editors/admins, and may not
-      // strip another admin (owner-only) or grant admin (owner-only).
-      // Editor: may update members/editors (team invites, "Send project"),
-      // but NOT the owner field or anything else.
-      // v30.8.13 Leave: any member may remove ONLY themselves (owner may
-      // not — there is no ownership-transfer UI, and an ownerless project
-      // would strand the team). The three list pins force each list to
-      // be exactly old-minus-me: old ⊇ new, me ∉ new, |new| = |old| − 1
-      // (for members, where me is always present) — so nobody else can be
-      // added, removed or re-roled through this lane. Role holders stay
-      // members and admins stay editors, as elsewhere.
       allow update: if (isProjectOwner(pid)
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
           || (isProjectAdmin(pid)
@@ -488,7 +288,6 @@ service cloud.firestore {
       allow delete: if isProjectOwner(pid);
 
       // Live tracklist — only the owner writes directly.
-      // Editors' changes arrive as proposals (below) and the owner applies them.
       match /tracks/{tid} {
         allow read: if isProjectMember(pid);
         allow create, update, delete: if isProjectOwner(pid);
@@ -503,18 +302,12 @@ service cloud.firestore {
         allow update, delete: if isProjectOwner(pid);
       }
 
-      // v11: song audio files attached to this project (data URLs in-doc).
+      // Song files attached to this project.
       match /songs/{sid} {
         allow read: if isProjectMember(pid);
         allow create: if isProjectEditor(pid)
           && request.resource.data.uploadedBy == me();
         allow update, delete: if isProjectEditor(pid);
-        // Module 2 (v30.9.0): timestamped feedback pinned to exact
-        // timecodes on this song file. Any project member may pin a
-        // note (by == me, numeric at); only its author or the project
-        // owner may delete it. Timed lyrics ride on the song doc
-        // itself (lyrics/lyricsText) under the editor lane above;
-        // owners save directly, editors propose via /proposals.
         match /feedback/{fid} {
           allow read: if isProjectMember(pid);
           allow create: if isProjectMember(pid)
@@ -529,36 +322,21 @@ service cloud.firestore {
     }
 
     // ---- dms/{a__b} + messages -------------------------------------------------
-    // The doc id is "emailA__emailB" sorted, so participation can also be
-    // checked from the id itself (needed for the first message, which is
-    // sent in the same batch that creates the conversation doc).
+    // v31: exact participant check — your email must be one of the two
+    // halves of the "emailA__emailB" id.
     function inDm(dmId) {
-      return signedIn() && dmId.matches(".*" + me() + ".*");
+      return signedIn() && me() in dmId.split('__');
     }
 
     match /dms/{dmId} {
       allow get: if approved() && inDm(dmId);
-      // List: the app queries where("participants","array-contains",me()),
-      // so "me() in participants" IS provable for every returned doc. The
-      // previous version ALSO required inDm(dmId) — but a list query cannot
-      // prove anything about doc IDs, so Firestore denied the whole
-      // conversation list. The participants check is the real boundary;
-      // single-doc reads and message reads still require inDm().
       allow list: if approved() && me() in resource.data.participants;
-      // Batch 1: two DISTINCT participants — a self-thread (same email
-      // twice) can never be created, so it can never open anywhere.
       allow create, update: if approved() && inDm(dmId)
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
         && request.resource.data.participants[0] != request.resource.data.participants[1];
-      // v30.8.12: Delete conversation is per-user only (the app hides the
-      // thread locally, on that browser). The shared thread doc and its
-      // messages stay for the other participant — so doc delete stays off.
       allow delete: if false;
 
-      // Batch 1: only project owners/admins may send a project card, and
-      // only note owners may send a note card (read inline here — a nested
-      // get() helper inside this match broke the deployed rules once).
       function dmSendAllowed() {
         let t = request.resource.data.get("type", "text");
         return t == "text" || t == "file"
@@ -578,13 +356,6 @@ service cloud.firestore {
     }
 
     // ---- notes/{id} + comments ---------------------------------------------------
-    // v8: case-insensitive ownership. `me()` is already lower-case (the
-    // token email is normalised by Firebase), but older notes created via
-    // Google sign-in can carry a capitalised ownerEmail — exact == then
-    // locked the owner out of their own delete/pin/share. To keep LIST
-    // proofs intact, the list clause still compares against me() directly
-    // (provable from the query); get/update/delete check ownership inline
-    // against resource.data, and comments go through canReadNote() below.
     function canReadNote(noteId) {
       let note = get(/databases/$(database)/documents/notes/$(noteId)).data;
       return approved()
@@ -594,31 +365,19 @@ service cloud.firestore {
     }
 
     match /notes/{nid} {
-      // Single-doc reads: any of the three ways to be allowed in.
-      // (Drafts are stored as visibility == "draft" and match only the
-      // owner's own lane — no other clause admits them, so they stay
-      // private to the owner on every tab and query.)
       allow get: if approved()
         && (resource.data.ownerEmail.lower() == me().lower()
             || (resource.data.visibility == "public")
             || resource.data.get("sharedWith", "") == me());
-      // List reads must be provable from the QUERY alone. Each clause
-      // matches exactly one of the app's listeners:
-      //   where("ownerEmail","==",me())  ·  where("visibility","==","public")
-      //   ·  where("sharedWith","==",me())
-      // (sharedWith is written both ways so the proof works either way
-      // the evaluator resolves direct-vs-get() field access.)
       allow list: if approved() && (resource.data.ownerEmail == me()
         || (resource.data.visibility == "public")
         || resource.data.get("sharedWith", "") == me()
         || resource.data.sharedWith == me());
       allow create: if approved()
         && request.resource.data.ownerEmail.lower() == me().lower();
-      // Update: only the owner, and ownership can't be handed off.
       allow update: if approved()
         && resource.data.ownerEmail.lower() == me().lower()
         && request.resource.data.ownerEmail.lower() == me().lower();
-      // Delete: request.resource is null on delete, so only resource checks.
       allow delete: if approved()
         && resource.data.ownerEmail.lower() == me().lower();
 
@@ -633,23 +392,35 @@ service cloud.firestore {
       }
     }
 
-    // Everything else: denied.
-    // ---- v11: posts/{id} + comments (profile feed) -------------------------
+    // ---- posts/{id} + comments (profile feed) -------------------------
     match /posts/{pid} {
       allow get, list: if approved();
       allow create: if approved()
         && request.resource.data.authorEmail.lower() == me().lower()
         && request.resource.data.kind in ["thought", "project", "song", "reshare"]
         && request.resource.data.get("likes", []).size() == 0;
-      // Toggle likes only: the like button changes `likes` and nothing else.
-      allow update: if approved()
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(["likes", "reshareCount", "createdAt"]); // v30.9.24: createdAt joins for the missing-stamp repair (author lane below also requires author==me)
-      // v30.9.22: deletion cascades. The project's owner may delete its feed
-      // post and reshares of it when deleting the project itself, and the
-      // post's author may delete reshares OF their post when deleting it.
-      // isProjectOwner needs the project doc alive, so the cascade must run
-      // BEFORE the project doc is deleted (the app does exactly that).
+      // v31: three tight update lanes instead of one open one.
+      allow update: if approved() && (
+        // Like / unlike: likes changes by exactly your own email.
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["likes"])
+          && ((request.resource.data.get("likes", []).hasAll(resource.data.get("likes", []))
+              && request.resource.data.get("likes", []).size() == resource.data.get("likes", []).size() + 1
+              && me() in request.resource.data.get("likes", [])
+              && !(me() in resource.data.get("likes", [])))
+            || (resource.data.get("likes", []).hasAll(request.resource.data.get("likes", []))
+              && request.resource.data.get("likes", []).size() == resource.data.get("likes", []).size() - 1
+              && me() in resource.data.get("likes", [])
+              && !(me() in request.resource.data.get("likes", [])))))
+        // Reshare counter: moves by exactly 1.
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["reshareCount"])
+          && request.resource.data.reshareCount is int
+          && (request.resource.data.reshareCount == resource.data.get("reshareCount", 0) + 1
+            || request.resource.data.reshareCount == resource.data.get("reshareCount", 0) - 1))
+        // Missing-stamp repair: author only, only if createdAt is missing.
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["createdAt"])
+          && resource.data.authorEmail.lower() == me().lower()
+          && resource.data.get("createdAt", null) == null)
+      );
       allow delete: if approved()
         && (resource.data.authorEmail.lower() == me().lower()
             || (resource.data.kind == "project"
@@ -662,7 +433,7 @@ service cloud.firestore {
             || (resource.data.kind == "reshare"
                 && resource.data.get("reshareOf", {}).get("authorEmail", "").lower() == me().lower()));
 
-            match /comments/{cid} {
+      match /comments/{cid} {
         allow read: if approved();
         allow create: if approved()
           && request.resource.data.authorEmail == me();
@@ -671,9 +442,6 @@ service cloud.firestore {
           && (resource.data.authorEmail == me()
               || get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower() == me().lower());
       }
-      // v30.9.2: timestamped feedback pins on song posts (the post-only
-      // lane when the singles shelf is unreachable). Same shape as the
-      // singles lane: any approved user pins; author or post owner deletes.
       match /feedback/{fid} {
         allow read: if approved();
         allow create: if approved()
@@ -687,6 +455,7 @@ service cloud.firestore {
       }
     }
 
+    // Everything else: denied.
     match /{document=**} {
       allow read, write: if false;
     }
