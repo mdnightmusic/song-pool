@@ -17,7 +17,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
-  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, getCountFromServer
+  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, getCountFromServer, FieldPath, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
@@ -82,7 +82,10 @@ const ICONS = {
   shield: "M12 3.500l7.500 3V12c0 4.500-3 7.500-7.500 9-4.500-1.500-7.500-4.500-7.500-9V6.500z",
   spark: "M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z",
   out: "M14 4.500H5.500v15H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500",
-  mail: "M3.500 5.500h17v13h-17zM4 6.500l8 6.500 8-6.500"
+  mail: "M3.500 5.500h17v13h-17zM4 6.500l8 6.500 8-6.500",
+  at: "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M16 8v5a2.500 2.500 0 0 0 4.500 1.500V12a8.500 8.500 0 1 0-3.500 6.900",
+  useradd: "M5 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M2 20.500c.8-4 3.500-6 7-6s6.200 2 7 6M19 8v6M16 11h6",
+  usercheck: "M5 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M2 20.500c.8-4 3.500-6 7-6s6.200 2 7 6M16 11l2.200 2.200L22.500 9"
 };
 function ico(name, on) { return `<svg class="ic ic-${name}${on ? " ic-on" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; }
 /* v31.1.0: keeps a copy of the app itself so it opens straight away from the home screen. Your data is never stored by it. */
@@ -189,12 +192,31 @@ function bannerCropOf(p) {
   if (!isFinite(x)) x = 50; if (!isFinite(y)) y = 50; if (!isFinite(z)) z = 1;
   return { x: Math.max(0, Math.min(100, x)), y: Math.max(0, Math.min(100, y)), z: Math.max(1, Math.min(3, z)) };
 }
+/* No banner of their own: their picture, blurred, stands in for one. */
+const bannerImgHTML = (url, c) => url ? `<img class="pf-banner-img" src="${esc(url)}" alt="" referrerpolicy="no-referrer"${c ? ` style="${bannerCropCSS(c)}"` : ""}>` : "";
+const bannerCropCSS = c => `object-position:${c.x}% ${c.y}%;transform:scale(${c.z});transform-origin:${c.x}% ${c.y}%`;
+const bannerClass = (url, pic) => "pf-banner" + (url ? "" : pic ? " from-pic" : " is-plain");
 function bannerHTML(p, id) {
-  const url = p && safeUrl(p.bannerURL);
-  const c = bannerCropOf(p);
-  const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ');transform-origin:' + c.x + '% ' + c.y + '%">' : "";
-  return '<div class="pf-banner"' + (id ? ' id="' + id + '"' : "") + ">" + inner + "</div>";
+  const url = p && safeUrl(p.bannerURL), pic = p && safeUrl(p.photoURL);
+  return `<div class="${bannerClass(url, pic)}"${id ? ` id="${id}"` : ""}>${bannerImgHTML(url || pic, url ? bannerCropOf(p) : null)}</div>`;
 }
+/* The top of a profile. Edit profile draws the very same thing, so what you line up there is what people see. */
+function profileTopHTML(p, name, em, id) {
+  return `<div class="pf-top">${bannerHTML(p, id)}<div class="pf-head">${avatarHTMLSwatch(p, name, "lg")}<div class="pf-meta">${profileNameHTML(p, name, em)}</div></div></div>`;
+}
+function profileNameHTML(p, name, em) {
+  return `<span class="pf-nameblock"><b>${nameTickHTML(p, name)}</b><span class="pf-email"><span>${esc(headSubline(em, p))}</span>${tagBadgeHTML(p, em)}</span></span>${socialsHTML(p)}`;
+}
+/* A long name wraps, but never leaves the tick alone on a line. */
+function nameTickHTML(p, name) {
+  const at = name.lastIndexOf(" ") + 1, last = name.slice(at);
+  return p.verified !== true || last.length > 16 ? esc(name) + verifiedTick(p) : `${esc(name.slice(0, at))}<span class="keep">${esc(last)}${verifiedTick(p)}</span>`;
+}
+function profileFactsHTML(p) {
+  const facts = (p.location ? `<span class="pf-fact">${ico("place")}<span>${esc(p.location)}</span></span>` : "") + mainLinkHTML(p);
+  return (p.bio ? `<div class="pf-bio">${esc(String(p.bio).replace(/\n{3,}/g, "\n\n"))}</div>` : "") + (facts ? `<div class="pf-facts">${facts}</div>` : "");
+}
+const followLineHTML = () => `<div class="pf-followline"><button type="button" class="link" id="fcFollowers">Followers</button><button type="button" class="link" id="fcFollowing">Following</button><span id="fcFriends">Friends</span></div>`;
 function avatarHTML(pr, label, cls = "", myAv = false) {
   const url = pr && safeUrl(pr.photoURL);
   /* v30.8.13: "None" — no avatar accent at all (accent cleared). The bubble
@@ -242,7 +264,7 @@ function tagBadgeHTML(pr, em) {
   const t = tagTextOf(pr, em);
   if (t === "AI") return '<span class="badge ai">AI</span>';
   if (t === "ADMIN") return '<span class="badge admin">ADMIN</span>';
-  return '<span class="pf-helper">member</span>';
+  return "";
 }
 /* v30.8 Batch 1 + v30.9.25: what shows under a display name on profile heads is
    ALWAYS the @handle now — never the email. The old "Show email under my name"
@@ -341,9 +363,9 @@ const SOCIAL_SVG = {
   tiktok: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M19.6 5.8a4.8 4.8 0 0 1-3.5-4.6H12.6v13.9a2.9 2.9 0 1 1-2-2.7V8.9a6.3 6.3 0 1 0 5.5 6.3V8.6a8.3 8.3 0 0 0 4.7 1.4V6.5c-.4 0-.8-.2-1.2-.7z"/></svg>',
   twitter: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M18.9 1.15h3.68l-8.04 9.19L24 22.85h-7.4l-5.8-7.58-6.64 7.58H.47l8.6-9.83L0 1.15h7.6l5.24 6.93zm-1.29 19.5h2.04L6.48 3.24H4.3z"/></svg>',
   youtube: '<svg viewBox="0 0 24 24" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M23.5 6.2a3 3 0 0 0-2.1-2.1C19.5 3.5 12 3.5 12 3.5s-7.5 0-9.4.6A3 3 0 0 0 .5 6.2 31.3 31.3 0 0 0 0 12a31.3 31.3 0 0 0 .5 5.8 3 3 0 0 0 2.1 2.1c1.9.6 9.4.6 9.4.6s7.5 0 9.4-.6a3 3 0 0 0 2.1-2.1A31.3 31.3 0 0 0 24 12a31.3 31.3 0 0 0-.5-5.8zM9.6 15.6V8.4L15.8 12z"/></svg>',
-  soundcloud: '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M.7 9.8v5.4h1.2V9.8zm2.6 0v5.4h1.1V9.8zm2.4.3v4.8h1.1v-4.8zm2.4-.4v5.2h1.2v-5.2zm2.3-1.7v7.4h5.5a2.9 2.9 0 0 0 2.7-4.1 4.3 4.3 0 0 0-3.7-2.5 5.6 5.6 0 0 0-1.9.4A6 6 0 0 0 10.4 8zm13.3 2.4a3.4 3.4 0 0 0-3 1.6 3.8 3.8 0 0 1 2 3.4 3.3 3.3 0 0 1-.4 1.8h.6a4.5 4.5 0 1 0 0-9z"/></svg>',
+  soundcloud: '<svg class="wide" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 12.600v3.200M3.500 10.500v6.600M6 11v6.200M8.500 8v9.300" fill="none" stroke="currentColor" stroke-width="1.500" stroke-linecap="round"/><path d="M11 7.300c.9-.5 1.900-.8 3-.8 3 0 5.500 2.200 5.800 5.100.3-.1.6-.1.9-.1a3.200 3.200 0 0 1 0 6.400H11z"/></svg>',
   spotify: '<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 0a12 12 0 1 0 0 24 12 12 0 0 0 0-24zm5.5 17.3a.75.75 0 0 1-1 .25c-2.8-1.7-6.3-2.1-10.4-1.2a.75.75 0 0 1-.3-1.5c4.5-1 8.3-.5 11.4 1.4.4.2.5.7.3 1zm1.5-3.3a.94.94 0 0 1-1.3.3c-3.2-2-8-2.5-11.7-1.4a.94.94 0 0 1-.5-1.8c4.2-1.3 9.5-.7 13.2 1.6.4.3.5.9.3 1.3zm.2-3.4C15.3 8.3 8.8 7.9 5 9.1a1.1 1.1 0 0 1-.6-2.1c4.4-1.4 11.7-.9 16.4 1.9a1.1 1.1 0 0 1-1.6 1.7z"/></svg>',
-  website: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>'
+  website: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.800" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICONS.globe}"/></svg>`
 };
 const SOCIAL_DEFS = [
   { key: "instagram", label: "Instagram", base: "https://instagram.com/", icon: "IG", svg: SOCIAL_SVG.instagram },
@@ -370,12 +392,10 @@ function socialsOf(p) {
   });
   return out;
 }
-function socialsHTML(p, withHandle = false) {
+/* Icons only. The @ shows when you hover, and to screen readers: written out, a full set of them stacks up. */
+function socialsHTML(p) {
   const list = socialsOf(p);
-  if (!list.length) return "";
-  return `<span class="pf-socials">${list.map(s =>
-    `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${esc(s.label)}${withHandle ? " — " + esc(s.handle) : ""}" aria-label="${esc(s.label + ": " + s.handle)}"><span class="pf-social-ic" aria-hidden="true">${s.svg || ""}</span>${withHandle ? `<span class="pf-social-h">${esc(s.handle)}</span>` : ""}</a>`
-  ).join("")}</span>`;
+  return list.length ? `<span class="pf-socials">${list.map(s => { const t = esc(`${s.label}: ${s.handle}`); return `<a class="pf-social" href="${esc(s.href)}" target="_blank" rel="noopener" title="${t}" aria-label="${t}">${s.svg || ""}</a>`; }).join("")}</span>` : "";
 }
 function mainLinkHTML(p) {
   /* v30.9.19: ALWAYS a real anchor when a link is stored — including when it
@@ -887,7 +907,8 @@ function spStep(dir) {
   spIndex = spPlayOrder[spOrderPos];
   return spQueue[spIndex];
 }
-async function spResolveItem(btn) {
+async function spResolveItem(btn, wanted) {
+  const setQueue = (...a) => { if (wanted()) spSetQueue(...a); };
   /* v30.9.1 unified engine: one resolver for every play button. Project
      buttons queue the whole project in sorted track order from ANY start
      point (fast path on the open project page, otherwise tracks+songs are
@@ -900,7 +921,7 @@ async function spResolveItem(btn) {
     const base = { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" };
   if (feed && btn.closest && btn.closest("#feedList")) { /* v31.1.0: play on through the feed */
     const fq = feedSongQueue(), fhit = fq.find(x => x.src === src);
-    if (fhit) { spSetQueue(fq, src); return fhit; }
+    if (fhit) { setQueue(fq, src); return fhit; }
   }
   if (meta && meta.q === "project") {
     let pid = meta.pid || "";
@@ -923,7 +944,7 @@ async function spResolveItem(btn) {
         }
         const q = spProjectQueue(p || { id: pid }, trks, sngs);
         const hit = q.find(x => (sid && x.songId === sid) || x.src === src);
-        if (hit) { spSetQueue(q, src, sid); return hit; }
+        if (hit) { setQueue(q, src, sid); return hit; }
       } catch (_) { /* fall through to the single-track base */ }
     }
   }
@@ -944,18 +965,33 @@ async function spResolveItem(btn) {
         const q = spSingleQueueItems(ownerEm, postDocId);
         const hit = q.find(x => (singleDocId && x.singleId === singleDocId) || (postDocId && x.postId === postDocId) || x.src === src)
           || q.find(x => x.src === src);
-        if (hit && q.length) { spSetQueue(q, src, hit.singleId || undefined); return hit; }
+        if (hit && q.length) { setQueue(q, src, hit.singleId || undefined); return hit; }
       } catch (_) { /* fall through to the post-doc lane below */ }
       /* Shelf unreachable (rare): play the post doc itself, lyrics/pins on it. */
       base.singleId = singleDocId;
-      spSetQueue([base], src);
+      setQueue([base], src);
       return base;
     }
   }
-  spSetQueue([base], src);
+  setQueue([base], src);
   return base;
 }
-function spItemFromBtn(btn) { return spResolveItem(btn); }
+/* One press, one result. The sound starts or stops at once; what to queue after it
+   (which can mean asking the database) is worked out behind it. spAsk is the latest
+   press, so a slow answer to an older one can't take over the player. */
+let spAsk = 0;
+async function spPress(b) {
+  const src = b.dataset.src; if (!src) return;
+  if (spState.src === src) return spToggle();
+  spLoadItem({ src, title: b.dataset.title || "song", cover: b.dataset.cover || "" }, true);
+  const ask = spAsk, item = await spResolveItem(b, () => ask === spAsk);
+  if (item && ask === spAsk) spLoadItem(item, false);
+}
+function spToggle() {
+  const bar = $("#spBar"), au = bar && bar.querySelector("#spAudio"); if (!au) return;
+  if (au.paused) { const p = au.play(); if (p) p.catch(() => paintSpBar()); } else au.pause();
+  paintSpBar();
+}
 /* v31.1.0: title, cover and controls on the phone's lock screen, headphones and car. */
 function spLockScreen(item, bar, au) {
   const ms = navigator.mediaSession;
@@ -971,6 +1007,7 @@ function spLockScreen(item, bar, au) {
 }
 function spLoadItem(item, autoplay) {
   if (!item || !item.src) return;
+  if (autoplay !== false) spAsk++;
   const bar = ensureSpBar();
   const au = bar.querySelector("#spAudio");
   spLyrics = []; spLyricKey = null;
@@ -1139,9 +1176,7 @@ function spSpacePlayPause(ev) {
   if (tag === "INPUT" || tag === "TEXTAREA" || (el && el.isContentEditable)) return;
   if (tag === "BUTTON" || tag === "A" || (el && el.closest && el.closest("button,a"))) return;
   ev.preventDefault();
-  if (au.paused) { const pr = au.play(); if (pr && pr.catch) pr.catch(() => {}); }
-  else { try { au.pause(); } catch (_) {} }
-  paintSpBar();
+  spToggle();
 }
 document.addEventListener("keydown", spSpacePlayPause);
 function spSetTab(tab) {
@@ -1183,7 +1218,7 @@ function spShowPinPop(bar, wrap, f) {
     if (!spLyricKey || !confirmClick(del, "Delete this note?")) return;
         const fid = f.id;
     try {
-      await deleteDoc(spFeedbackRef(fid));
+      await deleteDoc(spFeedbackRef(fid)); bell("drop", spFeedbackAbout(fid)[0], "comments", { key: fid });
       spFeedback = spFeedback.filter(x => x.id !== fid);
       spHidePinPops(bar); paintSpFeedback(); paintSpBar();
       toast("Note deleted.");
@@ -1291,38 +1326,16 @@ function wireSpBar(bar) {
     spPaintPins(bar);
     spLyricsHighlight();
     document.querySelectorAll("[data-playbtn]").forEach(b => {
-      const on = b.dataset.src === spState.src && spState.src;
-      b.classList.toggle("playing", !!(on && !au.paused));
-      const lbl = b.querySelector(".rsplay-label");
-      const word = lbl ? lbl.textContent : "";
-      const metaEl = b.querySelector("[data-spmetajson]");
-      const metaHTML = metaEl ? metaEl.outerHTML : "";
-      b.innerHTML = spIco(on && !au.paused ? SP_PAUSE : SP_PLAY) + (lbl ? `<span class="rsplay-label">${esc(word)}</span>` : "") + metaHTML;
-      b.setAttribute("aria-label", (on && !au.paused ? "Pause " : "Play ") + (b.dataset.title || "song"));
+      const on = !!spState.src && b.dataset.src === spState.src && !au.paused;
+      if (b._on === on) return;
+      b._on = on;
+      const lbl = b.querySelector(".rsplay-label"), metaEl = b.querySelector("[data-spmetajson]");
+      b.classList.toggle("playing", on);
+      b.innerHTML = spIco(on ? SP_PAUSE : SP_PLAY) + (lbl ? `<span class="rsplay-label">${esc(lbl.textContent)}</span>` : "") + (metaEl ? metaEl.outerHTML : "");
+      b.setAttribute("aria-label", (on ? "Pause " : "Play ") + (b.dataset.title || "song"));
     });
   };
-  const togglePlay = () => {
-    /* v30.9.4: pause/play is SYNCHRONOUS and instant — never await the
-       play() promise before painting (that await is what made taps feel
-       laggy and swallowed: play events painted late or not at all). Fire
-       play() and paint in the same tick; the 'play'/'pause' events repaint
-       again when the browser confirms. */
-    if (au.paused) { const pr = au.play(); if (pr && pr.catch) pr.catch(() => {}); }
-    else { try { au.pause(); } catch (_) {} }
-    paint();
-  };
-  /* v30.9.4: respond on pointerdown, not click — click waits for
-     pointerup (and is eaten entirely if the finger slips a pixel), which
-     is why pause taps felt intermittent on touch. The playing/paused icon
-     state lives in paint(), driven by au.paused right now. */
-  const bindPlay = btn => {
-    if (!btn) return;
-    btn.addEventListener("pointerdown", ev => { ev.preventDefault(); togglePlay(); });
-    btn.addEventListener("click", ev => { ev.preventDefault(); ev.stopPropagation(); });
-  };
-  bindPlay(playBtn);
-  const playFullBtn = bar.querySelector("#spPlayFull");
-  bindPlay(playFullBtn);
+  [playBtn, bar.querySelector("#spPlayFull")].forEach(b => { if (b) b.onclick = e => { e.stopPropagation(); spToggle(); }; });
   [seek, seekF].forEach(s => {
     if (s) s.oninput = () => { if (isFinite(au.duration) && au.duration) au.currentTime = (s.value / 100) * au.duration; paint(); };
   });
@@ -1445,7 +1458,7 @@ function hideSpBar(stop) {
   const au = bar.querySelector("#spAudio");
   if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
     spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spPinColorNote = ""; spHidePinPops(bar);
-  bar.hidden = true;
+  bar.hidden = true; spAsk++;
   bar.classList.remove("is-full");
   const full = bar.querySelector("#spFull");
   if (full) full.hidden = true;
@@ -1538,6 +1551,11 @@ function spFeedbackRef(fid) {
   if (k.charAt(0) === "@") { const p = k.slice(1).split("/"); return doc(db, "users", p[0], "singles", p[1], "feedback", fid); }
   if (k.indexOf("post/") === 0) return doc(db, "posts", k.slice(5), "feedback", fid);
   const p = k.split("/"); return doc(db, "projects", p[0], "songs", p[1], "feedback", fid);
+}
+/* Whose song is playing, and what an alert about feedback on it says. */
+function spFeedbackAbout(fid, at) {
+  const it = spQueue[spIndex] || {}, proj = !it.singleOwner && projects.find(p => p.id === it.projectId);
+  return [it.singleOwner || (proj && proj.owner) || "", { key: fid, postId: it.singleOwner ? it.postId : "", postKind: "feedback", postTitle: `${it.title || "your song"} · ${fmtClock(at || 0)}`, link: proj ? "#/p/" + proj.id : "#/profile" }];
 }
 function spFeedbackCollection() {
   const k = spMediaKey();
@@ -2495,7 +2513,7 @@ function paintSpFeedback() {
     b.onclick = async () => {
       if (!spLyricKey || !confirmClick(b, "Delete this note?")) return;
       try {
-        await deleteDoc(spFeedbackRef(b.dataset.fbdel));
+        await deleteDoc(spFeedbackRef(b.dataset.fbdel)); bell("drop", spFeedbackAbout(b.dataset.fbdel)[0], "comments", { key: b.dataset.fbdel });
         spFeedback = spFeedback.filter(x => x.id !== b.dataset.fbdel);
         paintSpFeedback(); paintSpBar();
         toast("Note deleted.");
@@ -2518,6 +2536,7 @@ function paintSpFeedback() {
     const at = Math.max(0, Math.round(Number(txt.dataset.at) || (au && isFinite(au.currentTime) ? au.currentTime : 0)));
     try {
       const ref = await addDoc(spFeedbackCollection(), { at, text, by: email, byName: myName || email, createdAt: serverTimestamp() });
+      const [owner, about] = spFeedbackAbout(ref.id, at); bell("send", owner, "comments", about);
       spFeedback.push({ id: ref.id, at, text, by: email, byName: myName || email, createdAt: null });
       spFeedback.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0));
       paintSpFeedback(); paintSpBar();
@@ -2574,32 +2593,9 @@ function prevPlayerHTML(d, opts = {}) {
 }
 function spMiniHTML(src, title) { return spPlayBtnHTML(src, title); }
 function wirePlayer(rootEl) {
-  /* Mini play buttons hand off to the shared bottom bar (inline previews
-     marked data-prevplayer still play in place, below). Project buttons
-     carry queue metadata (see spItemFromBtn) so the whole project queues. */
-  (rootEl || document).querySelectorAll("[data-playbtn]").forEach(b => {
-    if (b.dataset.wired) return; b.dataset.wired = "1";
-    b.onclick = async () => {
-      const src = b.dataset.src, title = b.dataset.title || "song";
-      if (!src) return;
-      const bar = $("#spBar"), au = bar && bar.querySelector("#spAudio");
-      if (spState.src === src && au && !au.paused) { au.pause(); paintSpBar(); return; }
-      const item = await spItemFromBtn(b);
-      if (item) spLoadItem(item, true);
-      else playSong(src, title, b.dataset.cover || "");
-    };
-    /* v30.9.4: pausing from a row button is instant on pointerdown — no
-       click delay, no missed tap if the finger drifts off the tiny chip. */
-    b.addEventListener("pointerdown", ev => {
-      if (ev.button !== undefined && ev.button !== 0) return;
-      const bb = $("#spBar"), a2 = bb && bb.querySelector("#spAudio");
-      if (a2 && spState.src === b.dataset.src && !a2.paused) {
-        ev.preventDefault(); ev.stopPropagation();
-        try { a2.pause(); } catch (_) {}
-        paintSpBar();
-      }
-    });
-  });
+  /* Play buttons hand off to the shared bottom bar (inline previews marked
+     data-prevplayer still play in place, below). */
+  (rootEl || document).querySelectorAll("[data-playbtn]").forEach(b => { if (b.dataset.wired) return; b.dataset.wired = "1"; b.onclick = () => spPress(b); });
   paintSpBar();
   (rootEl || document).querySelectorAll("[data-player]").forEach(box => {
     if (box.dataset.wired) return; box.dataset.wired = "1";
@@ -2614,12 +2610,14 @@ function wirePlayer(rootEl) {
       const pct = dur ? (au.currentTime / dur) * 100 : 0;
       if (time) time.textContent = fmtClock(au.currentTime) + " / " + fmtClock(dur);
       if (seek) { if (dur && document.activeElement !== seek) seek.value = String(pct); seek.style.setProperty("--fill", pct + "%"); }
-      if (playBtn) {
+      if (playBtn && playBtn._paused !== au.paused) {
+        playBtn._paused = au.paused;
         if (icoBox) playBtn.innerHTML = au.paused ? (icoBox.dataset.pausedIco || "") : (icoBox.dataset.playingIco || "");
         else playBtn.textContent = au.paused ? "▶" : "❚❚";
         playBtn.setAttribute("aria-label", au.paused ? "Play" : "Pause");
       }
-      if (muteBtn) {
+      if (muteBtn && muteBtn._muted !== au.muted) {
+        muteBtn._muted = au.muted;
         if (icoBox) muteBtn.innerHTML = au.muted ? (icoBox.dataset.muteIco || "") : (icoBox.dataset.volIco || "");
         else muteBtn.textContent = au.muted ? "🔇" : "🔊";
         muteBtn.classList.toggle("is-muted", !!au.muted);
@@ -2704,10 +2702,13 @@ async function pickStartHandle(wanted) {
   return base;
 }
 function isValidHandle(h) { return typeof h === "string" && HANDLE_RE.test(h) && !h.includes(".."); }
-async function findHandleOwner(handle) {
+async function findHandleOwner(handle, exact) {
   const target = String(handle || "").toLowerCase(); if (!target) return null;
   try {
-    const snap = await getDocs(collection(db, "users"));
+    const hit = await getDocs(query(collection(db, "users"), where("handle", "in", [target, "@" + target]), limit(1)));
+    if (hit.size) return hit.docs[0].id;
+    if (exact) return null;
+    const snap = await getDocs(collection(db, "users")); /* someone who never picked an @ goes by the start of their email */
     for (const d of snap.docs) {
       const u = d.data();
       const existing = storedHandle(u);
@@ -2783,6 +2784,12 @@ function handleOf(em, profiles = {}) {
   const nm = displayLabel(em, profiles).split(/\s+/)[0].replace(/[^a-z0-9_]/gi, "");
   return nm ? "@" + nm.toLowerCase() : "";
 }
+async function copyLink(hash) {
+  const link = location.origin + location.pathname + hash;
+  try { await navigator.clipboard.writeText(link); toast("Link copied. Members can open it."); } catch (_) { window.prompt("Copy this link", link); }
+}
+/* Someone's own link uses their @, never their email. */
+const copyProfile = (em, p) => copyLink("#/profile/" + encodeURIComponent(headSubline(em, p).replace(/^@/, "")));
 function profilePostHref(authorEmail, postId) {
   return "#/profile/" + encodeURIComponent(String(authorEmail || "").toLowerCase()) + "/post/" + encodeURIComponent(postId || "");
 }
@@ -2956,18 +2963,9 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
           if (likeBtn) { likeBtn.click(); return; }
           /* first tap upgrades the box: re-render via repaint if we have one */
           try {
-            const snap2 = await getDoc(doc(db, "posts", origId));
-            if (!snap2.exists()) { toast("That original post was deleted.", true); return; }
-            const cur = Array.isArray(snap2.data().likes) ? snap2.data().likes : [];
-            const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
-            await updateDoc(doc(db, "posts", origId), { likes: next.includes(email) ? arrayUnion(email) : arrayRemove(email) });
-            const ref = postRefs.get(origId); if (ref) ref.likes = next;
+            const next = await toggleLike(origId); if (!next) return;
             b.innerHTML = `${ico("heart", next.includes(email))} <span data-rsccount="${CSS.escape(origId)}">${next.length}</span>`;
             b.classList.toggle("on", next.includes(email));
-            const author = snap2.data().authorEmail;
-            if (!cur.includes(email) && author && author !== email) {
-              pushNotification(author, "likes", { postId: origId, postKind: snap2.data().kind || "", postTitle: snap2.data().title || snap2.data().fileName || "", link: profileHref(author) });
-            }
           } catch (err) { toast(errText(err), true); }
         } else {
           /* comment button: open the comments panel inside THIS box,
@@ -3034,12 +3032,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
     e.stopPropagation();
     const id = b.dataset.rslike;
     try {
-      const snap = await getDoc(doc(db, "posts", id));
-      if (!snap.exists()) { toast("That original post was deleted.", true); return; }
-      const cur = Array.isArray(snap.data().likes) ? snap.data().likes : [];
-      const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
-      await updateDoc(doc(db, "posts", id), { likes: next.includes(email) ? arrayUnion(email) : arrayRemove(email) });
-      const ref = postRefs.get(id); if (ref) ref.likes = next;
+      const next = await toggleLike(id); if (!next) return;
       document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
         x.classList.toggle("on", next.includes(email));
         x.innerHTML = `${ico("heart", next.includes(email))} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
@@ -3048,10 +3041,6 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
         x.classList.toggle("on", next.includes(email));
         x.innerHTML = `${ico("heart", next.includes(email))} ${next.length}`;
       });
-      const author = snap.data().authorEmail;
-      if (!cur.includes(email) && author && author !== email) {
-        pushNotification(author, "likes", { postId: id, postKind: snap.data().kind || "", postTitle: snap.data().title || snap.data().fileName || "", link: profileHref(author) });
-      }
     } catch (err) { toast(errText(err), true); }
   });
   /* --- live comments on the original post --- */
@@ -3162,7 +3151,7 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
     }).join("") : '<div class="empty">No comments on the original yet — be the first.</div>';
     syncCommentCountDom(origId, items.length);
     listEl.querySelectorAll("[data-rsdelcomment]").forEach(b2 => b2.onclick = async () => {
-      try { await deleteDoc(doc(db, "posts", origId, "comments", b2.dataset.rsdelcomment)); }
+      try { await removeComment(origId, b2.dataset.rsdelcomment); }
       catch (err) { toast(errText(err), true); }
     });
     const f = wrap.querySelector("form[data-rscform]");
@@ -3171,10 +3160,8 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
       f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
         const txt = inp.value.trim(); if (!txt) return;
         try {
-          await addDoc(collection(db, "posts", origId, "comments"), { text: txt, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() });
+          await addComment(origId, txt);
           inp.value = "";
-          const ref = postRefs.get(origId);
-          if (ref && ref.authorEmail && ref.authorEmail !== email) pushNotification(ref.authorEmail, "comments", { postId: origId, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: profileHref(ref.authorEmail) });
         } catch (err) { toast(errText(err), true); }
       }); };
     }
@@ -3502,6 +3489,28 @@ function healReshareCountsIn(rootEl) {
   } catch (_) {}
 }
 function hydrateReshareCountsIn(rootEl) { healReshareCountsIn(rootEl); }
+/* What an alert says about a post. */
+const aboutPost = (p, id) => ({ postId: id, postKind: p.kind || "", postTitle: p.title || p.fileName || String(p.text || "").slice(0, 80) });
+/* Likes or unlikes a post and tells its author. Gives back who likes it now, or nothing if the post is gone. */
+async function toggleLike(id, p) {
+  if (!p) { const snap = await getDoc(doc(db, "posts", id)); if (!snap.exists()) { toast("That original post was deleted.", true); return null; } p = snap.data(); }
+  const cur = Array.isArray(p.likes) ? p.likes : [], on = !cur.includes(email), next = on ? [...cur, email] : cur.filter(x => x !== email);
+  await updateDoc(doc(db, "posts", id), { likes: on ? arrayUnion(email) : arrayRemove(email) });
+  p.likes = next; const ref = postRefs.get(id); if (ref) ref.likes = next;
+  if (on) bell("send", p.authorEmail, "likes", aboutPost(p, id)); else bell("drop", p.authorEmail, "likes", { postId: id });
+  return next;
+}
+/* Adds a comment, then tells the author and anyone it mentions. */
+async function addComment(postId, text) {
+  const c = await addDoc(collection(db, "posts", postId, "comments"), { text, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() });
+  const p = postRefs.get(postId); if (!p) return;
+  const about = { ...aboutPost(p, postId), key: c.id };
+  bell("send", p.authorEmail, "comments", about); bell("mention", text, about, [lowerEm(p.authorEmail)]);
+}
+async function removeComment(postId, id) {
+  await deleteDoc(doc(db, "posts", postId, "comments", id));
+  const p = postRefs.get(postId); if (p) bell("drop", p.authorEmail, "comments", { key: id });
+}
 function wirePostCards(rootEl, profiles, repaint) {
   if (!rootEl) return;
   hydrateCommentCountsIn(rootEl); /* v30.6.1: true counts without opening comments */
@@ -3523,22 +3532,16 @@ function wirePostCards(rootEl, profiles, repaint) {
   });
   rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = async () => {
     const id = b.dataset.like;
-    const ref = postRefs.get(id); if (!ref || b.dataset.busy) return;
+    if (!postRefs.get(id) || b.dataset.busy) return;
     b.dataset.busy = "1"; setTimeout(() => { delete b.dataset.busy; }, 400);
-    const cur = Array.isArray(ref.likes) ? ref.likes : [];
-    const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
-    try { await updateDoc(doc(db, "posts", id), { likes: next.includes(email) ? arrayUnion(email) : arrayRemove(email) }); ref.likes = next; }
-    catch (err) { toast(errText(err), true); }
+    let next; try { next = await toggleLike(id, postRefs.get(id)); } catch (err) { toast(errText(err), true); }
+    if (!next) return;
     /* v30.5: keep reshare boxes of this post in step (they show the
        original's live like state). */
     document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
       x.classList.toggle("on", next.includes(email));
       x.innerHTML = `${ico("heart", next.includes(email))} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
     });
-    /* v14: notify the post author on a NEW like (never on unlike). */
-    if (!cur.includes(email) && ref.authorEmail && ref.authorEmail !== email) {
-      pushNotification(ref.authorEmail, "likes", { postId: id, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: "#/profile/" + encodeURIComponent(ref.authorEmail) });
-    }
     if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${ico("heart", next.includes(email))} ${next.length}`;
   });
   /* v30.9.19: reshare is a TOGGLE again (v30.9.18 broke the off-switch — every
@@ -3626,6 +3629,7 @@ function wirePostCards(rootEl, profiles, repaint) {
         mine.forEach(rid => batch.delete(doc(db, "posts", rid)));
         await batch.commit();
         mine.forEach(rid => postRefs.delete(rid));
+        bell("drop", src.authorEmail, "reshares", { key: id });
         /* v30.9.20: rewrite the count from the docs, never blind maths. */
         const trueCount = await recountResharesOf(id).catch(() => Math.max(0, (displayReshareCount(src) || 0) - mine.length));
         await writeReshareCount(id, trueCount);
@@ -3649,12 +3653,8 @@ function wirePostCards(rootEl, profiles, repaint) {
         likes: [], commentCount: 0, createdAt: serverTimestamp()
       });
       postRefs.set(newRef.id, { id: newRef.id, kind: "reshare", authorEmail: email, reshareOf: snapshot, likes: [], commentCount: 0 });
-      /* v14: notify the original author that their post was reshared.
-         v30.6.1: postId is the RESHARE doc id, so the notification
-         opens their reshare of your post (not the original). */
-      if (src.authorEmail && src.authorEmail !== email) {
-        pushNotification(src.authorEmail, "reshares", { postId: newRef.id, postKind: src.kind || "", postTitle: src.title || src.fileName || "", link: "#/profile/" + encodeURIComponent(src.authorEmail) });
-      }
+      /* The alert opens their reshare. If they undo it, it opens your post instead. */
+      bell("again", src.authorEmail, "reshares", { ...aboutPost(src, newRef.id), key: id, link: "#/post/" + id });
       /* v30.9.20: rewrite the original's count from the docs — no blind
          increment, so the number can never disagree with the reshares
          that actually exist (the v30.9.19 "RESHARED · 0" bug). */
@@ -3793,7 +3793,7 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
     }).join("") : '<div class="empty">No comments yet — be the first.</div>';
     syncCommentCountDom(postId, items.length);
     listEl.querySelectorAll("[data-delcomment]").forEach(b2 => b2.onclick = async () => {
-      try { await deleteDoc(doc(db, "posts", postId, "comments", b2.dataset.delcomment)); }
+      try { await removeComment(postId, b2.dataset.delcomment); }
       catch (err) { toast(errText(err), true); }
     });
     const f = wrap.querySelector("form[data-cform]");
@@ -3801,10 +3801,7 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
       f.dataset.wired = "1";
       f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
         const txt = inp.value.trim(); if (!txt) return;
-        try { await addDoc(collection(db, "posts", postId, "comments"), { text: txt, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = "";
-          /* v14: notify the post author about the comment. */
-          const _p = postRefs.get(postId);
-          if (_p && _p.authorEmail && _p.authorEmail !== email) pushNotification(_p.authorEmail, "comments", { postId, postKind: _p.kind || "", postTitle: _p.title || _p.fileName || "", link: "#/profile/" + encodeURIComponent(_p.authorEmail) });
+        try { await addComment(postId, txt); inp.value = "";
         }
         catch (err) { toast(errText(err), true); }
       }); };
@@ -3924,8 +3921,7 @@ function wireComposer(box, onPosted) {
         postId = ref.id;
         if (post.singleId) { try { await updateDoc(doc(db, "users", email, "singles", post.singleId), { postId: ref.id }); } catch (_) {} }
       });
-      /* v14: everyone who follows me gets a "new post" bell alert. */
-      notifyFollowers({ postId, postKind: kind, postTitle: post.title || "" });
+      const about = aboutPost(post, postId); bell("followers", about); bell("mention", post.text, about);
       toast("Posted.");
       txt.value = ""; songData = null; coverData = ""; thoughtMedia = null; paintThoughtMediaPrev();
       if (sf) sf.value = ""; if (cf) cf.value = ""; if (cu) cu.value = ""; showCover("");
@@ -4047,20 +4043,35 @@ const EXAMPLE_CHECKLIST = [
   'Cut the pool to 10–12, sign split sheets, then master'
 ];
 
-/* ---------- v14: follows, followers & notifications ----------
-   Follows are one-directional edges users/{me}/following/{them} + a mirror
-   users/{them}/followers/{me}. Notifications are written to the RECIPIENT's
-   inbox (users/{to}/notifications/{id}) and respect that person's opt-outs
-   in users/{to}.notifyPrefs — the rule set only checks the recipient owns
-   the inbox, so a writer can never spam an inbox that opted out unless
-   they bypass the app; the app always checks prefs first. */
+/* ---------- alerts ----------
+   Sending them, the bell and its list live in alerts.js. An alert goes into the
+   other person's inbox (users/{them}/notifications), and firestore.rules refuses it
+   if they switched that kind off (notifyPrefs), turned off alerts for just this
+   person's posts (notifyOff), muted them (notifyMuted) or blocked them (blocks). */
 const NOTIF_TYPES = [
-  { key: "posts", label: "New posts", desc: "thoughts, songs or projects from people you follow" },
-  { key: "likes", label: "Likes", desc: "someone likes your post" },
-  { key: "comments", label: "Comments", desc: "someone replies to your post" },
-  { key: "reshares", label: "Reshares", desc: "someone reshares your post" },
-  { key: "follows", label: "New followers", desc: "someone follows you" }
+  { key: "posts", label: "New posts", desc: "Someone you follow posts" },
+  { key: "likes", label: "Likes", desc: "Someone likes your post" },
+  { key: "comments", label: "Comments", desc: "Someone comments on your post" },
+  { key: "mentions", label: "Mentions", desc: "Someone writes your @ in a post or comment" },
+  { key: "reshares", label: "Reshares", desc: "Someone reshares your post" },
+  { key: "follows", label: "New followers", desc: "Someone follows you" },
+  { key: "friends", label: "Friend requests", desc: "Someone asks to be friends, or says yes" },
+  { key: "projects", label: "Project invites", desc: "Someone adds you to a project" }
 ];
+const alerts = part("alerts").then(m => m.setup({
+  $, esc, ico, errText, toast, get db() { return db; }, get me() { return email; }, get name() { return myName || email; },
+  hidden: em => isHiddenAuthor(em), ownerOf: h => findHandleOwner(h, true), people: list => peopleBy(list), avatar: (p, name, size) => avatarHTML(p, name, size),
+  when: t => fmtWhen(t), profile: em => profileHref(em), go: hash => { location.hash = hash; }, settings: () => openSettingsPop("alerts"),
+  openPost: async id => { if (!await liveOriginalOf(id, null)) return false; openPostPopup(id); return true; }
+}));
+/* bell("send", who, "likes", about) and so on. Never holds up, or breaks, what the person was doing. */
+const bell = (what, ...args) => alerts.then(a => a[what](...args)).catch(e => console.warn("alerts:", e));
+/* Just these people's profiles, remembered while the page is open. Far cheaper than loading everyone. */
+const peopleSeen = new Map();
+async function peopleBy(list) {
+  await Promise.all([...new Set(list.map(lowerEm))].filter(em => em && !peopleSeen.has(em)).map(em => getDoc(doc(db, "users", em)).then(d => peopleSeen.set(em, d.exists() ? d.data() : {}), () => {})));
+  return Object.fromEntries(peopleSeen);
+}
 function notifyPrefsOf(p) {
   const src = (p && p.notifyPrefs) || {};
   const out = {};
@@ -4134,73 +4145,48 @@ function applySprefs(prefs) {
   return p;
 }
 function confirmArmed() { return mySprefs().confirmDeletes !== false; }
-async function fetchNotifyPrefs(targetEmail) {
-  try {
-    const snap = await getDoc(doc(db, "users", targetEmail));
-    return notifyPrefsOf(snap.exists() ? snap.data() : {});
-  } catch (_) { return notifyPrefsOf(null); }
+/* My lists of people live on my own profile: notifyMuted, notifyOff and blocks, each { email: true }.
+   Adds or removes one person without rewriting the rest, so two devices can't undo each other. */
+async function setMark(list, target, on) {
+  await updateDoc(doc(db, "users", email), new FieldPath(list, target), on ? true : deleteField(), "updatedAt", serverTimestamp());
+  const next = { ...((myProfile && myProfile[list]) || {}) };
+  if (on) next[target] = true; else delete next[target];
+  if (myProfile) myProfile[list] = next;
 }
-async function pushNotification(toEmail, type, data = {}) {
-  try {
-    if (!toEmail || toEmail === email) return;
-    const prefs = await fetchNotifyPrefs(toEmail);
-    if (!prefs[type]) return; /* recipient opted out of this type — respect it */
-    await addDoc(collection(db, "users", toEmail, "notifications"), {
-      type, fromEmail: email, fromName: myName || email,
-      postId: data.postId || "", postKind: data.postKind || "", postTitle: data.postTitle || "",
-      link: data.link || "", read: false, createdAt: serverTimestamp()
-    });
-  } catch (_) {}
+/* Back after a while away: pick up mutes, blocks and alert settings changed on another device. */
+async function refreshMyLists() {
+  const d = (await getDoc(doc(db, "users", email))).data(); if (!d || !myProfile) return;
+  ["notifyMuted", "notifyOff", "blocks", "notifyPrefs"].forEach(k => { myProfile[k] = d[k] || {}; });
+  refreshMyMuted(); refreshMyBlocked();
 }
-/* ---------- v18: per-person notification mutes ----------
-   Stored ONLY on MY profile (users/{me}.notifyMuted = { [email]: true }),
-   so a mute costs one read of my own doc — never a read of theirs. It is a
-   preference, not a wall: pushNotification re-checks the recipient's global
-   type prefs, and this map simply stops ME sending "posts" pushes to people
-   I've muted. Everyone stays ON by default; mute is opt-out. */
-function mutedSetOf(p) {
-  const src = (p && p.notifyMuted) || {};
-  return Object.keys(src).filter(k => src[k] === true);
-}
+const marked = (p, list) => Object.keys((p && p[list]) || {}).filter(k => p[list][k] === true);
 const isMutedFor = (p, q) => !!((p && p.notifyMuted) || {})[q];
 let myMuted = new Set();
-function refreshMyMuted() {
-  try {
-    const snapP = myProfile && myProfile.notifyMuted;
-    myMuted = new Set(Object.keys(snapP || {}).filter(k => snapP[k] === true));
-  } catch (_) { myMuted = new Set(); }
-}
+function refreshMyMuted() { myMuted = new Set(marked(myProfile, "notifyMuted")); bell("paintBadge"); }
 async function setNotifyMuted(target, muted) {
   if (!target || target === email) return;
-  const next = { ...((myProfile && myProfile.notifyMuted) || {}) };
-  if (muted) next[target] = true; else delete next[target];
-  /* v31: updateDoc replaces the whole map. A merge kept removed names, so unmuting never stuck. */
-  await updateDoc(doc(db, "users", email), { notifyMuted: next, updatedAt: serverTimestamp() });
-  if (myProfile) myProfile.notifyMuted = next;
+  await setMark("notifyMuted", target, muted);
   refreshMyMuted();
 }
-function mutedBtnHTML(target, muted) {
-  return muted
-    ? `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="true">${ico("belloff")} Muted</button>`
-    : `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="false">${ico("bell")} Notify me</button>`;
+const mutedBtnHTML = (target, muted) => `<button type="button" data-mute-btn="${esc(target)}" aria-pressed="${muted}">${muted ? "Unmute" : "Mute"}</button>`;
+function wireMuteButtons(rootEl, after) {
+  rootEl.querySelectorAll("[data-mute-btn]").forEach(b => b.onclick = () => run(b, async () => {
+    const target = b.dataset.muteBtn, was = b.getAttribute("aria-pressed") === "true";
+    await setNotifyMuted(target, !was);
+    toast(was ? "Unmuted. Their posts and comments are back." : "Muted. You won't see their posts or comments, or get their alerts.");
+    if (after) after();
+  }));
 }
-function wireMuteButtons(rootEl) {
-  if (!rootEl) return;
-  rootEl.querySelectorAll("[data-mute-btn]").forEach(b => {
-    if (b.dataset.wired) return; b.dataset.wired = "1";
-    b.onclick = async () => {
-      const was = b.getAttribute("aria-pressed") === "true";
-      const target = b.dataset.muteBtn;
-      await run(b, async () => {
-        try {
-          await setNotifyMuted(target, !was);
-          document.querySelectorAll(`[data-mute-btn="${CSS.escape(target)}"]`).forEach(x => { x.outerHTML = mutedBtnHTML(target, !was); });
-          const nb = document.querySelector(`[data-mute-btn="${CSS.escape(target)}"]`);
-          if (nb) wireMuteButtons(nb.parentElement || document);
-          toast(!was ? "Muted — their posts and comments are hidden here, and no alerts from them." : "Unmuted — their posts and comments are back.");
-        } catch (err) { toast(errText(err), true); }
-      });
-    };
+/* The bell on someone's profile: alerts for their posts. Only for people you follow. Mute hides them completely. */
+function paintFollowBell(target, following) {
+  const slot = $("#pfBell"); if (!slot) return;
+  const off = !!((myProfile && myProfile.notifyOff) || {})[target], says = off ? "Alerts for their posts are off" : "Alerts for their posts are on";
+  slot.innerHTML = following ? `<button type="button" class="iconbtn" aria-pressed="${!off}" aria-label="${says}" title="${says}">${ico(off ? "belloff" : "bell")}</button>` : "";
+  const b = slot.firstElementChild;
+  if (b) b.onclick = () => run(b, async () => {
+    await setMark("notifyOff", target, !off);
+    toast(off ? "You'll get an alert when they post." : "No more alerts when they post. You'll still see their posts.");
+    paintFollowBell(target, true);
   });
 }
 
@@ -4220,53 +4206,35 @@ const isBlockedFor = (p, q) => !!((p && p.blocks) || {})[q];
 const isMutedNow = q => myMuted.has(q);
 const isBlockedNow = q => myBlocked.has(q);
 const isHiddenAuthor = q => { const t = String(q || "").toLowerCase(); return isMutedNow(t) || isBlockedNow(t); };
-function refreshMyBlocked() {
-  try {
-    const snapP = myProfile && myProfile.blocks;
-    myBlocked = new Set(Object.keys(snapP || {}).filter(k => snapP[k] === true));
-  } catch (_) { myBlocked = new Set(); }
-  if (myMuted && myMuted.size) refreshMyMuted();
-}
+function refreshMyBlocked() { myBlocked = new Set(marked(myProfile, "blocks")); bell("paintBadge"); }
 async function setBlocked(target, on) {
   if (!target || target === email) return;
-  const next = { ...((myProfile && myProfile.blocks) || {}) };
-  if (on) next[target] = true; else delete next[target];
-  await updateDoc(doc(db, "users", email), { blocks: next, updatedAt: serverTimestamp() });
-  if (myProfile) myProfile.blocks = next;
+  await setMark("blocks", target, on);
   /* Blocking removes the friendship both ways (Ember's auto-friend will
      NOT re-add a blocked person — see ensureEmberFriend30928). */
   if (on) {
     try { await deleteDoc(doc(db, "users", email, "friends", target)); } catch (_) {}
     try { await deleteDoc(doc(db, "users", target, "friends", email)); } catch (_) {}
     try { await deleteDoc(doc(db, "friendRequests", friendReqId(email, target))); } catch (_) {}
+    /* Nobody follows anybody any more, either way. */
+    for (const [a, b] of [[email, target], [target, email]]) {
+      try { await deleteDoc(followEdgePath(a, b)); } catch (_) {}
+      try { await deleteDoc(followerEdgePath(b, a)); } catch (_) {}
+    }
     unhideDm(target);
   }
   refreshMyBlocked();
 }
-function blockedBtnHTML(target, blocked) {
-  return blocked
-    ? `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="true">Blocked — tap to unblock</button>`
-    : `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="false">Block</button>`;
-}
-function wireBlockButtons(rootEl) {
-  if (!rootEl) return;
-  rootEl.querySelectorAll("[data-block-btn]").forEach(b => {
-    if (b.dataset.wired) return; b.dataset.wired = "1";
-    b.onclick = async () => {
-      const was = b.getAttribute("aria-pressed") === "true";
-      const target = b.dataset.blockBtn;
-      if (!was && !confirmClick(b, "Block this person? Their posts, comments and messages will be hidden, and you can't message each other until you unblock.")) return;
-      await run(b, async () => {
-        try {
-          await setBlocked(target, !was);
-          document.querySelectorAll(`[data-block-btn="${CSS.escape(target)}"]`).forEach(x => { x.outerHTML = blockedBtnHTML(target, !was); });
-          const nb = document.querySelector(`[data-block-btn="${CSS.escape(target)}"]`);
-          if (nb) wireBlockButtons(nb.parentElement || document);
-          toast(!was ? "Blocked — they're hidden from your feed, and messaging is off both ways." : "Unblocked.");
-          route();
-        } catch (err) { toast(errText(err), true); }
-      });
-    };
+const blockedBtnHTML = (target, blocked) => `<button type="button"${blocked ? "" : ' class="danger"'} data-block-btn="${esc(target)}" aria-pressed="${blocked}">${blocked ? "Unblock" : "Block"}</button>`;
+function wireBlockButtons(rootEl, after) {
+  rootEl.querySelectorAll("[data-block-btn]").forEach(b => b.onclick = () => {
+    const target = b.dataset.blockBtn, was = b.getAttribute("aria-pressed") === "true";
+    if (!was && !confirmClick(b, "Tap again to block")) return;
+    run(b, async () => {
+      await setBlocked(target, !was);
+      toast(was ? "Unblocked." : "Blocked. You won't see each other's posts, and you can't message each other.");
+      if (after) after();
+    });
   });
 }
 /* Presence + typing */
@@ -4286,7 +4254,12 @@ function startPresence() {
   if (presenceTimer) { paintPresence(); return; }
   paintPresence();
   presenceTimer = setInterval(paintPresence, 45000);
-  const vis = () => { if (!document.hidden) paintPresence(); };
+  let left = 0;
+  const vis = () => {
+    if (document.hidden) { left = Date.now(); return; }
+    paintPresence();
+    if (left && Date.now() - left > 60000) refreshMyLists().catch(() => {});
+  };
   document.addEventListener("visibilitychange", vis);
 }
 function isOnlineProfile(pr) {
@@ -4355,87 +4328,6 @@ function askDmConfirm(kindLabel, title, detail, onSend) {
   if (sendB) sendB.focus();
   return true;
 }
-/* v30.9.29: the friends counter counts REAL friendships only.
-   The old counter unioned both sides and force-added the viewer, so a
-   profile could read "4 friends" with nobody actually added, and stale
-   one-sided docs kept counting after an unfriend. Now a person counts
-   only when BOTH friendship docs exist (mutual), and the Ember pair is
-   excluded the moment the user has unfriendedEmber or blocked Ember —
-   even if a stale doc lingers. The ONLY automatic friendship anywhere
-   is Ember <-> everyone (until that person unfriends/blocks her);
-   every other friendship comes from an accepted friend request. */
-const isMutualFriendPair30929 = (mineDoc, theirDoc) => { try { return !!mineDoc && !!theirDoc; } catch (_) { return false; } };
-const emberPairCounts30929 = (targetProfile) => {
-  const p = targetProfile || {};
-  return !(p.unfriendEmber === true || ((p.blocks || {})[EMBER_EMAIL] === true));
-};
-async function friendCount30928(target) {
-  const t = String(target || "").toLowerCase();
-  if (!t || !email) return 0;
-  const mine = email.toLowerCase();
-  const candidates = new Set();
-  /* The target's own list is readable by every approved user (rules read
-     lane); it names candidate friends. Each candidate then has to prove
-     the friendship is mutual before it counts. */
-  try {
-    const a = await getDocs(collection(db, "users", t, "friends"));
-    a.docs.forEach(d => { const id = String(d.id || "").toLowerCase(); if (id && id !== t) candidates.add(id); });
-  } catch (_) {}
-  /* Cheap exact lanes for the common views even before the rules publish:
-     my friendship with the target (both docs are readable by me as a
-     party), and — when the target IS me — my own list is authoritative. */
-  try {
-    if (t === mine) {
-      const own = await getDocs(collection(db, "users", mine, "friends"));
-      own.docs.forEach(d => { const id = String(d.id || "").toLowerCase(); if (id && id !== mine) candidates.add(id); });
-    } else {
-      const [a, b] = await Promise.all([
-        getDoc(doc(db, "users", mine, "friends", t)),
-        getDoc(doc(db, "users", t, "friends", mine))
-      ]);
-      if (a.exists() || b.exists()) candidates.add(mine);
-    }
-  } catch (_) {}
-  /* My own Ember opt-outs: if I unfriended/blocked Ember, Ember never
-     counts as my friend on anyone's view of my profile. */
-  const myOptedOutOfEmber = t === mine && !emberPairCounts30929(myProfile || {});
-  let n = 0;
-  const ids = [...candidates];
-  for (let i = 0; i < ids.length; i += 8) {
-    const chunk = ids.slice(i, i + 8);
-    const settled = await Promise.allSettled(chunk.map(async other => {
-      if (other === EMBER_EMAIL && t !== EMBER_EMAIL) {
-        /* The auto pair counts only while it is mutual AND the target has
-           not opted out. Target's opt-out is read from their profile doc;
-           when the profile itself is unreadable, count only a mutual pair. */
-        let targetOptedOut = false;
-        try {
-          const tp = await getDoc(doc(db, "users", t));
-          if (tp.exists()) targetOptedOut = !emberPairCounts30929(tp.data() || {});
-        } catch (_) {}
-        if (targetOptedOut) return false;
-      }
-      if (other === EMBER_EMAIL && t === mine && myOptedOutOfEmber) return false;
-      /* Mutual check: the target's doc naming `other` AND other's doc
-         naming the target. I can read my own docs and either party's
-         single doc; a pair involving two strangers proves mutuality from
-         the target's list (readable) plus the reverse doc when readable,
-         otherwise the candidate is not counted on a guess. */
-      try {
-        const [fwdRef, revRef] = [doc(db, "users", t, "friends", other), doc(db, "users", other, "friends", t)];
-        const fwd = await getDoc(fwdRef);
-        if (!fwd.exists()) return false;
-        if (t === mine || other === mine || t === EMBER_EMAIL || other === EMBER_EMAIL) {
-          const rev = await getDoc(revRef);
-          if (!rev.exists()) return false;
-        }
-        return true;
-      } catch (_) { return false; }
-    }));
-    settled.forEach(s => { if (s.status === "fulfilled" && s.value === true) n++; });
-  }
-  return n;
-}
 async function repairEmberFriends30928() {
   if (!email || email !== EMBER_EMAIL) return;
   try {
@@ -4466,26 +4358,15 @@ async function repairEmberFriends30928() {
     if (fixed) console.info("Ember friends repaired:", fixed);
   } catch (_) {}
 }
-async function notifyFollowers(about = {}) {
-  try {
-    const snap = await getDocs(collection(db, "users", email, "followers"));
-    const people = snap.docs.map(d => d.id).filter(p => !myMuted.has(p)); /* v18: skip people I've muted */
-    return Promise.all(people.map(p => pushNotification(p, "posts", { postId: about.postId || "", postKind: about.postKind || "", postTitle: about.postTitle || "", link: "#/profile/" + encodeURIComponent(email) })));
-  } catch (_) {}
-}
 function followEdgePath(a, b) { return doc(db, "users", a, "following", b); }
 function followerEdgePath(a, b) { return doc(db, "users", a, "followers", b); }
-async function isFollowingMe(theirEmail) {
-  try { return (await getDoc(followingEdgeMe(theirEmail))).exists(); } catch (_) { return false; }
-}
-function followingEdgeMe(theirEmail) { return doc(db, "users", email, "following", theirEmail); }
 async function followPerson(target, name = displayLabel(target, spProfiles || {})) {
   if (!target || target === email) return;
   const batch = writeBatch(db);
   batch.set(followEdgePath(email, target), { email: target, since: serverTimestamp() });
   batch.set(followerEdgePath(target, email), { email, since: serverTimestamp() });
   await batch.commit();
-  pushNotification(target, "follows", { link: "#/profile/" + encodeURIComponent(email) });
+  bell("send", target, "follows");
   toast(`Following ${name}.`);
 }
 async function unfollowPerson(target, name = displayLabel(target, spProfiles || {})) {
@@ -4494,55 +4375,26 @@ async function unfollowPerson(target, name = displayLabel(target, spProfiles || 
   batch.delete(followEdgePath(email, target));
   batch.delete(followerEdgePath(target, email));
   await batch.commit();
+  bell("drop", target, "follows");
   toast(`Unfollowed ${name}.`);
 }
-function followBtnHTML(following, target) {
-  return following
-    ? `<button type="button" class="small on" data-follow-btn="${esc(target)}">Following ✓</button>`
-    : `<button type="button" class="small hot" data-follow-btn="${esc(target)}">+ Follow</button>`;
-}
-async function wireFollowButton(target) {
-  const slot = document.querySelector("[data-follow-btn]");
-  if (!slot) return;
-  let following = false;
-  try { following = (await getDoc(doc(db, "users", email, "following", target))).exists(); } catch (_) {}
-  paintFollowState(target, following);
-  slot.onclick = async () => {
-    if (!slot.isConnected) return;
-    const now = slot.textContent.includes("Following");
-    await run(slot, async () => {
-      try {
-        if (now) await unfollowPerson(target); else await followPerson(target);
-        following = !now;
-        paintFollowState(target, following);
-        refreshFollowCounts(target);
-      } catch (err) { toast(errText(err), true); }
-    });
-  };
-}
-function paintFollowState(target, following) {
-  document.querySelectorAll(`[data-follow-btn="${CSS.escape(target)}"]`).forEach(b => {
-    b.outerHTML = followBtnHTML(following, target);
+const followBtnHTML = (following, target) => `<button type="button" class="${following ? "on" : "hot"}" data-follow-btn="${esc(target)}">${following ? "Following" : "Follow"}</button>`;
+function wireFollowButton(target, following) {
+  const b = document.querySelector(`[data-follow-btn="${CSS.escape(target)}"]`); if (!b) return;
+  b.onclick = () => run(b, async () => {
+    if (following) await unfollowPerson(target); else await followPerson(target);
+    b.outerHTML = followBtnHTML(!following, target);
+    wireFollowButton(target, !following); paintFollowBell(target, !following); refreshFollowCounts(target);
   });
-  const nb = document.querySelector(`[data-follow-btn="${CSS.escape(target)}"]`);
-  if (nb) nb.onclick = async () => {
-    const now = following;
-    await run(nb, async () => {
-      try {
-        if (now) await unfollowPerson(target); else await followPerson(target);
-        following = !now;
-        paintFollowState(target, following);
-        refreshFollowCounts(target);
-      } catch (err) { toast(errText(err), true); }
-    });
-  };
 }
 async function refreshFollowCounts(target) {
-  const c = await followCounts(target);
-  const f = $("#fcFollowers"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
-  const g = $("#fcFollowing"); if (g) g.textContent = `${c.following} following`;
-  /* v30.9.25: friends counter — display only, deliberately not a button. */
-  paintFriendCount(target, "#fcFriends");
+  const [followers, following, friends] = await Promise.all(["followers", "following", "friends"].map(list => getCountFromServer(collection(db, "users", target, list)).then(r => r.data().count, () => 0)));
+  const put = (id, n, word) => { const el = $(id); if (el) el.innerHTML = `<b>${n.toLocaleString()}</b> ${word}`; };
+  put("#fcFollowers", followers, followers === 1 ? "follower" : "followers"); put("#fcFollowing", following, "following"); put("#fcFriends", friends, friends === 1 ? "friend" : "friends");
+}
+function wireFollowLine(target) {
+  $("#fcFollowers").onclick = () => openFollowList(target, "followers"); $("#fcFollowing").onclick = () => openFollowList(target, "following");
+  refreshFollowCounts(target);
 }
 /* v20: follower / following lists. The count buttons on every profile were
    rendered but never wired to anything (v14 only wired the tab on YOUR
@@ -4624,23 +4476,6 @@ async function openFollowList(target, kind) {
   };
   paint(kind === "following" ? "following" : "followers");
 }
-async function followCounts(target) {
-  let followers = 0, following = 0;
-  try { followers = (await getDocs(collection(db, "users", target, "followers"))).size; } catch (_) {}
-  try { following = (await getDocs(collection(db, "users", target, "following"))).size; } catch (_) {}
-  return { followers, following };
-}
-/* v30.9.25: friends counter for the profile follow line. Plain read of the
-   same users/{target}/friends subcollection the Friends page renders — no
-   stored counter field to drift. The counter itself is display-only (the
-   Commander asked for a number, not a third clickable list). */
-async function friendCount(target) { return friendCount30928(target); }
-function paintFriendCount(target, ids) {
-  const el = $(ids);
-  if (!el) return;
-  friendCount(target).then(n => { el.textContent = `${n} friend${n === 1 ? "" : "s"}`; });
-}
-
 /* ---------- state ---------- */
 let auth, db, storage;
 let user = null, email = "", access = null;
@@ -4950,14 +4785,9 @@ async function saveMyProfile(patch) {
        leaving both out carries the stored values through untouched. */
     appAccent: (patch.appAccent && /^#[0-9a-f]{6}$/i.test(patch.appAccent)) ? patch.appAccent.toLowerCase() : (myProfile.appAccent || ""),
     pfaccentfollow: patch.accentLocked === true ? false : (patch.pfaccentfollow === true ? true : (patch.pfaccentfollow === false ? false : (myProfile.pfaccentfollow !== false))),
-    /* v14: per-type notification opt-outs — absent = on (defaults all on). */
-    notifyPrefs: notifyPrefsOf(patch.notifyPrefs ?? myProfile.notifyPrefs),
     /* v30: settings pack — carried through every profile save so the
        editor (which doesn't own these) can never wipe them. */
-    sprefs: patch.sprefs ? sprefsOf(patch.sprefs) : sprefsOf(myProfile),
-    /* v18: carry the per-person mute map through every profile save, so the
-       editor (which doesn't own this field) can never wipe it. */
-    notifyMuted: (myProfile && myProfile.notifyMuted) || {}
+    sprefs: patch.sprefs ? sprefsOf(patch.sprefs) : sprefsOf(myProfile)
   };
   /* v22: profile-completion tracker stays dismissed forever once earned. */
   clean.profileCompleteDismissed = myProfile.profileCompleteDismissed === true || profileCompleteness(clean).pct >= 100;
@@ -4977,7 +4807,7 @@ async function saveMyProfile(patch) {
   await setDoc(doc(db, "users", email), { email, ...cleanWrite, updatedAt: serverTimestamp() }, { merge: true });
   if (handleChanged) storedHandleRaw = clean.handle;
   /* v31: a merge can't remove entries from a map, so a cleared social link came back. */
-  await updateDoc(doc(db, "users", email), { socials: clean.socials, notifyMuted: clean.notifyMuted });
+  await updateDoc(doc(db, "users", email), { socials: clean.socials });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
   applySprefs(clean.sprefs);
   const newMedia = storagePathsOf([clean]);
@@ -4989,23 +4819,6 @@ async function saveMyProfile(patch) {
      pill, popovers and profile head. Previously the editor closed and the
      stale bubble lingered until a realtime snapshot/refresh re-rendered it. */
   try { applyAvAccent({ reset: true }); } catch (_) {}
-  /* v9: repaint the open profile page + profile popover live, so new socials
-     and the Main link show immediately — v8 left the stale page under the
-     editor until a hard refresh. */
-  try {
-    const p = parts();
-    if (p[0] === "profile") renderMyProfilePage();
-    const pm = $("#profilePop .pm-head .pm-comp");
-    if (pm) {
-      const comp = profileCompleteness(myProfile);
-      if (myProfile.profileCompleteDismissed === true || comp.pct >= 100) {
-        const head = $("#profilePop .pm-head"); if (head) head.querySelectorAll(".pm-comp,.bar").forEach(n => n.remove());
-      } else {
-        pm.textContent = `PROFILE ${comp.done}/6 — ${comp.pct}%`;
-        const bar = $("#profilePop .pm-head .bar i"); if (bar) bar.style.width = comp.pct + "%";
-      }
-    }
-  } catch (_) {}
 }
 
 /* v7 profile helpers: completeness + accent swatches + display initials.
@@ -5018,14 +4831,9 @@ async function saveMyProfile(patch) {
    left the field empty — v17's storage.rules rewrite fixes that side. */
 function profileCompleteness(p) {
   p = p || {};
-  let n = 0;
-  if ((p.displayName || "").trim()) n++;
-  if ((p.bio || "").trim()) n++;
-  if ((p.location || "").trim()) n++;
-  if ((p.link || "").trim() || socialsOf(p).length) n++;
-  if ((p.photoURL || "").trim()) n++;
-  if ((p.bannerURL || "").trim()) n++;
-  return { done: n, total: 6, pct: Math.round(n / 6 * 100) };
+  const has = { "a name": p.displayName, "a bio": p.bio, "a location": p.location, "a link": p.link || socialsOf(p).length, "a picture": p.photoURL, "a banner": p.bannerURL };
+  const missing = Object.keys(has).filter(k => !String(has[k] || "").trim()), done = 6 - missing.length;
+  return { done, total: 6, pct: Math.round(done / 6 * 100), missing };
 }
 function initialsOf(name) {
   return String(name || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
@@ -5636,367 +5444,145 @@ function closeProfilePop() {
   const pop = $("#profilePop"); if (pop) pop.remove();
   if (profilePopCleanup) { profilePopCleanup(); profilePopCleanup = null; }
 }
-function profileEditorHTML() {
-  const p = myProfile || {};
-  const comp = profileCompleteness(p);
-  return `${bannerHTML(p, "pfBannerPrev") /* v30.9: preview shows the saved crop */}
-    <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}
-      <div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p)}</div></div>
-    ${((p && p.profileCompleteDismissed === true) || comp.pct >= 100) ? "" : `<div class="pf-strip">
-      <div><div class="pf-strip-label">PROFILE COMPLETENESS</div><div class="pf-strip-val">${comp.done}/6 <span>(${comp.pct}%)</span></div>
-        <div class="bar" style="max-width:180px;margin-top:6px"><i id="pfCompBar" style="width:${comp.pct}%"></i></div></div>
-      <div class="pf-preview"><span class="pf-preview-label">LIVE PREVIEW</span><span id="pfPrevPill"></span></div>
-    </div>`}
-    <div class="exp-pad" style="padding-top:6px"><div data-upbar-slot></div>
-    <form id="pfEditF">
-      <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
-        <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile.</p>
-      <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc(storedHandle(p) || normHandle(handleOf(email)))}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
-        <div id="pfHandleWarn" class="msg bad" style="display:none"></div>
-      <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
-      <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
-      <label>Main link<input id="pfLink" maxlength="200" value="${esc(p.link || "")}" placeholder="yoursite.com (shown on your profile — full URL or bare domain both work)"></label>
-      <div class="pf-social-edit">
-        <div class="pf-social-edit-h">Socials — put your @handle and an icon appears on your profile</div>
-        ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-soc-lab"><span class="pf-social-ic">${d.svg || ""}</span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${esc((p.socials && p.socials[d.key]) || "")}" placeholder="${d.key === "website" ? "yoursite.com" : "@yourhandle"}"></label>`).join("")}
-        <p class="note" style="margin-top:6px">Paste a full URL instead of a handle if you prefer — either works. Tap an icon on your profile to check where it lands.</p>
+/* Edit profile. The top is the real header, so whatever lines up here lines up on the page.
+   Nothing changes until Save, not even an upload: close it and your old pictures are still there. */
+function profileEditorHTML(p) {
+  const val = v => esc(v || "");
+  const media = (label, id) => `<div class="pf-media"><b>${label}</b><button type="button" id="${id}Pick">Upload</button><button type="button" id="${id}Clear">Remove</button><input id="${id}File" type="file" accept="image/*" hidden></div>`;
+  return `<div class="wn-head"><b class="pm-name">Edit profile</b><button type="button" class="small win-close" id="pfCancel">Close ✕</button></div>
+    <form id="pfEditF" class="pf-edit">
+      ${profileTopHTML(p, myName || email, email, "pfCropPrev")}
+      <div class="exp-pad"><div data-upbar-slot></div>
+        <div class="pf-medias">${media("Banner", "pfBanner")}${media("Picture", "pfPhoto")}
+          <label class="pf-zoom">Zoom<input type="range" id="pfCropZoom" min="100" max="300" step="1"><button type="button" id="pfCropReset">Reset</button></label></div>
+        <p class="note">Drag the banner to line it up with your picture. It looks exactly like this on every phone and computer. 1500&nbsp;×&nbsp;500 fits perfectly.</p>
+        <p class="note" id="pfMissing"></p>
+        <label>Display name<input id="pfName" maxlength="60" value="${val(myName)}" required></label>
+        <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc(storedHandle(p) || normHandle(handleOf(email)))}" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
+        <p class="note" id="pfHandleWarn" role="status" hidden></p>
+        <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${val(p.bio)}</textarea></label>
+        <label>Location<input id="pfLoc" maxlength="60" value="${val(p.location)}" placeholder="City, country"></label>
+        <label>Main link<input id="pfLink" maxlength="200" value="${val(p.link)}" placeholder="yoursite.com"></label>
+        <h3>Socials</h3>
+        <p class="note">Your @ or a full link. Only the icon shows on your profile.</p>
+        ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-social">${d.svg || ""}</span><span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${val((p.socials || {})[d.key])}" placeholder="${d.key === "website" ? "yoursite.com" : "@you"}" autocapitalize="none" spellcheck="false"></label>`).join("")}
+        <details><summary>Colour behind your initials</summary><p class="note">Shows when you have no picture.</p><span id="pfSwatches">${swatchRowHTML("avatar", p.accent === "" ? "" : myAvatarAccent(), p.pfaccentfollow === false)}</span></details>
+        <details><summary>Use picture links instead of uploading</summary>
+          <label>Picture link<input id="pfPhoto" maxlength="600" value="${val(p.photoURL)}" placeholder="https://"></label>
+          <label>Banner link<input id="pfBanner" maxlength="600" value="${val(p.bannerURL)}" placeholder="https://"></label></details>
       </div>
-      <label>Profile picture URL<input id="pfPhoto" maxlength="600" value="${esc(p.photoURL || "")}" placeholder="https://… (or upload below)"></label>
-      <div class="imgprev"><span id="pfPrev">${avatarHTML(p, myName || email, "md")}</span>
-        <label class="button filebtn" style="margin:0">Upload picture<input id="pfPhotoFile" type="file" accept="image/*" hidden></label>
-        <button type="button" class="small" id="pfPhotoClear">Remove</button></div>
-      <label style="margin-top:14px">Banner image URL<input id="pfBanner" maxlength="600" value="${esc(p.bannerURL || "")}" placeholder="https://… (or upload below)"></label>
-      <div class="imgprev"><label class="button filebtn" style="margin:0">Upload banner<input id="pfBannerFile" type="file" accept="image/*" hidden></label>
-        <button type="button" class="small" id="pfBannerClear">Remove banner</button></div>
-      <div id="pfBannerCrop" class="pf-crop">
-        <div class="pf-crop-prev" id="pfCropPrev" title="Drag to move your banner"></div>
-        <div class="pf-crop-row"><span>Frame</span><input type="range" id="pfCropZoom" min="100" max="300" step="1" value="100" aria-label="Banner zoom"><button type="button" class="small" id="pfCropReset">Reset frame</button></div>
-        <p class="note" style="margin-top:4px">Drag the banner to move it in the frame, slide Frame to zoom/resize. Saves with your profile below — apply it to your current banner straight away, no re-upload needed.</p>
-      </div>
-      <label style="margin-top:14px">Avatar accent</label>
-        <span class="note" style="margin-top:2px;display:block">Colour behind your initials when you have no picture. Pick here or in Settings — it saves with the profile below. Hand-picking locks it; <b>Follow app</b> re-links it to your app accent.</span>
-        <span id="pfSwatches">${swatchRowHTML("avatar", myAvatarAccent(), p.pfaccentfollow === false)}</span>
-      <div class="pf-notif-edit">
-        <div class="pf-social-edit-h">Notifications — only tick what you want in your 🔔 bell</div>
-        ${NOTIF_TYPES.map(t => `<label class="pf-notif-row"><input type="checkbox" id="pfNotif_${t.key}" ${notifyPrefsOf(p)[t.key] ? "checked" : ""}><span><b>${esc(t.label)}</b><small>${esc(t.desc)}</small></span></label>`).join("")}
-        <p class="note" style="margin-top:6px">Untick a type and that alert stops arriving — saves with the profile below.</p>
-        <div class="pf-social-edit-h">Muted people <small>(you won't get post alerts from them)</small></div>
-        <div id="pfMutedList"></div>
-      </div>
-      <div class="note" style="margin-top:10px">Uploads are resized in your browser and stored in Firebase Storage. Paste an image URL if you prefer. Signed in as <b>${esc(email)}</b> — people find you by this name or your email.</div>
-      <p id="pfMsg" class="msg"></p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:8px">
-        <button type="submit" class="hot" style="flex:1;min-width:140px">Save profile</button>
-        <button type="button" id="pfCancel">Cancel</button>
-      </div>
-    </form></div>`;
+      <div class="pf-save"><p id="pfMsg" class="msg" role="status"></p><button type="submit" class="hot">Save profile</button></div>
+    </form>`;
+}
+/* What changing your @ to this one would mean, or nothing if it isn't changing. */
+function handleNote(next, cur) {
+  if (!next || !cur || next === cur) return "";
+  const days = n => `${n} day${n === 1 ? "" : "s"}`, held = handleHoldDaysLeft(myProfile), old = held > 0 ? prevHandleOf(myProfile) : "", wait = handleDaysLeft(handleChangedAtOf(myProfile));
+  const kept = `@${cur} stays yours for 30 days in case you want it back.`;
+  if (old && next === old) return `You're going back to @${next}. ${kept}`;
+  if (firstHandleChangeFree(myProfile)) return `Your first change is free. After that it's once every 30 days. ${kept}`;
+  if (wait > 0) return `You can change your @ again in ${days(wait)}.${old ? ` You can still go back to @${old} for ${days(held)}.` : ""}`;
+  return `You can change your @ once every 30 days. ${kept}`;
 }
 function openProfileEditor() {
   closeProfilePop();
   sweepStaleDialogs();
-  const wrap = document.createElement("div");
-  wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
-  wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML()}</div>`;
+  const p = myProfile || {}, wrap = document.createElement("div"), files = {}; /* pictures picked but not saved */
+  wrap.id = "profilePop"; wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Edit profile");
+  wrap.innerHTML = `<div class="expbox" role="document">${profileEditorHTML(p)}</div>`;
   document.body.appendChild(wrap);
-  /* v30.8.14: shared avatar-row markup → restore the editor Follow id. */
-  const pfFollowEl = wrap.querySelector("[data-setfollow]"); if (pfFollowEl) pfFollowEl.id = "pfFollowBtn";
-  /* v30.8.18 DRAFT-ONLY ACCENT: myProfile is the SAVED state and editor
-     picks are draft state. A tap must NEVER write myProfile or repaint the
-     pill/profile head — earlier builds called applyAvAccent() on every
-     editor tap, so an unsaved pick showed everywhere as if saved (false
-     confidence; fixed itself only on refresh). Taps below now touch only
-     pickedAccent/pickedFollow + the editor preview + the in-editor ring.
-     On close-without-save the draft is discarded and my bubbles repaint
-     from the saved state; on save the write promotes the draft. */
-  let accentSaved = false;
-  /* v30.8.19: ONE draft object feeds both surfaces. The modal preview
-     (paintEditorPreview) and the background profile page + pill
-     (paintBackgroundAvatars) both render avatarHTMLSwatch from this same
-     {accent, pfaccentfollow, _preview, _mine} object, so a pick moves the
-     modal header and the page behind it in the same tick, from the same
-     state. It's a draft — myProfile stays the saved truth until Save. */
-  const draftAvatarPr = { photoURL: "", accent: "", _preview: true, pfaccentfollow: true, _mine: true };
-  const paintDraftEverywhere = () => {
-    draftAvatarPr.accent = pickedAccent; draftAvatarPr.pfaccentfollow = pickedFollow;
-    draftAvatarPr.photoURL = $("#pfPhoto") ? $("#pfPhoto").value.trim() : "";
-    paintEditorPreview();
-    /* the editor preview elements already painted above; this pass only
-       touches #view's head + the pill, so the modal can't stomp itself. */
-    paintBackgroundAvatars(draftAvatarPr);
+  const val = id => $("#" + id).value.trim(), banner = $("#pfCropPrev"), zoom = $("#pfCropZoom");
+  const socials = () => cleanSocials(Object.fromEntries(SOCIAL_DEFS.map(d => [d.key, val("pfSoc_" + d.key)])));
+  const crop = bannerCropOf(p);
+  let accent = p.accent === "" ? "" : myAvatarAccent(), follow = p.pfaccentfollow !== false;
+
+  /* ---- the header, as it will look ---- */
+  const shown = id => files[id] ? files[id].src : val(id);
+  const draft = () => ({ ...p, displayName: val("pfName") || myName, bio: val("pfBio"), location: val("pfLoc"), link: val("pfLink"), socials: socials(), photoURL: shown("pfPhoto"), bannerURL: shown("pfBanner"), accent, pfaccentfollow: follow, _preview: true, _mine: true });
+  const paint = () => {
+    const d = draft(), missing = profileCompleteness(d).missing;
+    wrap.querySelector(".pf-head .pf-avatar").outerHTML = avatarHTMLSwatch(d, d.displayName, "lg");
+    wrap.querySelector(".pf-head .pf-meta").innerHTML = profileNameHTML(d, d.displayName, email);
+    $("#pfMissing").textContent = missing.length ? `Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
+    const url = safeUrl(d.bannerURL), src = url || safeUrl(d.photoURL);
+    if (banner.dataset.src !== src || banner.dataset.own !== String(!!url)) { banner.innerHTML = bannerImgHTML(src, url ? crop : null); banner.dataset.src = src; }
+    banner.dataset.own = String(!!url); banner.className = bannerClass(url, src);
+    zoom.disabled = $("#pfCropReset").disabled = !url; banner.tabIndex = url ? 0 : -1;
+    paintCrop();
   };
-  const discardDraftAccent = () => {
-    /* Re-assert the SAVED accent everywhere: myProfile was never touched by
-       draft picks, so one repaint restores the truth (pill, popovers,
-       profile head, lists). The editor's own preview bubbles are already
-       gone with the DOM. */
-    try { applyAvAccent({}); } catch (_) {}
+  const paintCrop = () => { const img = banner.firstElementChild; if (img && banner.dataset.own === "true") img.style.cssText = bannerCropCSS(crop); zoom.value = Math.round(crop.z * 100); };
+  const paintAccent = () => { syncAccentRing(wrap, "avatar", accent, !follow); paint(); paintBackgroundAvatars(draft()); };
+
+  /* ---- moving the banner: it follows the finger exactly ---- */
+  const move = (dx, dy, from) => {
+    const img = banner.firstElementChild, w = banner.clientWidth, h = banner.clientHeight; if (!img || !img.naturalWidth) return;
+    const fit = Math.max(w / img.naturalWidth, h / img.naturalHeight) * crop.z, spare = [img.naturalWidth * fit - w, img.naturalHeight * fit - h];
+    const go = (at, d, room) => room < 1 ? at : Math.max(0, Math.min(100, at - d / room * 100));
+    crop.x = go(from.x, dx, spare[0]); crop.y = go(from.y, dy, spare[1]); paintCrop();
   };
-  const close = () => { if (!accentSaved) discardDraftAccent(); wrap.remove(); document.removeEventListener("keydown", onKey); wrap.removeEventListener("click", onClick); wrap.removeEventListener("mousedown", onDown); };
-  const onKey = e => { if (e.key === "Escape") close(); };
-  /* v11 drag fix (rewritten — the v10 version never closed on a plain
-     click-outside because wrap.contains(wrap) is true, so a press that
-     STARTED on the backdrop itself counted as "inside"). Track BOTH
-     endpoints: close only when the press started AND ended on the
-     backdrop itself (with a tiny movement allowance). A text drag that
-     starts inside an input and releases outside still won't close. */
-  let downPt = null;
-  const onDown = e => { downPt = (e.target === wrap) ? { x: e.clientX, y: e.clientY } : null; };
-  const onClick = e => {
-    if (e.target !== wrap || !downPt) return;
-    const moved = Math.hypot(e.clientX - downPt.x, e.clientY - downPt.y);
-    if (moved <= 6) close();
-    downPt = null;
-  };
-  document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
-  profilePopCleanup = close;
-  /* v30.9: banner framing state — focal % + zoom, seeded from the
-     stored crop. Paints the editor preview + crop frame live while
-     dragging/tuning; the public profile reads the saved crop back. */
-  let bannerCrop = bannerCropOf(myProfile);
-  const paintBannerCrop = () => {
-    const url = safeUrl(($("#pfBanner") && $("#pfBanner").value.trim()) || "");
-    const c = bannerCropOf({ bannerCrop });
-    const inner = url ? '<img class="pf-banner-img" src="' + esc(url) + '" alt="" style="object-position:' + c.x + '% ' + c.y + '%;transform:scale(' + c.z + ');transform-origin:' + c.x + '% ' + c.y + '%">' : "";
-    ["pfBannerPrev", "pfCropPrev"].forEach(id => { const el = document.getElementById(id); if (el) el.innerHTML = inner; });
-    const zx = $("#pfCropZoom"); if (zx) zx.value = String(Math.round(c.z * 100));
-    const prev = $("#pfCropPrev"); if (prev) prev.classList.toggle("hasimg", !!url);
-  };
-  const bannerPrev = () => paintBannerCrop();
-  const photoPrev = () => { const el = $("#pfPrev"); if (el) el.innerHTML = avatarHTML({ photoURL: $("#pfPhoto").value.trim(), handle: $("#pfHandle") ? $("#pfHandle").value : "" }, $("#pfName").value || myName, "md"); };
-  /* v30.8.13: pickedAccent may legitimately be "" (None) — never collapse
-     it to lime. Only an absent field seeds from the app accent. */
-  let pickedAccent = (myProfile && myProfile.accent !== undefined && myProfile.accent !== null) ? myProfile.accent : myAppAccent();
-  let pickedFollow = !(myProfile && myProfile.pfaccentfollow === false);
-  wrap._pickedAccent = pickedAccent; wrap._pickedFollow = pickedFollow;
-  /* v30.8.19: seed the shared draft object from the saved pick at open. */
-  draftAvatarPr.accent = pickedAccent; draftAvatarPr.pfaccentfollow = pickedFollow;
-  const paintEditorPreview = () => {
-    /* v30.8.19: keep the shared draft's photoURL in step with the field, so
-       the modal preview and the background bubble agree even when this
-       repaint was triggered by typing a photo URL rather than a swatch. */
-    const pfPhotoEl = $("#pfPhoto"); if (pfPhotoEl) draftAvatarPr.photoURL = pfPhotoEl.value.trim();
-    const readSocials = () => {
-      const o = {};
-      SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) o[d.key] = el.value; });
-      return o;
+  let drag = null;
+  banner.setAttribute("aria-label", "Your banner. Drag it, or use the arrow keys, to move it.");
+  banner.onpointerdown = e => { if (banner.dataset.own !== "true") return; drag = { x: e.clientX, y: e.clientY, from: { ...crop } }; banner.setPointerCapture(e.pointerId); banner.classList.add("dragging"); };
+  banner.onpointermove = e => { if (drag) move(e.clientX - drag.x, e.clientY - drag.y, drag.from); };
+  banner.onpointerup = banner.onpointercancel = () => { drag = null; banner.classList.remove("dragging"); };
+  banner.onkeydown = e => { const d = { ArrowLeft: [-8, 0], ArrowRight: [8, 0], ArrowUp: [0, -8], ArrowDown: [0, 8] }[e.key]; if (d && banner.dataset.own === "true") { e.preventDefault(); move(...d, crop); } };
+  zoom.oninput = () => { crop.z = Number(zoom.value) / 100; paintCrop(); };
+  $("#pfCropReset").onclick = () => { Object.assign(crop, { x: 50, y: 50, z: 1 }); paintCrop(); };
+
+  /* ---- pictures ---- */
+  const picker = (id, size, quality) => {
+    $(`#${id}Pick`).onclick = () => $(`#${id}File`).click();
+    $(`#${id}File`).onchange = async e => {
+      const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+      try { files[id] = { blob: await imageToBlob(f, size, quality), src: await fileToDataUrl(f, size, quality) }; }
+      catch (err) { return toast(errText(err), true); }
+      if (id === "pfBanner") Object.assign(crop, { x: 50, y: 50, z: 1 });
+      paint();
     };
-    const nm = ($("#pfName") ? $("#pfName").value : "") || myName || email;
-    const prevSocials = cleanSocials(readSocials());
-    const strip = $("#pfPrevPill");
-    /* v11: preview shrinks to a compact mini row — small avatar, name +
-     email on ONE line each (email truncated), social icons only (no
-     handles). The v10 full-size pill spilled past the strip. */
-    if (strip) strip.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(headSubline(email, myProfile) || "")}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
-    const headAv = wrap.querySelector(".pf-head .pf-avatar");
-    if (headAv) headAv.outerHTML = avatarHTMLSwatch(draftAvatarPr, nm, "lg");
-    const headMeta = wrap.querySelector(".pf-head .pf-meta");
-    /* v10: Main link shows ONLY in the profile facts line ("the one spot at
-       the bottom") — removed from under the email here and on the profile
-       page, where it duplicated. Live-preview pill keeps it out too. */
-    if (headMeta) headMeta.innerHTML = `<span class="pf-nameblock"><b>${esc(nm)}${verifiedTick(myProfile)}</b><span class="pf-email">${esc(headSubline(email, myProfile))}</span></span>${socialsHTML({ socials: prevSocials })}`;
-    const comp = profileCompleteness({
-      displayName: nm,
-      bio: $("#pfBio") ? $("#pfBio").value : "",
-      location: $("#pfLoc") ? $("#pfLoc").value : "",
-      link: $("#pfLink") ? $("#pfLink").value : "",
-      socials: prevSocials,
-      photoURL: $("#pfPhoto") ? $("#pfPhoto").value : "",
-      bannerURL: $("#pfBanner") ? $("#pfBanner").value : ""
-    });
-    /* v22: tracker dissolves at 100% and never comes back. */
-    const isDone = (myProfile && myProfile.profileCompleteDismissed === true) || comp.pct >= 100;
-    const compStrip = wrap.querySelector(".pf-strip");
-    if (isDone) {
-      if (compStrip) compStrip.remove();
-    } else if (compStrip) {
-      const bar = $("#pfCompBar"); if (bar) bar.style.width = comp.pct + "%";
-      const val = wrap.querySelector(".pf-strip-val");
-      if (val) val.innerHTML = `${comp.done}/6 <span>(${comp.pct}%)</span>`;
-      const prev = $("#pfPrevPill");
-      if (prev) prev.innerHTML = `<span class="pf-mini"><span class="pf-mini-av">${avatarHTMLSwatch(draftAvatarPr, nm, "sm")}</span><span class="pf-mini-txt"><span class="pf-mini-name">${esc(nm)}${verifiedTick(myProfile)}</span><span class="pf-mini-sub">${esc(email)}</span></span><span class="pf-mini-soc">${socialsHTML({ socials: prevSocials })}</span></span>`;
-    }
+    $(`#${id}Clear`).onclick = () => { delete files[id]; $("#" + id).value = ""; paint(); };
+    $("#" + id).addEventListener("input", () => { delete files[id]; });
   };
-  $("#pfPhoto").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
-  $("#pfBanner").addEventListener("input", () => { bannerPrev(); paintEditorPreview(); });
-  $("#pfName").addEventListener("input", () => { photoPrev(); paintEditorPreview(); });
-  const pfHandleEl = $("#pfHandle");
-  if (pfHandleEl) pfHandleEl.addEventListener("input", () => { pfHandleEl.value = normHandle(pfHandleEl.value); paintEditorPreview(); });
-  /* v30.1: live @handle status — cooldown countdown, reclaim availability,
-     and the second-tap confirm wording under the 30-day rules. */
-  if (pfHandleEl) pfHandleEl.addEventListener("input", () => {
-    const warn = $("#pfHandleWarn"); if (!warn) return;
-    const cur = normHandle(myProfile.handle || handleOf(email));
-    const nxt = normHandle(pfHandleEl.value);
-    const cdLeft = handleDaysLeft(handleChangedAtOf(myProfile));
-    const reclaimable = prevHandleOf(myProfile) && handleHoldDaysLeft(myProfile) > 0 ? prevHandleOf(myProfile) : "";
-    const reclaiming = !!reclaimable && nxt === reclaimable;
-    const firstFree = firstHandleChangeFree(myProfile);
-    if (nxt && cur && nxt !== cur && reclaiming) {
-      warn.style.display = "";
-      warn.textContent = `Changing back to @${nxt} — allowed inside the 30-day hold. This counts as a handle change, so @${cur} becomes held for you in turn.`;
-    } else if (nxt && cur && nxt !== cur && cdLeft > 0 && !firstFree) {
-      warn.style.display = "";
-      warn.textContent = `You can change your @handle again in ${cdLeft} day${cdLeft === 1 ? "" : "s"}.${reclaimable ? ` You can still change back to @${reclaimable} (${handleHoldDaysLeft(myProfile)} day${handleHoldDaysLeft(myProfile) === 1 ? "" : "s"} left on its hold).` : ""}`;
-    } else if (nxt && cur && nxt !== cur && firstFree) {
-      warn.style.display = "";
-      warn.textContent = `Your first @ change is free — @${nxt} will replace @${cur}. After this, handles change once every 30 days, and @${cur} is held for you for 30 days. Tap Save again to confirm.`;
-    } else if (nxt && cur && nxt !== cur) {
-      warn.style.display = "";
-      warn.textContent = `@${nxt} will replace @${cur}. You can change your @handle once every 30 days; @${cur} is held for you for 30 days (only you can claim it back in that window). Tap Save again to confirm.`;
-    } else warn.style.display = "none";
-  });
-  ["pfBio", "pfLoc", "pfLink"].forEach(id => { const el = $("#" + id); if (el) el.addEventListener("input", paintEditorPreview); });
-  SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) el.addEventListener("input", paintEditorPreview); });
-  wrap.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
-    /* v30.8.13: the dashed None chip (data-setswatch="avatar:none") clears the accent
-       to "" — pickedFollow stays true so the follow button reads honestly,
-       and the preview paints the neutral bubble via accent === "". */
-    /* v30.8.14: shared markup carries data-setswatch="avatar:<hex|none>". */
-    /* v30.8.19: the tap writes the draft + ring state, then paints BOTH
-       surfaces from the same draft object in the same tick — the modal's
-       preview header AND the profile page sitting behind it (plus the
-       pill). myProfile (the saved state) is still untouched: the draft
-       stays preview-only until Save profile promotes it, and closing
-       without saving restores the saved colour (see close()). */
-    if (b.dataset.setswatch === "avatar:none") {
-      pickedAccent = ""; wrap._pickedAccent = pickedAccent;
-      pickedFollow = true; wrap._pickedFollow = true;
-      syncAccentRing(wrap, "avatar", "", false);
-      paintDraftEverywhere();
-      return;
-    }
-    pickedAccent = b.dataset.setswatch.slice("avatar:".length); wrap._pickedAccent = pickedAccent;
-    pickedFollow = false; wrap._pickedFollow = false;
-    syncAccentRing(wrap, "avatar", pickedAccent, true);
-    paintDraftEverywhere();
-  });
-  /* v30.8.10: the FULL colour picker inside Edit profile too (hue ring,
-     144 presets, hex box, More colours…) — tapping one locks the accent
-     like the quick swatches and previews live; saves with the profile. */
-  wireColourPicker(wrap, "avatar", h => {
-    /* v30.8.19: draft state first, ring from state, then BOTH the modal
-       preview and the background profile page paint from the same draft
-       in the same tick — saved state (myProfile) untouched until Save. */
-    pickedAccent = h; wrap._pickedAccent = pickedAccent;
-    pickedFollow = false; wrap._pickedFollow = false;
-    syncAccentRing(wrap, "avatar", h, true);
-    paintDraftEverywhere();
-  });
-  const pfFollowBtn = $("#pfFollowBtn");
-  if (pfFollowBtn) pfFollowBtn.onclick = () => {
-    /* v30.8.19: draft only — ring, modal preview AND background profile
-       move now from the same draft; the saved accent follows only after
-       Save profile. */
-    pickedFollow = true; wrap._pickedFollow = true;
-    pickedAccent = myAppAccent(); wrap._pickedAccent = pickedAccent;
-    syncAccentRing(wrap, "avatar", pickedAccent, false);
-    paintDraftEverywhere();
+  picker("pfBanner", 2560, 0.88); picker("pfPhoto", 512);
+  const store = async (id, name) => {
+    const f = files[id]; if (!f) return val(id);
+    /* A new name each time: the old picture keeps working until the new one is saved. */
+    return storageReady() ? uploadTo(`users/${myPathSeg()}/profile/${name}-${Date.now()}`, f.blob) : f.src;
   };
-  const bannerClearBtn = $("#pfBannerClear");
-  if (bannerClearBtn) bannerClearBtn.onclick = () => { $("#pfBanner").value = ""; bannerCrop = { x: 50, y: 50, z: 1 }; bannerPrev(); paintEditorPreview(); };
-  /* v30.9: drag the crop frame to reposition the banner (focal %). */
-  (() => {
-    const frame = $("#pfCropPrev"); if (!frame) return;
-    let drag = null;
-    frame.addEventListener("pointerdown", e => {
-      if (!safeUrl(($("#pfBanner") && $("#pfBanner").value.trim()) || "")) return;
-      drag = { x: e.clientX, y: e.clientY, cx: bannerCrop.x, cy: bannerCrop.y };
-      try { frame.setPointerCapture(e.pointerId); } catch (_) {}
-      frame.classList.add("dragging"); e.preventDefault();
-    });
-    frame.addEventListener("pointermove", e => {
-      if (!drag) return;
-      const rect = frame.getBoundingClientRect(); if (!rect.width || !rect.height) return;
-      bannerCrop.x = Math.max(0, Math.min(100, drag.cx - (e.clientX - drag.x) / rect.width * 100));
-      bannerCrop.y = Math.max(0, Math.min(100, drag.cy - (e.clientY - drag.y) / rect.height * 100));
-      bannerCrop = bannerCropOf({ bannerCrop }); paintBannerCrop();
-    });
-    const end = () => { if (!drag) return; drag = null; frame.classList.remove("dragging"); };
-    frame.addEventListener("pointerup", end); frame.addEventListener("pointercancel", end);
-    const zx = $("#pfCropZoom");
-    if (zx) zx.addEventListener("input", () => { bannerCrop.z = Math.max(1, Math.min(3, Number(zx.value) / 100 || 1)); paintBannerCrop(); });
-    const reset = $("#pfCropReset");
-    if (reset) reset.onclick = () => { bannerCrop = { x: 50, y: 50, z: 1 }; paintBannerCrop(); };
-  })();
-  paintBannerCrop();
-  paintEditorPreview();
-  /* v30.8.16: seed the shared ring state from the editor's own pick so any
-     later sync re-asserts the same ring instead of a stale default. */
-  syncAccentRing(wrap, "avatar", pickedAccent, !pickedFollow);
-  /* v18: muted-people list — unmute in place (saves immediately). Names
-     resolve from the profiles map when loaded; email shown otherwise. */
-  /* v30.9.25: muted rows show name + @handle, never the email. The profiles
-     map (loaded below) feeds avatarFor/handleOf once it lands. */
-  let mutedProfilesMap = {};
-  const paintMutedList = () => {
-    const el = $("#pfMutedList"); if (!el) return;
-    const muted = [...myMuted];
-    el.innerHTML = muted.length
-      ? muted.sort((a, b) => a.localeCompare(b)).map(em => { const mp = mutedProfilesMap[em]; const hd = handleOf(em, mutedProfilesMap); return `<div class="row">${avatarFor(em, mutedProfilesMap)}<div class="grow"><b>${esc((mp && mp.displayName) || (myProfile && myProfile._mutedNames && myProfile._mutedNames[em]) || hd || em.split("@")[0])}</b>${hd ? `<small>${esc(hd)}</small>` : ""}</div>${mutedBtnHTML(em, true)}</div>`; }).join("")
-      : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>Notify me</b> to stop their post alerts here.</p>`;
-    wireMuteButtons(el);
-  };
-  paintMutedList();
-  loadProfiles().then(mp => {
-    try {
-      mutedProfilesMap = mp || {};
-      const names = {};
-      mutedSetOf(myProfile).forEach(em => { if (mp[em] && mp[em].displayName) names[em] = mp[em].displayName; });
-      if (myProfile) myProfile._mutedNames = names;
-    } catch (_) {}
-    paintMutedList();
-  }).catch(() => {});
-  $("#pfPhotoFile").addEventListener("change", async e => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 512); $("#pfPhoto").value = storageReady() ? await uploadTo(`users/${myPathSeg()}/profile/avatar`, b) : await fileToDataUrl(f, 512); photoPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
-  });
-  $("#pfBannerFile").addEventListener("change", async e => {
-    const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${myPathSeg()}/profile/banner`, b) : await fileToDataUrl(f, 2560, 0.88); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
-  });
-  $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
+
+  /* ---- colour behind the initials ---- */
+  wrap.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => { const c = b.dataset.setswatch.slice("avatar:".length); follow = c === "none"; accent = follow ? "" : c; paintAccent(); });
+  wireColourPicker(wrap, "avatar", c => { accent = c; follow = false; paintAccent(); });
+  wrap.querySelector("[data-setfollow]").onclick = () => { accent = myAppAccent(); follow = true; paintAccent(); };
+
+  /* ---- closing and saving ---- */
+  let saved = false, pressed = false, armed = "";
+  const close = () => { if (!saved) applyAvAccent({}); wrap.remove(); document.removeEventListener("keydown", onKey); if (profilePopCleanup === close) profilePopCleanup = null; };
+  const onKey = e => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  wrap.onpointerdown = e => { pressed = e.target === wrap; }; /* dragging out of a text box isn't a click outside */
+  wrap.onclick = e => { if (pressed && e.target === wrap) close(); };
+  profilePopCleanup = close;
   $("#pfCancel").onclick = close;
-  $("#pfEditF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("button[type=submit]"), async () => {
-    const msg = $("#pfMsg");
-    /* v30.1: a handle change still takes a second tap to confirm, now
-       under the 30-day rules — the old @ is held for 30 days for reclaim
-       and the next change locks for 30 days (reclaim counts as a change). */
-    const curH = normHandle(myProfile.handle || handleOf(email));
-    const nextH = $("#pfHandle") ? normHandle($("#pfHandle").value) : "";
-    const reclaimableH = prevHandleOf(myProfile) && handleHoldDaysLeft(myProfile) > 0 ? prevHandleOf(myProfile) : "";
-    if (nextH && curH && nextH !== curH && !wrap._handleArmed) {
-      wrap._handleArmed = true;
-      const warn = $("#pfHandleWarn");
-      const reclaimingH = !!reclaimableH && nextH === reclaimableH;
-      if (warn) { warn.style.display = ""; warn.textContent = reclaimingH
-        ? `Changing back to @${nextH} — counts as a handle change: @${curH} becomes held for you for 30 days. Tap Save again to confirm.`
-        : `@${nextH} will replace @${curH}. @${curH} stays held for you for 30 days (only you can claim it back); your next change unlocks in 30 days. Tap Save again to confirm.`; }
-      msg.textContent = reclaimingH
-        ? `Changing back to @${nextH}? Tap Save again to confirm.`
-        : `@${curH} → @${nextH} — @${curH} is held for you for 30 days. Tap Save again to confirm.`;
-      msg.className = "msg bad";
-      return;
-    }
+  const curHandle = normHandle(p.handle || handleOf(email));
+  $("#pfHandle").addEventListener("input", e => {
+    e.target.value = normHandle(e.target.value);
+    const note = handleNote(e.target.value, curHandle), el = $("#pfHandleWarn"); el.hidden = !note; el.textContent = note;
+  });
+  $("#pfEditF").addEventListener("input", paint);
+  $("#pfEditF").onsubmit = ev => { ev.preventDefault(); run(ev.target.querySelector("[type=submit]"), async () => {
+    const say = (t, bad) => { $("#pfMsg").textContent = t; $("#pfMsg").className = "msg" + (bad ? " bad" : ""); };
+    const handle = normHandle(val("pfHandle"));
+    if (handle && handle !== curHandle && armed !== handle) { armed = handle; return say(`Change @${curHandle} to @${handle}? Tap Save again to confirm.`, true); }
     try {
-      const soc = {};
-      SOCIAL_DEFS.forEach(d => { const el = document.getElementById("pfSoc_" + d.key); if (el) soc[d.key] = el.value; });
-      const np = {};
-      NOTIF_TYPES.forEach(t => { const el = document.getElementById("pfNotif_" + t.key); np[t.key] = el ? el.checked : true; });
-      await saveMyProfile({
-        displayName: $("#pfName").value, handle: $("#pfHandle") ? $("#pfHandle").value : undefined, bio: $("#pfBio").value, location: $("#pfLoc").value,
-        link: $("#pfLink").value, socials: soc, photoURL: $("#pfPhoto").value, bannerURL: $("#pfBanner").value, bannerCrop,
-        /* v30.8.13: ?? not || — "" (None) is a real pick and must survive. */
-        accent: wrap._pickedAccent !== undefined && wrap._pickedAccent !== null ? wrap._pickedAccent : pickedAccent, pfaccentfollow: wrap._pickedFollow !== false, notifyPrefs: np
-      });
-      /* v30.8.18: the draft is now the saved state (saveMyProfile wrote
-         myProfile and repainted). Mark it so close() doesn't "discard" a
-         good save. The handle-arm early return above never reaches here —
-         by design, nothing saved yet, draft stays draft. */
-      accentSaved = true;
-      toast("Profile saved."); close();
-    } catch (err) { msg.textContent = errText(err); msg.className = "msg bad"; }
+      say(files.pfPhoto || files.pfBanner ? "Uploading…" : "");
+      const [photoURL, bannerURL] = await Promise.all([store("pfPhoto", "avatar"), store("pfBanner", "banner")]);
+      await saveMyProfile({ displayName: val("pfName"), handle, bio: $("#pfBio").value, location: val("pfLoc"), link: val("pfLink"), socials: socials(), photoURL, bannerURL, bannerCrop: crop, accent, pfaccentfollow: follow });
+      saved = true; toast("Profile saved."); close();
+    } catch (err) { say(errText(err), true); }
   }); };
-  const first = $("#pfName"); if (first) first.focus();
+  syncAccentRing(wrap, "avatar", accent, !follow);
+  paint();
+  if (matchMedia("(hover:hover)").matches) $("#pfName").focus({ preventScroll: true });
 }
 function openProfileMenu() {
   closeProfilePop();
@@ -6043,9 +5629,7 @@ function openProfileMenu() {
       const p = parts(); if (p[0] === "profile" && !p[1]) renderMyProfilePage();
     } catch (err) { toast(errText(err), true); }
   });
-  $("#pmView").onclick = cleanup;
-  pop.querySelector('a[href="#/friends"]').onclick = cleanup;
-  pop.querySelectorAll('a[href="#/messages"], a[href="#/notes"]').forEach(a => a.onclick = cleanup);
+  pop.querySelectorAll("a[href]").forEach(a => a.onclick = cleanup);
   $("#pmOut").onclick = () => { cleanup(); hideSpBar(true); signOut(auth); };
 }
 /* ---------- v30: settings pop (top-right, from the pill menu) ----------
@@ -6066,7 +5650,7 @@ function openProfileMenu() {
 let settingsPopCleanup = null;
 function closeSettingsPop() { if (settingsPopCleanup) { settingsPopCleanup(); settingsPopCleanup = null; } }
 function renderSettingsPage() { openSettingsPop(); }
-function openSettingsPop() {
+function openSettingsPop(at) {
   closeSettingsPop();
   sweepStaleDialogs();
   closeProfilePop();
@@ -6079,7 +5663,7 @@ function openSettingsPop() {
   const avLocked = !!(isHex6(p.accent) && p.pfaccentfollow === false);
   const np = notifyPrefsOf(p);
   const sp = mySprefs();
-  const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink${on ? " on" : ""}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
+  const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink switch${on ? " on" : ""}" aria-label="${esc(title)}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
   pop.innerHTML = `
     <div class="wn-head setpop-head"><div><div class="wn-kicker">Song Pool · Settings</div>
       <div class="pm-head" style="margin-top:6px">
@@ -6112,12 +5696,14 @@ function openSettingsPop() {
       ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
       ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
       <div class="setsec">Messages &amp; presence</div>
-      <div class="setrow"><div><div class="setrow-t">Show me as online</div><div class="setrow-d">A green dot next to your name in the Messages tab while you're signed in. Turn it off and nobody sees you as online — your last-seen also stops updating.</div></div><span class="setlink-wrap"><button type="button" class="setlink${showOnlineOn() ? " on" : ""}" data-setonline aria-pressed="${showOnlineOn() ? "true" : "false"}">${showOnlineOn() ? "On" : "Off"}</button></span></div>
+      <div class="setrow"><div><div class="setrow-t">Show me as online</div><div class="setrow-d">A green dot next to your name in the Messages tab while you're signed in. Turn it off and nobody sees you as online — your last-seen also stops updating.</div></div><span class="setlink-wrap"><button type="button" class="setlink switch${showOnlineOn() ? " on" : ""}" aria-label="Show me as online" data-setonline aria-pressed="${showOnlineOn() ? "true" : "false"}">${showOnlineOn() ? "On" : "Off"}</button></span></div>
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
-      <div class="setsec">Notifications</div>
+      <div class="setsec" id="setAlerts">Notifications</div>
       ${NOTIF_TYPES.map(t => tgl("np:" + t.key, t.label, t.desc, np[t.key])).join("")}
-      <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly — <b>no Save button</b>, and it follows you to every device.</p>
+      <p class="setnote" style="padding:10px 0 2px">Everything here saves as you tap, on all your devices. To stop alerts from one person, use the bell on their profile.</p>
+      <div class="setsec">Muted and blocked people</div>
+      <div id="setPeople"></div>
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
     </div>`;
@@ -6287,60 +5873,69 @@ function openSettingsPop() {
     } catch (err) { toast(errText(err), true); }
     refreshAvNote();
   };
-  /* ---- toggles (notifications + display) — instant save ---- */
+  /* ---- switches ----
+     The screen changes first, then only that one setting is saved, so two quick taps (or two
+     devices) can't undo each other. If the save fails, the switch goes back. */
+  const save = async (map, changes) => {
+    const old = {}, put = v => { myProfile[map] = { ...(myProfile[map] || {}), ...v }; if (map === "sprefs") applySprefs(sprefsOf(myProfile)); };
+    Object.keys(changes).forEach(k => { old[k] = (myProfile[map] || {})[k]; });
+    put(changes);
+    try { await updateDoc(doc(db, "users", email), ...Object.entries(changes).flatMap(([k, v]) => [new FieldPath(map, k), v]), "updatedAt", serverTimestamp()); return true; }
+    catch (err) { put(old); toast(errText(err), true); return false; }
+  };
+  const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); };
+  const flip = (b, on) => { press(b, on); b.textContent = on ? "On" : "Off"; };
+  const isOn = b => b.getAttribute("aria-pressed") === "true";
   pop.querySelectorAll("[data-settgl]").forEach(b => b.onclick = async () => {
-    const key = b.dataset.settgl;
-    const on = !(b.getAttribute("aria-pressed") === "true");
-    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "On" : "Off";
-    if (key.startsWith("np:")) {
-      const nk = key.slice(3);
-      const next = notifyPrefsOf(myProfile); next[nk] = on;
-      await persist({ notifyPrefs: next });
-    } else {
-      const next = { ...mySprefs(), [key]: on };
-      applySprefs(next);
-      await persist({ sprefs: next });
-      /* v30.6 (kept): the settings popup must never re-route — it opened
-         over the current page, and a route() would rebuild that page
-         behind it mid-tap. The toggle already painted itself + applied
-         the pref live; the page underneath picks the change up on its
-         next natural paint. No re-route on ANY toggle, hideEmails
-         included (v30.8 removed the special case). */
-    }
+    const key = b.dataset.settgl, on = !isOn(b), alert = key.startsWith("np:");
+    flip(b, on);
+    if (!await save(alert ? "notifyPrefs" : "sprefs", { [alert ? key.slice(3) : key]: on })) flip(b, !on);
   });
-  pop.querySelectorAll("[data-setfont]").forEach(b => b.onclick = async () => {
-    const next = { ...mySprefs(), font: b.dataset.setfont };
-    pop.querySelectorAll("[data-setfont]").forEach(x => x.classList.toggle("on", x === b));
-    const note = pop.querySelector('[data-setnote="font"]'); if (note) note.innerHTML = `Now <b>${esc(fontOf(b.dataset.setfont).label)}</b>`;
-    applySprefs(next);
-    await persist({ sprefs: next });
+  const choose = (attr, key, after) => pop.querySelectorAll(`[${attr}]`).forEach(b => b.onclick = async () => {
+    const all = [...pop.querySelectorAll(`[${attr}]`)], was = all.find(isOn), show = x => { all.forEach(y => press(y, y === x)); if (after && x) after(x.getAttribute(attr)); };
+    show(b);
+    if (!await save("sprefs", { [key]: b.getAttribute(attr), look: 2 })) show(was);
   });
-  pop.querySelectorAll("[data-settab]").forEach(b => b.onclick = async () => {
-    const next = { ...mySprefs(), defaultTab: b.dataset.settab };
-    pop.querySelectorAll("[data-settab]").forEach(x => x.classList.toggle("on", x === b));
-    applySprefs(next);
-    await persist({ sprefs: next });
-  });
-  /* v30.9.28: online visibility — profile-owned (not sprefs), saved straight
-     to users/{me}.showOnline. Off also stops the presence heartbeat. */
-  pop.querySelectorAll("[data-setonline]").forEach(b => b.onclick = async () => {
-    const on = !(b.getAttribute("aria-pressed") === "true");
-    b.classList.toggle("on", on); b.setAttribute("aria-pressed", on ? "true" : "false"); b.textContent = on ? "On" : "Off";
-    if (myProfile) myProfile.showOnline = on;
-    try {
-      await updateDoc(doc(db, "users", email), { showOnline: on, updatedAt: serverTimestamp() });
-      if (on) paintPresence();
-      toast(on ? "You're visible as online in Messages." : "Online dot off — you're invisible in Messages.");
-    } catch (err) { toast(errText(err), true); if (myProfile) myProfile.showOnline = !on; }
-  });
+  choose("data-setfont", "font", f => { pop.querySelector('[data-setnote="font"]').innerHTML = `Now <b>${esc(fontOf(f).label)}</b>`; });
+  choose("data-settab", "defaultTab");
+  /* Whether others see you online. Off also stops your last-seen time updating. */
+  const online = pop.querySelector("[data-setonline]");
+  online.onclick = async () => {
+    const on = !isOn(online);
+    flip(online, on); myProfile.showOnline = on;
+    try { await updateDoc(doc(db, "users", email), { showOnline: on, updatedAt: serverTimestamp() }); if (on) paintPresence(); }
+    catch (err) { flip(online, !on); myProfile.showOnline = !on; toast(errText(err), true); }
+  };
+  const paintPeople = async () => {
+    const box = pop.querySelector("#setPeople"), list = [...new Set([...myBlocked, ...myMuted])], people = await peopleBy(list);
+    box.innerHTML = list.map(em => {
+      const pr = people[em] || {}, at = headSubline(em, pr), nm = pr.displayName || at;
+      return `<div class="row">${avatarHTML(pr, nm, "sm")}<div class="grow"><b>${esc(nm)}</b><small>${esc(at)}</small></div>${myBlocked.has(em) ? blockedBtnHTML(em, true) : ""}${myMuted.has(em) ? mutedBtnHTML(em, true) : ""}</div>`;
+    }).join("") || '<p class="setnote">Nobody. The ⋯ menu on someone\'s profile lets you mute or block them.</p>';
+    wireMuteButtons(box, paintPeople); wireBlockButtons(box, paintPeople);
+  };
+  paintPeople();
+  if (at === "alerts") pop.querySelector("#setAlerts").scrollIntoView();
 }
 /* ---------- v9: What's New (patch notes) ---------- */
 /* Add a release block at the top of WHATS_NEW each version. The modal
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.1.2";
+const APP_VERSION = "v31.2.0";
 const WHATS_NEW = [
+{
+  "version": "v31.2.0 - Profiles and alerts",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Profiles look the part.</b> The banner now sits behind your picture, so you can design the two as one piece. Socials are just icons: tap one to open it.",
+    "<b>Editing your profile is easier.</b> You see it change as you type, and you can drag, zoom or nudge the banner into place.",
+    "<b>Alerts, rebuilt.</b> Posts, likes, comments, mentions, reshares, followers, friend requests and project invites each have a switch in Settings that really works. Undo a like and its alert goes too.",
+    "<b>Mute, block, or just quiet someone's posts</b> from their profile. Settings lists everyone you've muted or blocked, so you can undo it.",
+    "<b>Play buttons work first time.</b> One press plays, one press pauses, everywhere.",
+    "<b>Also fixed:</b> Sign out in the account menu, and asking someone to be friends again after they said no."
+  ]
+},
 {
   "version": "v31.1.2 - Your song posts stay put",
   "date": "25 Dec 2026",
@@ -6996,8 +6591,7 @@ function renderLayout() {
     location.hash = "#/";
   };
   paintWho();
-  const bell = $("#bellBtn");
-  if (bell) bell.onclick = e => { e.stopPropagation(); toggleNotifPanel(bell); };
+  $("#bellBtn").onclick = e => bell("toggle", e.currentTarget);
   /* v15: the profile pill was never wired in v14 — clicks did nothing.
      Toggle the menu on click; keep aria-expanded honest. */
   const pill = $("#whoPill");
@@ -7009,27 +6603,13 @@ function renderLayout() {
     pill.setAttribute("aria-expanded", wasOpen ? "false" : "true");
   };
   document.querySelectorAll('nav a[data-nav="feed"],.top .brand').forEach(a => { a.onclick = () => { feedMemory = null; if (feed) feedShowNew(); }; });
-  wireBellBadge();
+  bell("watch").then(stop => { if (stop) navUnsub.push(stop); });
   wireDmBadge();
   wireFeedBadge();
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
     el.style.display = snap.empty ? "none" : ""; el.textContent = snap.size;
   }, () => {}));
-}
-/* ---------- v14: notification bell (badge + dropdown) ---------- */
-let bellUnread = 0;
-function paintBellBadge() {
-  const el = $("#bellCount"); if (!el) return;
-  el.style.display = bellUnread > 0 ? "" : "none";
-  el.textContent = bellUnread > 99 ? "99+" : String(bellUnread);
-  const btn = $("#bellBtn"); if (btn) btn.classList.toggle("has-unread", bellUnread > 0);
-}
-function wireBellBadge() {
-  const stop = onSnapshot(query(collection(db, "users", email, "notifications"), where("read", "==", false)), snap => {
-    bellUnread = snap.size; paintBellBadge();
-  }, () => {});
-  navUnsub.push(stop);
 }
 /* ---------- v30.8.20: message read states live in Firestore, ON YOUR
    PROFILE (users/{me}/dmReads/{partnerEmail}), not in this browser's
@@ -7121,105 +6701,11 @@ function wireDmBadge() {
     if (repaintThreads) { try { afterPress("threads", repaintThreads); } catch (_) {} }
   }, () => {}));
 }
-const NOTIF_ICONS = { posts: ico("edit"), likes: ico("heart", true), comments: ico("comment"), reshares: ico("reshare"), follows: ico("user") };
-/* v30.6.1: a notification opens WHAT IT'S ABOUT, not just a profile.
-     likes/comments/reshares carry postId -> the post popup (reshares:
-     the reshare itself, so you land on THEIR reshare of your post).
-     posts (followed person posted) carry no postId -> the author's
-     newest post popup, else their profile. follows -> the follower's
-     profile. Old rows whose link is a profile still work via postId.
-     The stored link is the last-resort fallback only. */
-async function openNotifTarget(n) {
-  try {
-    if (!n) return;
-    const type = n.type || "";
-    if (type === "follows") { if (n.fromEmail) location.hash = profileHref(n.fromEmail); return; }
-    const pid = n.postId || "";
-    if (pid && type === "reshares") {
-      /* v30.6.1: you asked for THEIR reshare of your post — land on
-         the reshared card itself (their profile, scrolled + flashed),
-         not your original post popup. */
-      const author = n.fromEmail || "";
-      if (author) {
-        const href = profilePostHref(author, pid);
-        if (location.hash === href) { focusPostById(pid); } else { location.hash = href; }
-        return;
-      }
-    }
-    if (pid) {
-      const post = await liveOriginalOf(pid, null).catch(() => null);
-      if (post) { openPostPopup(post.id); return; }
-      const author = n.fromEmail || "";
-      if (author) { location.hash = profilePostHref(author, pid); return; }
-    }
-    if (type === "posts" && n.fromEmail) {
-      try {
-        const snap = await getDocs(query(collection(db, "posts"), where("authorEmail", "==", n.fromEmail)));
-        const first = snap.docs.slice().sort((a, b) => postCreatedMs(b.data()) - postCreatedMs(a.data()))[0];
-        if (first) {
-          const d = { id: first.id, ...first.data() }; postRefs.set(d.id, d);
-          openPostPopup(d.id); return;
-        }
-      } catch (_) {}
-      location.hash = profileHref(n.fromEmail); return;
-    }
-    if (n.link) { location.hash = n.link; return; }
-    if (n.fromEmail) location.hash = profileHref(n.fromEmail);
-  } catch (_) {}
-}
-function notifLine(n) {
-  const who = esc(n.fromName || n.fromEmail || "Someone");
-  const title = n.postTitle ? ` “${esc(String(n.postTitle).slice(0, 60))}”` : "";
-  switch (n.type) {
-    case "likes": return `${who} liked your post${title}`;
-    case "comments": return `${who} commented on your post${title}`;
-    case "reshares": return `${who} reshared your post${title}`;
-    case "follows": return `${who} started following you`;
-    default: return `${who} posted${n.postKind ? " a " + esc(n.postKind) : ""}${title}`;
-  }
-}
-function toggleNotifPanel(anchorBtn) {
-  sweepStaleDialogs();
-  const existing = document.querySelector(".notifpanel");
-  if (existing) { existing.remove(); return; }
-  const rect = anchorBtn.getBoundingClientRect();
-  const panel = document.createElement("div");
-  panel.className = "notifpanel expbox popup";
-  panel.style.cssText = `position:fixed;top:${Math.round(rect.bottom + 8)}px;right:${Math.max(8, Math.round(window.innerWidth - rect.right))}px;z-index:98;width:min(360px,calc(100vw - 24px))`;
-  panel.innerHTML = `<div class="notif-head"><b>Notifications</b><button type="button" class="small" id="notifClear">Mark all read</button></div><div id="notifBody"><div class="empty">Loading…</div></div>`;
-  document.body.appendChild(panel);
-  const cleanup = () => { panel.remove(); document.removeEventListener("mousedown", onDown2); };
-  const onDown2 = e => { if (!panel.contains(e.target) && e.target !== anchorBtn && !anchorBtn.contains(e.target)) cleanup(); };
-  setTimeout(() => document.addEventListener("mousedown", onDown2), 0);
-  const body = panel.querySelector("#notifBody");
-  const unsub = onSnapshot(query(collection(db, "users", email, "notifications"), orderBy("createdAt", "desc"), limit(30)), snap => {
-    const items = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    if (!items.length) { body.innerHTML = `<div class="empty">Nothing yet — when people you follow post, or someone likes, comments, reshares or follows you, it lands here.</div>`; return; }
-    body.innerHTML = items.map(n => `<button type="button" class="notifrow${n.read ? "" : " unread"}" data-nid="${esc(n.id)}"><span class="notif-ic">${NOTIF_ICONS[n.type] || "•"}</span><span class="grow">${notifLine(n)}<small style="display:block;color:var(--mute)">${esc(fmtWhen(n.createdAt))}</small></span></button>`).join("");
-    body.querySelectorAll("[data-nid]").forEach(a => a.onclick = async () => {
-      const n = items.find(x => x.id === a.dataset.nid);
-      cleanup();
-      if (n && !n.read) { try { await updateDoc(doc(db, "users", email, "notifications", n.id), { read: true }); } catch (_) {} }
-      openNotifTarget(n);
-    });
-  }, e => { body.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
-  const old = toggleNotifPanel._unsub; if (old) old();
-  toggleNotifPanel._unsub = unsub;
-  panel.querySelector("#notifClear").onclick = async () => {
-    try {
-      const snap = await getDocs(query(collection(db, "users", email, "notifications"), where("read", "==", false)));
-      const batch = writeBatch(db);
-      snap.docs.forEach(d => batch.update(d.ref, { read: true }));
-      await batch.commit();
-      toast("All notifications marked read.");
-    } catch (err) { toast(errText(err), true); }
-  };
-}
 const parts = () => location.hash.replace(/^#/, "").split("/").filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch (_) { return x; } });
 function route() {
   if (!user || !access) return;
   if (!$("#view")) renderLayout();
-  closeProfilePop();
+  closeProfilePop(); bell("close");
   /* v30: reshare tap-through lands on #/profile/<email>/post/<id> — stash
      the target, render the author's profile, then scroll + flash to it. */
   /* v30.6: Settings is a centred popup, not a route. Navigating must
@@ -8359,6 +7845,7 @@ function paintTeam(id) {
     const admins = wantRole === "admin" ? [...new Set([...(p.admins||[]), em])] : (p.admins||[]);
     try {
       await updateDoc(doc(db, "projects", p.id), { members, editors, admins });
+      bell("again", lowerEm(em), "projects", { key: p.id, postTitle: p.name, link: "#/p/" + p.id });
       const who = profOf(em, teamProfiles);
       toast(`${(who && who.displayName) || handleOf(em, teamProfiles)} (${handleOf(em, teamProfiles)}) added to ${p.name} as ${wantRole}.`);
       inviteResolved = ""; f.reset();
@@ -8371,10 +7858,30 @@ function paintTeam(id) {
 function friendReqId(a, b) { return [a, b].sort().join("__"); }
 async function sendFriendRequest(to) {
   const ref = doc(db, "friendRequests", friendReqId(email, to));
-  /* v31.0.1: an accepted request left over from an old friendship blocks a new one, so clear it first. */
-  try { const old = await getDoc(ref); if (old.exists() && old.data().status === "accepted") await deleteDoc(ref); } catch (_) {}
+  /* An answered request (accepted once, or declined) blocks a new one, so clear it first. */
+  try { const old = await getDoc(ref); if (old.exists() && old.data().status !== "pending") await deleteDoc(ref); } catch (_) {}
   await setDoc(ref, { from: email, to, participants: [email, to], status: "pending", createdAt: serverTimestamp() });
+  bell("again", to, "friends", { key: "request", postKind: "request" });
 }
+async function acceptFriend(other) {
+  const b = writeBatch(db);
+  b.update(doc(db, "friendRequests", friendReqId(other, email)), { status: "accepted", respondedAt: serverTimestamp() });
+  b.set(doc(db, "users", email, "friends", other), { email: other, since: serverTimestamp() });
+  b.set(doc(db, "users", other, "friends", email), { email, since: serverTimestamp() });
+  await b.commit();
+  bell("done", other, "friends", { key: "request" });
+  bell("again", other, "friends", { key: "accepted", postKind: "accepted" });
+  toast("Friends! Say hi from Messages.");
+}
+async function unfriend(other) {
+  await deleteDoc(doc(db, "users", email, "friends", other));
+  try { await deleteDoc(doc(db, "users", other, "friends", email)); } catch (_) {}
+  /* The old accepted request goes too. Left behind, it stopped either person sending a new one. */
+  try { await deleteDoc(doc(db, "friendRequests", friendReqId(email, other))); } catch (_) {}
+  if (other === EMBER_EMAIL) try { await updateDoc(doc(db, "users", email), { unfriendEmber: true, updatedAt: serverTimestamp() }); if (myProfile) myProfile.unfriendEmber = true; } catch (_) {}
+  toast("Unfriended.");
+}
+const unfriendAsk = other => other === EMBER_EMAIL ? "Unfriend Ember? She won't be auto-added back." : "Unfriend this person?";
 async function loadProfiles() {
   const map = {};
   try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => map[d.id] = d.data()); } catch (_) {}
@@ -8403,20 +7910,7 @@ function renderFriends() {
       <div class="grow"><b>${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a><button type="button" class="small danger" data-unfriend="${esc(em)}">Unfriend</button></div>`).join("")
       : '<div class="empty">No friends yet. Search for someone and send a request.</div>';
-  el.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = () => run(b, async () => {
-  const other = b.dataset.unfriend;
-  if (!confirmClick(b, other === EMBER_EMAIL ? "Unfriend Ember? She won't be auto-added back." : "Unfriend this person?")) return;
-  try {
-  await deleteDoc(doc(db, "users", email, "friends", other));
-  try { await deleteDoc(doc(db, "users", other, "friends", email)); } catch (_) {}
-  /* v31.0.1: the old accepted request goes too. Left behind, it stopped either person sending a new one. */
-  try { await deleteDoc(doc(db, "friendRequests", friendReqId(email, other))); } catch (_) {}
-  if (other === EMBER_EMAIL) {
-  try { await updateDoc(doc(db, "users", email), { unfriendEmber: true, updatedAt: serverTimestamp() }); if (myProfile) myProfile.unfriendEmber = true; } catch (_) {}
-  }
-  toast("Unfriended.");
-  } catch (err) { toast(errText(err), true); }
-  }));
+    el.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = () => { if (confirmClick(b, unfriendAsk(b.dataset.unfriend))) run(b, () => unfriend(b.dataset.unfriend)); });
   };
   const paintIncoming = () => {
     const el = $("#incoming"); if (!el) return;
@@ -8430,20 +7924,13 @@ function renderFriends() {
       || '<div class="empty">No requests waiting.</div>';
     el.querySelectorAll("[data-accept]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept)));
     el.querySelectorAll("[data-decline]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
-      try { await updateDoc(doc(db, "friendRequests", friendReqId(email, b.dataset.decline)), { status: "declined" }); } catch (err) { toast(errText(err), true); }
+      try { await updateDoc(doc(db, "friendRequests", friendReqId(email, b.dataset.decline)), { status: "declined" }); bell("done", b.dataset.decline, "friends", { key: "request" }); } catch (err) { toast(errText(err), true); }
     }));
   };
   routeSubs.push(onSnapshot(collection(db, "users", email, "friends"), snap => { myFriends = new Set(snap.docs.map(d => d.id)); profilesReady.then(() => { paintFriends(); paintIncoming(); }); }, () => {}));
   routeSubs.push(onSnapshot(query(collection(db, "friendRequests"), where("participants", "array-contains", email)), snap => {
     reqs = snap.docs.map(d => d.data()); profilesReady.then(() => { paintFriends(); paintIncoming(); });
   }, () => {}));
-  async function acceptFriend(other) {
-    const b = writeBatch(db);
-    b.update(doc(db, "friendRequests", friendReqId(other, email)), { status: "accepted", respondedAt: serverTimestamp() });
-    b.set(doc(db, "users", email, "friends", other), { email: other, since: serverTimestamp() });
-    b.set(doc(db, "users", other, "friends", email), { email, since: serverTimestamp() });
-    try { await b.commit(); toast("Friends! Say hi from Messages."); } catch (err) { toast(errText(err), true); }
-  }
   $("#searchF").onsubmit = async ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
     const q = $("#q").value.trim().toLowerCase(); const out = $("#results");
     if (!q) return;
@@ -8493,80 +7980,28 @@ function renderFriends() {
 }
 
 function renderMyProfilePage() {
-  const p = myProfile || {};
-  const link = linkHref(p.link);
-  const comp = profileCompleteness(p);
-  const myProjects = projects.length;
-  const myNotes = null; /* live count painted post-load below */
+  const p = myProfile || {}, missing = p.profileCompleteDismissed ? [] : profileCompleteness(p).missing;
+  const stat = (label, id, n) => `<span><b ${id}>${n}</b>${label}</span>`;
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
     <h1 class="sr-only">Profile</h1>
-    <div class="card flush rise" style="padding:0;overflow:hidden">
-      ${bannerHTML(p)}
-      <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
-        <div class="pf-roleline">${tagBadgeHTML(p, email)}</div></div></div>
-      ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
-      <div class="pf-facts">
-        ${p.location ? `<span>${ico("place")} ${esc(p.location)}</span>` : ""}
-        ${mainLinkHTML(p)}
-        <span>member · ${esc(tagTextOf(p, email).toLowerCase())}</span>
-      </div>
-      <section class="meters pf-meters" aria-label="Profile stats">
-        ${(!p.profileCompleteDismissed && comp.pct < 100) ? `<div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>` : ""}
-        <div class="m"><label>Projects</label><div class="v" data-myprojects>${projectsLoaded ? myProjects : "…"}</div><div class="h">on your list</div></div>
-        <div class="m"><label>Singles</label><div class="v" id="pfSingleCount">—</div><div class="h">published by you</div></div>
-        <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
-        <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
-      </section>
-      <!-- v27: own class, not .exp-pad (which only pads inside popups, so this
-           row sat flush against the card border). -->
-      <div class="pf-actions">
-        <button id="viewEditBtn">Edit profile</button>
-      </div>
-      <div class="pf-followline">
-        <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowingMine">— following</button><span class="dotsep">·</span><span id="fcFriendsMine">— friends</span></span>
-        <span id="pfFollowMuteSlot"></span>
-      </div>
+    <div class="card flush rise">
+      ${profileTopHTML(p, myName || email, email)}
+      ${profileFactsHTML(p)}
+      ${missing.length ? `<p class="note pf-missing">Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.</p>` : ""}
+      ${followLineHTML()}
+      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" id="pfCopy">Copy link</button></div>
+      <div class="pf-stats">${stat("Projects", "data-myprojects", projectsLoaded ? projects.length : "…")}${stat("Singles", 'id="pfSingleCount"', "…")}${stat("Notes", 'id="pfNoteCount"', "…")}${stat("Chats", 'id="pfDmCount"', "…")}</div>
       ${profileSectionsHTML(email, true)}
     </div>`;
   $("#viewEditBtn").onclick = openProfileEditor;
-  const bioLink = $("#bioEditLink"); if (bioLink) bioLink.onclick = openProfileEditor;
+  $("#pfCopy").onclick = () => copyProfile(email, p);
   wireProfileSections(email, { isMine: true, profiles: { [email]: p } });
-  /* v20: wire my own follower/following counts (they rendered as dead buttons
-     before — only the Followers TAB below did anything). */
-  const fcFm = $("#fcFollowersMine"), fcFg = $("#fcFollowingMine");
-  if (fcFm) fcFm.onclick = () => openFollowList(email, "followers");
-  if (fcFg) fcFg.onclick = () => openFollowList(email, "following");
-  /* v18: follow counts + a per-person mute toggle for anyone you follow */
-  (async () => {
-    try {
-      const c = await followCounts(email);
-      const f = $("#fcFollowersMine"); if (f) f.textContent = `${c.followers} follower${c.followers === 1 ? "" : "s"}`;
-      const g = $("#fcFollowingMine"); if (g) g.textContent = `${c.following} following`;
-      /* v30.9.25: friends counter — display only, deliberately not a button. */
-      paintFriendCount(email, "#fcFriendsMine");
-      const slot = $("#pfFollowMuteSlot");
-      if (slot) {
-        /* v21: no mute toggles on your OWN profile (you can't mute yourself,
-           and per-person mutes live on each person's profile + Edit profile
-           → Notifications). The slot stays as the counts' right-hand cell. */
-        slot.innerHTML = "";
-      }
-    } catch (_) {}
-  })();
-  /* live counts (best-effort; rules already allow these exact queries) */
-  try {
-    onSnapshot(query(collection(db, "notes"), where("ownerEmail", "==", email)), snap => {
-      const el = $("#pfNoteCount"); if (el) el.textContent = snap.size;
-    }, () => {});
-    onSnapshot(query(collection(db, "dms"), where("participants", "array-contains", email)), snap => {
-      const el = $("#pfDmCount"); if (el) el.textContent = snap.size;
-    }, () => {});
-    /* v30.9.19: singles published by me (users/{me}/singles) */
-    onSnapshot(collection(db, "users", email, "singles"), snap => {
-      const el = $("#pfSingleCount"); if (el) el.textContent = snap.size;
-    }, () => {});
-  } catch (_) {}
+  wireFollowLine(email);
+  const count = (id, q) => getCountFromServer(q).then(r => { const el = $(id); if (el) el.textContent = r.data().count; }, () => {});
+  count("#pfSingleCount", collection(db, "users", email, "singles"));
+  count("#pfNoteCount", query(collection(db, "notes"), where("ownerEmail", "==", email)));
+  count("#pfDmCount", query(collection(db, "dms"), where("participants", "array-contains", email)));
 }
 
 /* ---------- v31.1.0: the feed ----------
@@ -8849,11 +8284,7 @@ function postMenuHTML(post, opts, pinned) {
 document.addEventListener("click", e => document.querySelectorAll("details.post-more[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.post-more[open]").forEach(d => { d.open = false; }); });
 function wirePostMenus(rootEl) {
-  rootEl.querySelectorAll("[data-copypost]").forEach(b => b.onclick = async () => {
-    const link = location.origin + location.pathname + "#/post/" + encodeURIComponent(b.dataset.copypost);
-    b.closest("details").open = false;
-    try { await navigator.clipboard.writeText(link); toast("Link copied. Members can open it."); } catch (_) { window.prompt("Copy this link", link); }
-  });
+  rootEl.querySelectorAll("[data-copypost]").forEach(b => b.onclick = () => { b.closest("details").open = false; copyLink("#/post/" + encodeURIComponent(b.dataset.copypost)); });
   rootEl.querySelectorAll("[data-editpost]").forEach(b => b.onclick = () => {
     const card = b.closest("[data-post]"), p = postRefs.get(b.dataset.editpost); if (!card || !p) return;
     b.closest("details").open = false;
@@ -9063,8 +8494,9 @@ function wireProfileSections(target, opts = {}) {
           title, fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "",
           coverURL: coverUrl, ownerEmail: email, createdAt: serverTimestamp()
         });
-        try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {}
-        notifyFollowers(); /* v14: bell alert for fresh singles too */
+        let singlePost = "";
+        try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); singlePost = pRef.id; try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {}
+        if (singlePost) bell("followers", { postId: singlePost, postKind: "song", postTitle: title });
         toast("Single published.");
         sData = null; sCover = "";
         if (sTitle) sTitle.value = ""; if (sFile) sFile.value = ""; if (sCf) sCf.value = ""; if (sCu) sCu.value = "";
@@ -9131,87 +8563,62 @@ function renderPublicProfile(rawEmail) {
     return;
   }
   view.innerHTML = `${back}<div class="empty">Loading profile…</div>`;
+  const from = location.hash;
   (async () => {
-    let pr = null;
-    try { const snap = await getDoc(doc(db, "users", target)); if (snap.exists()) pr = snap.data(); } catch (_) {}
-    if (!$("#view")) return;
+    const read = (...path) => getDoc(doc(db, ...path)).then(d => d.exists() ? d.data() : null, () => null);
+    const [pr, friend, asked, followed] = await Promise.all([read("users", target), read("users", email, "friends", target), read("friendRequests", friendReqId(email, target)), read("users", email, "following", target)]);
+    if (location.hash !== from) return; /* they've already gone somewhere else */
     if (!pr) {
-      view.innerHTML = `${back}<div class="card flush"><h3>Profile not found</h3><p class="note">There's no approved account for <b>${esc(target)}</b> yet, or it hasn't signed in to create a profile. Try searching in Friends.</p><div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"><a class="button" href="#/friends"><button>Find friends</button></a></div></div>`;
+      view.innerHTML = `${back}<div class="card flush"><h3>Profile not found</h3><p class="note">There's nobody here by that name yet. Try searching in Friends.</p><div class="pf-actions"><a class="button" href="#/friends"><button>Find friends</button></a></div></div>`;
       return;
     }
-    const nm = pr.displayName || target;
-    const isAdminRole = pr.role === "admin";
-    /* friendship state: check my friends subcollection + live requests */
-    let isFriend = false, pendOut = false, pendIn = false;
-    try { isFriend = (await getDoc(doc(db, "users", email, "friends", target))).exists(); } catch (_) {}
-    try {
-      const rs = await getDocs(query(collection(db, "friendRequests"), where("participants", "array-contains", email)));
-      rs.docs.forEach(d => { const r = d.data(); if (r.status !== "pending") return;
-        if (r.from === email && r.to === target) pendOut = true;
-        if (r.to === email && r.from === target) pendIn = true; });
-    } catch (_) {}
-    const friendBtn = isFriend
-      ? `<span class="badge editor">friend ✓</span>`
-      : pendOut ? `<span class="badge pending">request sent</span>`
-      : pendIn ? `<button class="small ok" id="ppAccept">Accept request</button>`
-      : `<button class="small hot" id="ppAdd">Add friend</button>`;
+    const nm = pr.displayName || headSubline(target, pr), blocked = isBlockedFor(myProfile, target), muted = isMutedFor(myProfile, target), again = () => { if (location.hash === from) renderPublicProfile(target); };
+    const pending = asked && asked.status === "pending" ? asked.from : "";
+    const [word, icon, act] = friend ? ["Friends", "usercheck", "unfriend"] : pending === email ? ["Requested", "usercheck", "cancel"] : pending ? ["Accept", "useradd", "accept"] : ["Add friend", "useradd", "add"];
     view.innerHTML = `
-      ${back}
-      <div class="card flush rise" style="padding:0;overflow:hidden">
-        ${bannerHTML(pr)}
-        <div class="pf-head">${avatarHTMLSwatch(pr, nm, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(nm)}${verifiedTick(pr)}</b><span class="pf-email">${esc(headSubline(target, pr))}</span></span>${socialsHTML(pr, true)}
-          <div class="pf-roleline">${tagBadgeHTML(pr, target)}</div></div></div>
-        ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
-        <div class="pf-facts">
-          ${pr.location ? `<span>${ico("place")} ${esc(pr.location)}</span>` : ""}
-          ${mainLinkHTML(pr)}
-          <span>${esc(tagTextOf(pr, target).toLowerCase())}</span>
+      <div class="card flush rise">
+        ${profileTopHTML(pr, nm, target)}
+        ${profileFactsHTML(pr)}
+        ${followLineHTML()}
+        <div class="pf-actions">
+          ${blocked ? blockedBtnHTML(target, true) : `${followBtnHTML(!!followed, target)}<a class="button" href="#/messages/${encodeURIComponent(target)}"><button>Message</button></a>
+          <button type="button" class="pf-friend${pending && pending !== email ? " hot" : ""}" id="pfFriend" aria-label="${word}" title="${word}">${ico(icon)}<span>${word}</span></button><span id="pfBell"></span>`}
+          <details class="post-more"><summary aria-label="More" title="More">⋯</summary><div class="post-menu">
+            <button type="button" id="pfCopy">Copy profile link</button>
+            ${blocked ? "" : mutedBtnHTML(target, muted) + blockedBtnHTML(target, false)}
+            ${access === "admin" ? `<button type="button" id="ppVerify">${pr.verified ? "Remove the tick" : "Give the tick"}</button>` : ""}</div></details>
         </div>
-        <div class="pf-followline">
-          <span class="followcounts"><button type="button" class="link" id="fcFollowers">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowing">— following</button><span class="dotsep">·</span><span id="fcFriends">— friends</span></span>
-          <span id="followSlot"><span class="note" style="margin:0">…</span></span>
-        </div>
-        <!-- v27: same fix as my profile — .pf-actions pads correctly in-page. -->
-        <div class="pf-actions" style="align-items:center">
-          ${isBlockedFor(myProfile, target) ? `<span class="note" style="margin:0">Blocked — you can't message each other. Unblock any time below.</span>` : `<a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">Message</button></a>`}
-          ${followBtnHTML(false, target)}
-          ${mutedBtnHTML(target, isMutedFor(myProfile, target))}
-          ${friendBtn}
-          
-          ${blockedBtnHTML(target, isBlockedFor(myProfile, target))}
-          ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
-        </div>
-        ${isHiddenAuthor(target) ? `<div class="note" style="margin:8px 0 0">${isBlockedFor(myProfile, target) ? "Blocked" : "Muted"} — this person's posts, comments, singles and public notes are hidden from your feed. Their profile stays here so you can unmute / unblock.</div>` : ""}
+        ${blocked ? `<p class="note pf-missing">You blocked them. You can't see each other's posts or message each other.</p>` : muted ? `<p class="note pf-missing">You muted them. Their posts and comments are hidden, and you won't get their alerts.</p>` : ""}
         ${profileSectionsHTML(target, false)}
       </div>`;
     wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
-    wireFollowButton(target);
-    wireMuteButtons(view); /* v18: per-person mute toggle on the profile */
-    wireBlockButtons(view); /* v30.9.28: block / unblock */
-    refreshFollowCounts(target);
-    /* v20: their follower/following counts now open the same list modal */
-    const fcF = $("#fcFollowers"), fcG = $("#fcFollowing");
-    if (fcF) fcF.onclick = () => openFollowList(target, "followers");
-    if (fcG) fcG.onclick = () => openFollowList(target, "following");
-    const addB = $("#ppAdd");
-    if (addB) addB.onclick = e => run(e.currentTarget, async () => {
-      try { await sendFriendRequest(target); toast("Friend request sent."); renderPublicProfile(target); }
-      catch (err) { toast(errText(err), true); }
+    wireFollowLine(target);
+    wireMuteButtons(view, again); wireBlockButtons(view, again);
+    $("#pfCopy").onclick = e => { e.currentTarget.closest("details").open = false; copyProfile(target, pr); };
+    const verify = $("#ppVerify");
+    if (verify) verify.onclick = () => run(verify, async () => {
+      await updateDoc(doc(db, "users", target), { verified: pr.verified !== true, verifiedBy: email, verifiedAt: serverTimestamp() });
+      toast(pr.verified ? "Tick removed." : `${nm} has the tick now.`); again();
     });
-    const accB = $("#ppAccept");
-    if (accB) accB.onclick = e => run(e.currentTarget, async () => {
-      const b = writeBatch(db);
-      b.update(doc(db, "friendRequests", friendReqId(target, email)), { status: "accepted", respondedAt: serverTimestamp() });
-      b.set(doc(db, "users", email, "friends", target), { email: target, since: serverTimestamp() });
-      b.set(doc(db, "users", target, "friends", email), { email, since: serverTimestamp() });
-      try { await b.commit(); toast("Friends!"); renderPublicProfile(target); } catch (err) { toast(errText(err), true); }
-    });
-    const verB = $("#ppVerify");
-    if (verB) verB.onclick = e => run(e.currentTarget, async () => {
-      const on = pr.verified !== true;
-      try { await updateDoc(doc(db, "users", target), { verified: on, verifiedBy: email, verifiedAt: serverTimestamp() }); toast(on ? `${nm} verified ✓` : "Tick removed."); renderPublicProfile(target); }
-      catch (err) { toast(errText(err), true); }
-    });
+    if (blocked) return;
+    wireFollowButton(target, !!followed); paintFollowBell(target, !!followed);
+    const fr = $("#pfFriend"), says = fr.innerHTML;
+    fr.onclick = async () => {
+      /* Asks first by turning into the question. Any other tap, or waiting, puts it back. */
+      if ((act === "unfriend" || act === "cancel") && !fr.dataset.sure && confirmArmed()) {
+        fr.dataset.sure = "1"; fr.textContent = act === "cancel" ? "Cancel request?" : "Unfriend?";
+        setTimeout(() => { if (fr.isConnected && fr.dataset.sure) { delete fr.dataset.sure; fr.innerHTML = says; } }, 3000);
+        return;
+      }
+      delete fr.dataset.sure; fr.disabled = true;
+      try {
+        if (act === "add") { await sendFriendRequest(target); toast("Friend request sent."); }
+        else if (act === "accept") await acceptFriend(target);
+        else if (act === "unfriend") await unfriend(target);
+        else { await deleteDoc(doc(db, "friendRequests", friendReqId(email, target))); bell("drop", target, "friends", { key: "request" }); toast("Request cancelled."); }
+        again();
+      } catch (err) { toast(errText(err), true); fr.disabled = false; fr.innerHTML = says; }
+    };
   })();
 }
 
@@ -10011,7 +9418,13 @@ function renderNotes(openId = null) {
       listEl.innerHTML = items.length ? items.map(c => `<div class="comment"><b>${esc(c.authorName || c.authorEmail)}</b> <small>${c.createdAt && c.createdAt.toDate ? esc(c.createdAt.toDate().toLocaleString()) : ""}</small><br>${esc(c.text)}</div>`).join("") : '<div class="empty">No comments yet — be the first.</div>';
       const f = wrap.querySelector("form[data-cform]");
       if (f && !f.dataset.wired) { f.dataset.wired = "1"; f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
-        try { await addDoc(collection(db, "notes", noteId, "comments"), { text: inp.value.trim(), authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = ""; }
+        const text = inp.value.trim(), note = noteById2(noteId) || {}, owner = lowerEm(note.ownerEmail);
+        try {
+          const c = await addDoc(collection(db, "notes", noteId, "comments"), { text, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = "";
+          const about = { key: c.id, postKind: "note", postTitle: note.title, link: "#/notes/" + noteId };
+          bell("send", owner, "comments", about);
+          if (note.visibility === "public") bell("mention", text, about, [owner]); /* a private note's title stays private */
+        }
         catch (err) { toast(errText(err), true); }
       }); }; }
     }, e => { listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });

@@ -1,3 +1,11 @@
+# SONG POOL v31.2.0 - profiles and alerts
+
+**What's new:** new profile layout (banner behind the picture, social icons only), a rewritten profile editor, rebuilt alerts with working switches, mutes and blocks, and play buttons that respond to the first press.
+
+**New file:** `alerts.js` (sending, taking back and listing alerts). It sits next to `app.js`.
+
+**Rules (publish `firestore.rules` BEFORE uploading the site):** the off switches, mutes and blocks are now checked by the database, so nobody can get around them. An alert has to be one of eight kinds, come from the person who sent it, and stay short. The person who sent an alert can take it back. `storage.rules` is unchanged from v31.0.1.
+
 # SONG POOL v31.1.2 - song posts stay put
 
 **Fixed:** opening your own profile could delete song posts you'd just made from the feed, and could delete project posts if the project list failed to load. The app no longer deletes posts by itself. Only deleting the project, the single or the post does that. A post left behind by something deleted is hidden from others, and shows on your own page with a Delete button.

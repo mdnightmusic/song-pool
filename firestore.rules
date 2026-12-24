@@ -18,7 +18,9 @@ rules_version = '2';
 //   accepted request · blocks stop DMs, comments, follows, requests and
 //   notifications · only the owner and admins manage a team · new profiles
 //   can't pick their own tag.
-// Still TODO: unique @handles, and notification opt-outs enforced in rules.
+// v31.2.0: alerts. Nobody can put one in your list if you switched that kind
+//   off, turned off alerts for their posts, muted them or blocked them.
+// Still TODO: unique @handles.
 // ---------------------------------------------------------------------------
 // History: v30.8 handle-clock stamps tolerant · v30.3 free first @ change ·
 // v30.1 handle clock + hold · v30.9.x feedback pins, deletion cascades,
@@ -59,6 +61,16 @@ service cloud.firestore {
     function notBlockedBy(other) {
       return !exists(/databases/$(database)/documents/users/$(other))
         || get(/databases/$(database)/documents/users/$(other)).data.get("blocks", {}).get(me(), false) != true;
+    }
+    // True if that person wants this kind of alert from me. All four lists are
+    // on their own profile: blocks, notifyMuted, notifyPrefs (kinds switched
+    // off) and notifyOff (people whose posts they don't want alerts for).
+    function wantsAlert(other, type) {
+      let p = get(/databases/$(database)/documents/users/$(other)).data;
+      return p.get("blocks", {}).get(me(), false) != true
+        && p.get("notifyMuted", {}).get(me(), false) != true
+        && p.get("notifyPrefs", {}).get(type, true) != false
+        && (type != "posts" || p.get("notifyOff", {}).get(me(), false) != true);
     }
     function pairId(a, b) {
       return a < b ? a + "__" + b : b + "__" + a;
@@ -254,13 +266,23 @@ service cloud.firestore {
         allow read, write: if approved() && em == me();
       }
 
-      // Notification inbox. (TODO v32: enforce the recipient's opt-outs here.)
+      // Alerts: the list under the bell. Only you read yours. Others can add one
+      // you want, as themselves, and take back only the ones they sent.
       match /notifications/{nid} {
-        allow read, update, delete: if approved() && em == me();
-        allow create: if approved()
+        allow read, update: if approved() && em == me();
+        allow delete: if approved() && (em == me() || resource.data.fromEmail == me());
+        allow create: if approved() && em != me()
+          && request.resource.data.keys().hasOnly(["type", "fromEmail", "fromName", "postId", "postKind", "postTitle", "link", "read", "createdAt"])
+          && request.resource.data.type in ["posts", "likes", "comments", "mentions", "reshares", "follows", "friends", "projects"]
           && request.resource.data.fromEmail == me()
-          && notBlockedBy(em)
-          && request.resource.data.get("type", "") in ["posts", "likes", "comments", "reshares", "follows"];
+          && request.resource.data.get("fromName", "").size() <= 300
+          && request.resource.data.get("postId", "").size() <= 300
+          && request.resource.data.get("postKind", "").size() <= 300
+          && request.resource.data.get("postTitle", "").size() <= 300
+          && request.resource.data.get("link", "").size() <= 300
+          && request.resource.data.read == false
+          && request.resource.data.createdAt == request.time
+          && wantsAlert(em, request.resource.data.type);
       }
     }
 
