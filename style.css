@@ -68,7 +68,6 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .navcount{background:var(--cut);color:#fff;font-size:10.5px;font-weight:800;padding:1px 6px;margin-left:5px;border-radius:var(--radius-sm);vertical-align:2px;font-family:var(--mono)}
 /* v30.8 Batch 1: admin badge + team role picker */
 .badge.admin{background:var(--acid);border-color:var(--acid);color:#0a0a0b} .badge.ai{background:#7dd3fc;border-color:#7dd3fc;color:#071018} .badge.banned{background:#3a0d12;border-color:#e5484d;color:#ffb4b8} .adm-tagbtns{display:inline-flex;gap:4px;flex-wrap:wrap} .adm-tag.on{background:var(--acid);border-color:var(--acid);color:#0a0a0b} .sp-fb-ava.has-photo{overflow:hidden;padding:0;background:transparent} .sp-fb-ava.has-photo img{width:100%;height:100%;object-fit:cover;display:block}
-.team-role-sel{font-family:var(--mono);font-size:12px;font-weight:700;background:var(--card2);color:var(--ink);border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:5px 6px;cursor:pointer}
 .who{margin-left:auto;display:flex;gap:10px;align-items:center;font-size:12.5px;color:var(--mute);min-width:0}
 .who span{overflow-wrap:anywhere}
 
@@ -83,12 +82,6 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
   background:var(--acid);color:#0a0a0b;font-family:var(--mono);font-weight:700;font-size:13px;overflow:hidden;border:1px solid var(--acid)}
 /* v30.8.13: "no avatar accent" — neutral dark bubble (accent explicitly ""). */
 .pf-avatar.pf-av-none{background:var(--card2);color:var(--acid);border-color:var(--line-strong)}
-.pf-swatch-none{border-style:dashed;color:var(--mute);font-family:var(--mono);font-size:12px;font-weight:800;letter-spacing:.5px;line-height:1;text-transform:uppercase}
-/* v30.8.13: "None" text doesn't fit the 30-32px colour circle — it renders
-   as a pill the same height, wrapping tight; the row stays one line. */
-.pf-swatch.pf-swatch-none{width:auto;height:32px;min-height:32px;border-radius:999px;padding:0 12px;display:inline-flex;align-items:center;justify-content:center;background:var(--card2)}
-.setsw .pf-swatch.pf-swatch-none{height:30px;min-height:30px;padding:0 10px}
-.pf-swatch.setsw.pf-swatch-none{width:auto;height:30px;min-height:30px;border-radius:999px;padding:0 10px}
 .pf-avatar img{width:100%;height:100%;object-fit:cover;display:block}
 
 .pf-avatar.md{width:48px;height:48px;font-size:17px}
@@ -117,10 +110,6 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 
 .filebtn{display:inline-flex;align-items:center;cursor:pointer}
 
-.pf-swatches{display:inline-flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-.pf-swatch{width:32px;height:32px;min-height:32px;border-radius:50%;border:2px solid var(--line-strong);cursor:pointer;padding:0;transition:.15s}
-.pf-swatch:hover{transform:scale(1.12)}
-.pf-swatch.on{border-color:var(--ink);box-shadow:0 0 0 3px rgba(242,242,233,.25)}
 .pm-head{display:flex;gap:12px;align-items:flex-start;padding:16px 18px;border-bottom:1px solid var(--line)}
 .pm-comp{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);margin-top:6px;}
 .popup .p-row span{min-width:0}
@@ -146,8 +135,7 @@ button:active{transform:translateY(1px)}
 button:disabled{opacity:.45;cursor:wait;transform:none}
 button.hot{background:var(--acid);border-color:var(--acid);color:#0a0a0b;font-weight:700}
 button.hot:hover{background:var(--ink);border-color:var(--ink);color:#0a0a0b;box-shadow:0 0 16px rgba(var(--acc-rgb),.35)}
-button.ok{background:var(--keep);border-color:var(--keep);color:#04150a;font-weight:700}
-button.ok:hover{background:#7dff9e;border-color:#7dff9e;color:#04150a}
+button.ok,button.ok:hover{background:var(--ink);border-color:var(--ink);color:#0a0a0b}
 button.big{width:100%;padding:13px;font-size:15px;min-height:48px}
 button.small{padding:6px 12px;font-size:12px;min-height:34px}
 button.link{border:none;background:none;padding:0;min-height:0;color:var(--mute);font-weight:500;text-decoration:underline;text-underline-offset:3px;text-transform:none;letter-spacing:0}
@@ -164,7 +152,7 @@ select option{background:var(--card2);color:var(--ink)}
 label{display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bottom:12px;font-family:var(--mono)}
 label input,label select,label textarea{margin-top:5px;text-transform:none;letter-spacing:0;font-weight:400;font-family:var(--sans)}
 .inline{display:flex;gap:10px;margin:16px 0;flex-wrap:wrap;align-items:center}
-.inline input,.inline select{flex:1;min-width:180px}
+.inline input{flex:1;min-width:0}
 .filter{display:inline-flex;gap:6px;flex-wrap:wrap}
 .filter button{border-radius:var(--radius-sm);padding:8px 16px;font-family:var(--mono);font-size:12px}
 .filter button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
@@ -387,8 +375,8 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .attach-name{font-family:var(--mono);font-size:12px;color:var(--acid);align-self:center;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .chat-img{max-width:100%;height:auto;display:block;border-radius:var(--radius-sm);margin-bottom:4px}
 .chat-cap{margin-top:4px}
-.chat-file{display:flex;flex-direction:column;gap:2px;text-decoration:none;font-family:var(--mono);font-size:12.5px;word-break:break-all}
-.chat-file small{font-size:12px;opacity:.75}
+.chat-file{display:flex;align-items:center;gap:8px;text-decoration:none;font-size:14px;word-break:break-all}
+.chat-file small{display:block;margin:0;font-size:12px;opacity:.75}
 .bubble.me .chat-file{color:#0a0a0b}
 .bubble.them .chat-file{color:var(--acid)}
 .comment{border-left:3px solid var(--acid);background:var(--card2);border-radius:0 4px 4px 0;padding:9px 13px;margin:9px 0;font-size:13.5px;line-height:1.5}
@@ -427,7 +415,6 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .sharedd-empty{padding:10px;color:var(--mute);font-size:12.5px}
 .chatbar-share{border-top:1px solid var(--line-strong);background:rgba(var(--acc-rgb),.03)}
 .wn-box{background:linear-gradient(180deg,#141416,#0c0c0e);border:1px solid var(--line-strong);box-shadow:0 0 0 1px rgba(var(--acc-rgb),.14),var(--shadow);border-radius:var(--radius);overflow:hidden}
-.wn-head{border-bottom:1px solid var(--line);padding:18px 20px 14px;background:linear-gradient(120deg,rgba(var(--acc-rgb),.09),transparent 55%)}
 .wn-body{padding:4px 20px 18px}
 .wn-rel{border-top:none;padding:14px 0 2px}
 .wn-rel:first-child{padding-top:10px}
@@ -458,15 +445,13 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 
 /* v30.9.19: reshared state on the post-card reshare button */
 [data-reshare].on{background:var(--acid);border-color:var(--acid);color:#0a0a0b;font-weight:700}
-[data-reshare].on [data-rscount]{color:#0a0a0b}
 
 /* What's New modal (v9, restyled v10: no thick white border — the panel now
    carries the same 1px line-strong edge + acid halo as every other dialog,
    with a gradient head, acid markers and a slim Close button). */
 .wn-box{max-width:560px}
-.wn-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 20px 14px;border-bottom:1px solid var(--line);background:linear-gradient(120deg,rgba(var(--acc-rgb),.09),transparent 55%)}
+.wn-head{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 14px 12px 20px;border-bottom:1px solid var(--line)} .wn-head h2,.wn-head .pm-name{margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em}
 .wn-body{padding:2px 20px 4px}
-.wn-kicker{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);}
 .wn-rel{border-top:none;padding:14px 0 2px}
 .wn-rel:first-child{padding-top:10px}
 .wn-relhead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
@@ -519,7 +504,6 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .post-text{margin-top:9px;font-size:14.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .post-kind{display:inline-block;border:1px solid rgba(var(--acc-rgb),.45);color:var(--acid);background:rgba(var(--acc-rgb),.06);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin-bottom:8px}
 .post-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:11px}
-.post-actions button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
 .post-reshareof{border-left:3px solid var(--acid);background:rgba(var(--acc-rgb),.05);border-radius:0 10px 10px 0;padding:10px 12px;margin-top:10px}
 .post-comments{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 .post-comment{display:flex;gap:9px;margin-bottom:9px}
@@ -580,7 +564,6 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .post-text{margin-top:10px;font-size:14.5px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .post-kind{display:inline-block;border:1px solid rgba(var(--acc-rgb),.45);color:var(--acid);background:rgba(var(--acc-rgb),.06);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin-bottom:9px}
 .post-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
-.post-actions button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
 .post-reshareof{border-left:3px solid var(--acid);background:rgba(var(--acc-rgb),.05);border-radius:0 10px 10px 0;padding:11px 13px;margin-top:12px}
 .post-comments{margin-top:13px;border-top:1px solid var(--line);padding-top:12px}
 .post-comment{display:flex;gap:10px;margin-bottom:10px;align-items:flex-start}
@@ -723,9 +706,6 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .sp-minibtn.playing{background:#fff;box-shadow:0 0 0 3px rgba(var(--acc-rgb),.30)}
 /* v21: in the Song files rows the play button was reading chunky — drop it
    to a slim inline triangle that sits on the text line, no glow lift. */
-.songfilerow .sp-minibtn{width:20px;height:20px;min-width:20px;min-height:20px;margin:0 2px;border:0 !important}
-.songfilerow .sp-minibtn svg{width:8px;height:8px}
-.songfilerow .sp-minibtn:hover{transform:none;box-shadow:none;color:#0b0d10}
 .sp-minibtn:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sp-prev{display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.10);border-radius:999px;padding:6px 12px 6px 7px;margin-top:8px}
 /* v30.8.13: border follows the appearance accent (var(--acc) aliases
@@ -751,10 +731,9 @@ body.sp-on{padding-bottom:104px}
 .bellbtn{position:relative;background:#101216;border:2px solid var(--line);border-radius:var(--radius-sm);color:#fff;width:42px;height:42px;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:border-color .12s ease,color .12s ease}
 .bellbtn:hover{border-color:var(--acc,#d4ff00)}
 .bellbtn.has-unread{color:var(--acc,#d4ff00);border-color:var(--acc,#d4ff00)}
-.bellcount{position:absolute;top:-7px;right:-7px;background:var(--acc,#d4ff00);color:#0b0d10;font-size:10px;font-weight:900;min-width:19px;height:19px;border-radius:99px;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #0b0d10}
+.bellcount{position:absolute;top:1px;right:0;background:var(--acc,#d4ff00);color:#0b0d10;font-size:10px;font-weight:900;min-width:19px;height:19px;border-radius:99px;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #0b0d10}
 
 /* v20: follower/following list modal + clickable Song-files rows */
-.follbox .wn-head{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 20px 0}
 .folltabs{display:flex;gap:8px;margin:0 0 12px}
 .folltabs button{border-radius:999px}
 .folltabs button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
@@ -791,18 +770,11 @@ body.sp-on{padding-bottom:104px}
 /* v30.8.13: unread conversation OUTLINE — the row (button + profile chip +
    the × cell) rings in the accent so the chat that needs reading is obvious
    before opening. The open chat (.on, filled accent) needs no ring. */
-.threadrow.unread .threadbtn{border-color:var(--acid);box-shadow:0 0 0 2px var(--acid),0 0 14px rgba(var(--acc-rgb),.28);background:rgba(var(--acc-rgb),.10)}
-.threadrow.unread .threadprof{border-color:var(--acid);box-shadow:0 0 0 2px var(--acid)}
-.threadrow.unread .threaddel{border-color:var(--acid);box-shadow:0 0 0 2px var(--acid)}
-.threadrow.unread .threadbtn:not(.on) b{color:var(--acid)}
-.threadrow.unread .threadbtn.on{box-shadow:none}
 /* project cards: cover gets breathing room on the big card layout */
 .pcard{padding:20px}
 .pcard .pm{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* ---------- v30: settings pop (top-right, replaces the pill menu) ---------- */
-.pf-swatches.setsw{display:inline-flex;gap:8px;flex-wrap:wrap;margin-top:6px}
-.pf-swatch.setsw{width:30px;height:30px;min-height:30px}
 .setrow{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:10px 0;border-bottom:1px solid var(--line)}
 .setrow:last-child{border-bottom:0}
 .setrow-t{font-weight:700;font-size:13px}
@@ -818,15 +790,6 @@ body.sp-on{padding-bottom:104px}
 .setcolor input{position:absolute;opacity:0;width:100%;height:100%;cursor:pointer}
 .setnote{font-family:var(--mono);font-size:12px;color:var(--mute);margin-top:6px}
 .setnote b{color:var(--ink)}
-.pf-swatches.setsw .pf-swatch-wrap{display:inline-flex;flex-direction:column;align-items:center;gap:3px}
-.pf-swatches.setsw .pf-swatch-wrap small{font-family:var(--mono);font-size:8.5px;font-weight:700;color:var(--mute);}
-.setsw .pf-swatch.on::after{content:"";position:absolute;inset:-6px;border:1px solid var(--line-strong);border-radius:50%;pointer-events:none}
-.setsw .pf-swatch{position:relative}
-/* v30.8.14: Edit profile renders the SAME avatar row as Settings
-   (swatchRowHTML with .setsw). These rules keep the None chip
-   pixel-identical in both places and make its selected state readable. */
-.pf-swatches.setsw .pf-swatch.pf-swatch-none{height:32px;min-height:32px;padding:0 12px}
-.pf-swatches.setsw .pf-swatch.pf-swatch-none.on{border-color:var(--acid);color:var(--ink);border-style:solid}
 
 /* ---------- v30: reshare target box + post flash ---------- */
 .post-reshareof{margin-top:10px;border:1px solid var(--line-strong);border-left:3px solid var(--acid);border-radius:var(--radius-sm);background:rgba(255,255,255,.03);padding:10px 12px;transition:border-color .15s,background .15s}
@@ -863,14 +826,10 @@ body.sp-on{padding-bottom:104px}
 .cpick-native{position:relative;display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--mute);cursor:pointer;border:1px solid var(--line-strong);border-radius:var(--radius-sm);padding:6px 10px;transition:.15s}
 .cpick-native:hover{color:#0a0a0b;background:var(--acid);border-color:var(--acid)}
 .cpick-native input{position:absolute;inset:0;opacity:0;width:100%;height:100%;cursor:pointer}
-.cpick-wheel{display:flex;flex-wrap:wrap;gap:3px;margin-top:10px}
-.cp-wheel{width:16px;height:16px;flex:none;border-radius:50%;border:1px solid rgba(255,255,255,.18);cursor:pointer;padding:0;transition:.12s}
-.cp-wheel:hover{transform:scale(1.35);border-color:#fff}
 .cpick-grid{display:grid;grid-template-columns:repeat(12,1fr);gap:3px;margin-top:10px}
 .cp-cell{aspect-ratio:1;border-radius:var(--radius-sm);border:1px solid rgba(255,255,255,.12);cursor:pointer;padding:0;transition:.12s;min-height:18px}
 .cp-cell:hover{transform:scale(1.18);border-color:#fff;z-index:1}
 .cp-cell.cur{outline:2px solid #fff;outline-offset:1px}
-.cpick-hint{font-size:12px;color:var(--mute);margin:9px 0 0;line-height:1.5}
 html.sp-nomotion *,html.sp-nomotion *::before,html.sp-nomotion *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 html.sp-compact .postcard{padding:10px 12px;margin-bottom:8px}
 html.sp-compact .post-text{font-size:13.5px;line-height:1.45}
@@ -878,7 +837,6 @@ html.sp-compact .post-reshareof{padding:8px 10px;margin-top:8px}
 html.sp-compact .post-actions{margin-top:8px}
 /* reshares: live social proof of the ORIGINAL + tap-through */
 .rsrow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}
-.rsrow .small.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
 .rsorig{font-family:var(--mono);font-size:12px;color:var(--mute)}
 .rsorig b{color:var(--acid)}
 .rsplay{display:inline-flex;align-items:center;gap:6px;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);border:1px solid var(--line-strong);border-radius:999px;padding:4px 10px;background:none;cursor:pointer}
@@ -908,7 +866,6 @@ html.sp-compact .post-actions{margin-top:8px}
 .postbox .postcard{margin-bottom:0}
 .postcard.is-clickable{cursor:pointer}
 .postcard.is-clickable:hover{border-color:var(--line-strong)}
-.postpop-bar{margin-bottom:10px;display:flex;justify-content:flex-end}
 .postbox .post-comments{margin-top:14px}
 .fontbtn.on .fontbtn-sample{color:var(--acid)}
 
@@ -919,11 +876,9 @@ html.sp-compact .post-actions{margin-top:8px}
    is reused verbatim, just hosted in the modal now. -- */
 .setpopwrap{z-index:96}
 .setpopbox{width:min(680px,100%)}
-.setpop-head{padding:18px 20px 0}
 .setpopbox .setpop-body{padding:6px 20px 20px}
 .setpopbox .setsec{margin-top:22px}
 .setpopbox .setrow{padding:12px 0}
-.setpopbox .pm-head{padding:2px 0 4px}
 .setpopbox .cp-cell{min-height:24px}
 .setpopbox .cpick-grid{gap:4px}
 @media (max-width:640px){.setpopbox .cpick-grid{gap:3px}.setpopbox .cp-cell{min-height:18px}}
@@ -1529,8 +1484,6 @@ tr.cutrow td:first-child{background-image:linear-gradient(var(--cut),var(--cut))
 .threadbtn.on{background:rgba(242,242,233,.1);border-color:transparent;color:var(--ink)}
 .threadbtn.on small{color:var(--mute)}
 .threaddel{background:none;color:var(--mute)}
-.threadrow.unread .threadbtn,.threadrow.unread .threaddel{box-shadow:none}
-.threadrow.unread .threaddel{border-color:transparent}
 .bubble{border-color:transparent;border-radius:16px}
 .bubble.me{border-bottom-right-radius:4px} .bubble.them{border-bottom-left-radius:4px}
 
@@ -1784,9 +1737,9 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
   .sp-bar:not(.is-full){bottom:calc(66px + var(--safe-b))}
   #toast{bottom:calc(150px + var(--safe-b))}
   .feed-newwrap{top:calc(62px + var(--safe-t))}
-  .feed-bar{gap:12px} .feed-scope{width:auto} .feed-scope button{flex:none} .feed-kinds{justify-content:flex-start;gap:4px;margin-left:-12px} .feed-kinds button{padding:7px 12px}
+  .feed-bar{gap:12px} .feed-scope{width:auto} .feed-scope button{flex:none} .feed-kinds{justify-content:flex-start;gap:4px} .feed-kinds button{padding:7px 12px}
   .feed-main h1{margin-bottom:12px}
-  .grid{gap:22px 14px} .pcard .pn{font-size:15px}
+  .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 14px} .pcard .pn{font-size:15px}
   .meters{grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 20px} .m{padding:0} .m .v{font-size:23px}
   .pj-head{display:block;text-align:center;padding-top:4px} .pj-head #projCoverSlot{display:flex;flex-direction:column;align-items:center} .pj-head .stamp{display:none}
   .projcover-edit>.songcover,.projcover-edit>.emptycover{width:min(58vw,240px);height:min(58vw,240px);margin:0 auto 6px}
@@ -1863,7 +1816,7 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 }
 
 /* finishing touches */
-.pf-avatar{background-color:var(--bg);background-image:linear-gradient(rgba(var(--acc-rgb),.16),rgba(var(--acc-rgb),.16))} .pf-avatar[style*="background"]{background-image:none}
+.pf-avatar{background-color:var(--bg);background-image:linear-gradient(rgba(var(--acc-rgb),.16),rgba(var(--acc-rgb),.16))} .pf-avatar[style*="--av"]{background:var(--av);color:var(--avink)} .pf-avatar[style*="--av"]:has(>img){border:0;padding:2px} .pf-avatar>img{border-radius:50%} .pf-avatar:not([style*="--av"]):has(>img){background:var(--ring,var(--bg))}
 .sp-full-cover .emptycover,.sp-bar-cover .emptycover{width:100%;height:100%;border-radius:inherit}
 .sp-mode-wide{border-color:transparent;background:none} .sp-qrow,.sp-queue [class*="row"]{border-color:transparent}
 @media (max-width:800px){
@@ -1900,7 +1853,9 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .pf-banner-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
 .pf-banner.from-pic .pf-banner-img{filter:blur(28px) saturate(1.3) brightness(.7);transform:scale(1.25)}
 .pf-head{display:grid;grid-template-columns:23% minmax(0,1fr);column-gap:2.6%;margin:0 4%}
-.pf-head .pf-avatar{position:relative;width:100%;height:auto;aspect-ratio:1;margin-top:-62%;align-self:start;border:0;font-size:52px;box-shadow:0 0 0 5px var(--ring,var(--bg))}
+.pf-head .pf-avatar{--gap:5px;position:relative;width:100%;height:auto;aspect-ratio:1;margin-top:-62%;align-self:start;border:0;font-size:52px;box-shadow:0 0 0 var(--gap) var(--ring,var(--bg))}
+/* an avatar accent is a ring just outside the picture, so the picture itself never shrinks or shifts */
+.pf-head .pf-avatar[style*="--av"]{padding:0;box-shadow:0 0 0 3px var(--av),0 0 0 calc(3px + var(--gap)) var(--ring,var(--bg))}
 .pf-meta{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px;min-width:0;padding-top:12px}
 .pf-nameblock{flex:1 1 220px;min-width:0}
 .pf-nameblock b{display:block;font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
@@ -1909,7 +1864,6 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .pf-socials{display:flex;flex-wrap:wrap;gap:2px;margin:0 -10px}
 .pf-social{display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;border-radius:50%;color:var(--mute);transition:background .15s,color .15s}
 .pf-social svg{display:block;width:18px;height:18px} .pf-social svg.wide{width:23px;height:23px} a.pf-social:hover{color:var(--ink);background:var(--fill)}
-.row .pf-socials{margin:4px 0 0 -7px} .row .pf-social{width:30px;height:30px} .row .pf-social svg{width:15px;height:15px} .row .pf-social svg.wide{width:19px;height:19px}
 .pf-bio,.pf-facts,.pf-missing,.pf-followline,.pf-actions,.pf-stats,.pf-tabs,.pf-sec{margin-left:4%;margin-right:4%}
 .pf-bio{margin-top:16px;max-width:62ch;font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .pf-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;color:var(--mute);font-size:14px}
@@ -1917,7 +1871,7 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .pf-fact span,.pf-mainlink a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pf-mainlink a{color:var(--ink);text-decoration:none} .pf-mainlink a:hover{text-decoration:underline}
 .pf-missing{margin-top:12px;margin-bottom:0}
-.pf-followline{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:14px;color:var(--mute);font-size:14px}
+.pf-followline{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 20px;margin-top:14px;color:var(--mute);font-size:14px}
 .pf-followline b{color:var(--ink);font-weight:650} .pf-followline button.link{color:inherit;font-weight:400;font-size:inherit;text-decoration:none} .pf-followline button.link:hover{text-decoration:underline}
 .pf-actions{display:flex;align-items:center;gap:8px;margin-top:18px}
 .pf-actions button{min-height:40px} .pf-friend{display:inline-flex;align-items:center;gap:7px} .pf-friend .ic{width:18px;height:18px}
@@ -1930,11 +1884,11 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .pf-sec{margin-top:18px}
 
 /* Edit profile */
-#profilePop .expbox{--ring:#161618} #profilePop .wn-head{align-items:center;padding:12px 14px 12px 4%;background:none} .pf-edit .exp-pad{padding:16px 4% 22px} #profilePop .pf-banner{border-radius:0}
+#profilePop .expbox{--ring:#161618} #profilePop .wn-head{padding-left:4%} .pf-edit .exp-pad{padding:16px 4% 22px} #profilePop .pf-banner{border-radius:0}
 #pfCropPrev[data-own=true]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none} #pfCropPrev.dragging{cursor:grabbing} #pfCropPrev:focus-visible{outline:2px solid var(--acid);outline-offset:-2px}
-.pf-medias{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center} .pf-media{display:flex;align-items:center;gap:8px} .pf-media b{font-size:14px;font-weight:600} .pf-medias button{min-height:38px}
-.pf-edit .pf-zoom{display:flex;align-items:center;gap:10px;flex:1 1 220px;margin:0} .pf-zoom input{flex:1;min-width:0;margin:0;padding:0;accent-color:var(--acid)} .pf-zoom input:disabled{opacity:.35}
-.pf-edit h3{margin:26px 0 2px} .pf-edit .note{margin:8px 0 0} .pf-edit details{margin-top:18px} .pf-edit summary{cursor:pointer;color:var(--mute);font-size:14px;font-weight:600}
+.pf-medias{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center} .pf-media{display:flex;align-items:center;gap:8px} .pf-media b{min-width:58px;font-size:14px;font-weight:600} .pf-medias button{min-height:38px}
+.pf-edit .pf-zoom{display:flex;align-items:center;gap:10px;flex:1 1 220px;margin:0} .pf-zoom input{flex:1;min-width:0;height:38px;min-height:0;margin:0;padding:0;accent-color:var(--acid)} .pf-zoom input:disabled{opacity:.35}
+.pf-edit .pf-missing{margin:14px 0 18px} .pf-edit h3{margin:26px 0 2px} .pf-edit .note{margin:8px 0 0} .pf-edit details{margin-top:18px} .pf-edit summary{cursor:pointer;color:var(--mute);font-size:14px;font-weight:600}
 .pf-edit .pf-soc-row{display:grid;grid-template-columns:34px 92px minmax(0,1fr);align-items:center;gap:8px;margin:8px 0 0} .pf-soc-row input{margin:0}
 .pf-save{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:12px 4%;background:#161618;border-top:1px solid var(--line)} .pf-save .msg{flex:1;margin:0}
 
@@ -1944,7 +1898,7 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .setlink.switch{position:relative;flex:none;width:46px;height:28px;min-height:28px;padding:0;border:0;border-radius:99px;background:rgba(255,255,255,.16);font-size:0;transition:background .18s}
 .setlink.switch::before{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .18s} .setlink.switch.on{background:var(--acid)} .setlink.switch.on::before{transform:translateX(18px);background:#0a0a0b}
 /* messages at the bottom of the screen */
-#toast{background:#2b2b2f;color:var(--ink);font-weight:600;border-radius:12px;box-shadow:0 14px 44px rgba(0,0,0,.6)} #toast.bad{background:#43191e;color:#ffc4c9;box-shadow:0 14px 44px rgba(0,0,0,.6)}
+#toast{width:max-content;max-width:min(520px,calc(100vw - 32px));background:#2b2b2f;color:var(--ink);font-weight:600;border-radius:12px;box-shadow:0 14px 44px rgba(0,0,0,.6)} #toast.bad{background:#43191e;color:#ffc4c9;box-shadow:0 14px 44px rgba(0,0,0,.6)}
 .toast-undo,.toast-undo:hover,#toast.bad .toast-undo{border:0;background:none;color:var(--acid);font-size:14px;font-weight:700}
 
 /* alerts */
@@ -1965,10 +1919,80 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
   .pf-social,.iconbtn,.pf-actions .post-more summary{width:44px;height:44px;margin:0} .pf-actions button,.pf-tabs button{min-height:44px} .pf-socials{gap:0;margin:0 -13px}
 }
 @media (max-width:640px){
-  .pf-head{display:block} .pf-head .pf-avatar{display:flex;width:23%;margin-top:-14.26%;font-size:24px;box-shadow:0 0 0 3px var(--ring,var(--bg))}
+  .pf-head{display:block} .pf-head .pf-avatar{display:flex;width:23%;margin-top:-14.26%;font-size:24px;--gap:3px} .pf-head .pf-avatar[style*="--av"]{box-shadow:0 0 0 2px var(--av),0 0 0 calc(2px + var(--gap)) var(--ring,var(--bg))}
   .pf-meta{display:block;padding-top:10px} .pf-nameblock b{font-size:23px} .pf-meta .pf-socials{margin-top:6px}
   .pf-actions{gap:6px} .pf-actions>button:not(.pf-friend),.pf-actions>.button{flex:1 1 0;min-width:0} .pf-actions .button button{width:100%} .pf-actions button{padding-left:10px;padding-right:10px}
   .pf-friend{justify-content:center;width:44px;padding:0!important} .pf-friend[data-sure]{width:auto;padding:0 12px!important} .pf-friend span{display:none} .pf-friend.hot{flex:1 1 0!important;width:auto} .pf-friend.hot span{display:inline}
   .pf-actions .post-menu{left:auto;right:0} .pf-stats{gap:0;justify-content:space-between}
-  .pf-edit .pf-soc-row{grid-template-columns:30px 78px minmax(0,1fr)}
+  .pf-edit .pf-soc-row{grid-template-columns:26px 88px minmax(0,1fr);font-size:13px}
 }
+
+/* ---------- people, posts and messages ---------- */
+.badge.siteowner{background:var(--ink);color:#0a0a0b}
+.row .grow>b,.row .grow>small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .row .grow>b{display:block} .row{flex-wrap:nowrap} .row>:not(.grow){flex:none}
+.post-menu a{display:block;padding:9px 12px;border-radius:6px;color:var(--ink);font-size:14px;font-weight:500;text-decoration:none} .post-menu a:hover{background:rgba(242,242,233,.09)}
+.row .post-more summary{margin:0 -6px 0 -4px}
+.postcard .p-author .p-sub{display:flex;white-space:nowrap} .p-sub>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis} .p-when{flex:none} .p-when::before{content:"·";margin:0 5px}
+.post-song b,.pcard .pn{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+.pj-acts .hot,#feedPlay{display:inline-flex;align-items:center;justify-content:center;gap:7px} .pj-acts .hot svg,#feedPlay svg{width:15px;height:15px;fill:currentColor}
+.team-role-sel,#inviteRole{flex:none;width:auto;min-height:40px;padding-top:6px;padding-bottom:6px} .files-for{display:flex;align-items:center;gap:10px;margin:0} .files-for select{width:auto;max-width:min(320px,60vw)}
+.songfilerow .sp-minibtn{flex:none;width:36px;height:36px;min-width:36px;min-height:36px} .songfilerow .sp-minibtn svg{width:14px;height:14px}
+.setrow{align-items:center}
+#noteTabs{flex-wrap:nowrap;overflow-x:auto} #noteTabs button{flex:none} #noteCatF{flex:none;width:auto;max-width:46%}
+.threadbtn small{font-family:inherit} .threaddel{opacity:0} .threadrow:hover .threaddel,.threaddel:focus-visible{opacity:1} @media (hover:none){.threaddel{display:none}}
+.threadrow.unread b,.threadrow.unread small{color:var(--ink)} .threadrow.unread b{font-weight:700} .threadrow.unread .threadbtn::after{content:"";flex:none;width:9px;height:9px;margin-left:auto;border-radius:50%;background:var(--acid)}
+.chat-head{display:flex;align-items:center;gap:12px;padding:10px 8px 10px 14px;border-bottom:1px solid var(--line)} .chat-head .grow{flex:1;min-width:0} .chat-head b,.chat-head small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .chat-head small{color:var(--mute);font-size:12.5px} .chat-head .post-more summary{margin:0}
+.chatbox .chat-none{display:grid;flex:1;place-items:center;border:0}
+.msgs{gap:3px} .bubble.last{margin-bottom:2px} .bubble:not(.last).me{border-bottom-right-radius:16px} .bubble:not(.last).them{border-bottom-left-radius:16px}
+.bub-time{margin:0 4px 10px;color:var(--mute);font-size:11.5px} .bub-time.me{align-self:flex-end} .bub-time.them{align-self:flex-start}
+.chat-day{align-self:center;margin:14px 0 8px;color:var(--mute);font-size:12px;font-weight:600} .chat-older{align-self:center;margin-bottom:6px}
+.bub-kind{display:block;font-size:12px;opacity:.7} .chat-file .ic{flex:none;width:18px;height:18px}
+@media (max-width:640px){
+  .admin-row{flex-wrap:wrap} .admin-row .grow{flex:1 1 100%} .admin-row .badge{margin-right:auto}
+  .note-card .links{gap:2px 14px} .note-card .links button{padding:6px 0}
+  .pf-tabs,#noteTabs{margin-right:calc(-1*max(16px,env(safe-area-inset-right,0px)));padding-right:16px}
+}
+/* small text links are easier to hit with a thumb than they look */
+@media (pointer:coarse){button.link,.exp-pad summary,.cover-more summary,.split-edit summary{position:relative} button.link::after,.exp-pad summary::after,.cover-more summary::after,.split-edit summary::after{content:"";position:absolute;inset:-9px -8px}}
+
+/* accent choices */
+.swatches{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+.swatch,.swatch:hover{flex:none;position:relative;width:32px;height:32px;min-height:32px;padding:0;border:0;border-radius:99px} .swatch::after{content:"";position:absolute;inset:-6px}
+.swatch.word{width:auto;padding:0 14px;background:var(--fill);color:var(--ink);font-size:13px;white-space:nowrap}
+.swatch.on{outline:2px solid var(--ink);outline-offset:3px} .swatch[hidden]{display:none}
+.setrow-face{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.cpick-wheel{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;margin-top:14px} .cp-wheel{aspect-ratio:1;width:100%;min-height:0;padding:0;border:0;border-radius:50%} .cpick .cpick-grid{gap:4px} .cpick .cp-cell{min-height:0;border:0}
+.cpick-top .cpick-native{min-height:36px;margin:0;padding-top:0;padding-bottom:0}
+#trackTable th:first-child{padding-left:4px;padding-right:0;overflow:visible}
+
+/* small fits */
+.post-menu a{border:1px solid transparent}
+.postpop .wn-head{padding-left:0;padding-right:0} .postpop .wn-head h2{margin-right:auto} #postPopBody{padding-top:14px}
+.pf-edit p.note+label{margin-top:18px}
+#rows input:not(:focus){text-overflow:ellipsis} .pn-t small{white-space:nowrap}
+.setrow>button{flex:none;white-space:nowrap}
+.songfilerow .grow{flex:1 1 200px;min-width:0} .songfilerow .grow b,.songfilerow .grow small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .sf-acts{display:flex;flex:none;gap:8px}
+.threadrow{position:relative} .threadrow .threaddel{position:absolute;right:8px;top:50%;min-width:32px;min-height:32px;transform:translateY(-50%);background:var(--card2)}
+.adm-tag{flex:none;width:auto;min-height:36px;padding-top:4px;padding-bottom:4px} #admBanPanel h4{margin:18px 0 4px} #admBanSearch{margin-top:14px}
+.sharedd-item>.ic{flex:none;width:20px;height:20px;color:var(--mute)}
+@media (max-width:640px){
+  #np input{flex:1 1 100%}
+  .admin-row:has(>.pf-avatar) .grow{flex:1 1 calc(100% - 60px)} .admin-row .adm-tag{margin-left:42px;margin-right:auto}
+  .songfilerow .grow{flex:1 1 calc(100% - 60px)} .sf-acts{margin-left:46px}
+}
+
+/* ---- project invites ---- */
+.invite-cover{position:relative;display:grid;place-items:center;width:48px;height:48px;border-radius:10px;overflow:hidden;background:linear-gradient(145deg,#26262a,#17171a);color:#5e5e60;font-size:20px}
+.invite-cover::before{content:"♪"} .invite-cover img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.invite-acts{display:flex;gap:8px} .invite small a{color:var(--ink)} .invites{margin-bottom:24px}
+.bubble .invite-acts{margin-top:10px} .bubble b.projlink{display:block}
+@media(max-width:640px){
+  .row.invite{flex-wrap:wrap} .row.invite .grow{flex-basis:calc(100% - 58px)} .row.invite .grow>b,.row.invite .grow>small{white-space:normal}
+  .row.invite .invite-acts{width:100%;padding-left:58px} .row.invite .invite-acts button{flex:1}
+}
+
+/* ---- project table: headings sit over what's under them ---- */
+#trackTable th{padding-left:17px;padding-right:4px} #trackTable th:first-child{padding-left:0;padding-right:0;text-align:center}
+#trackTable th:nth-child(8){padding-left:21px} #trackTable th:nth-child(9),#trackTable th:nth-child(10){padding-left:8px}
+#trackTable td select{text-overflow:ellipsis}
+@media(min-width:721px){#noteTabs{flex-wrap:wrap}}

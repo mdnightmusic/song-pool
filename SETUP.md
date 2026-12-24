@@ -1,3 +1,15 @@
+# SONG POOL v31.2.1 - project invites and a tidy-up
+
+**What's new:** people are invited to a project and join when they accept. A pass over every screen in all eight fonts, on phone and computer. Avatar accents rebuilt. Lists update in place instead of being redrawn.
+
+**Rules (publish `firestore.rules` BEFORE uploading the site):**
+- Nobody can be put into a project, not even by its owner. An owner or project admin writes an invite to `users/{them}/invites/{project}` and lists it on the project (`invited`: who, and as what). Accepting uses the invite up and adds only that person, only in the role they were offered. Only the owner can offer Admin. Everyone who was already in a project stays in it.
+- A new project starts with only its owner in it.
+- The OWNER tag (`owner: true` on a profile) can only be on the site owner's own profile.
+- Sign-in emails with capitals now match their lower-case profile.
+
+Until someone's browser has loaded this version, its old Invite button will say it doesn't have permission. Reloading fixes it. `storage.rules` is unchanged from v31.0.1.
+
 # SONG POOL v31.2.0 - profiles and alerts
 
 **What's new:** new profile layout (banner behind the picture, social icons only), a rewritten profile editor, rebuilt alerts with working switches, mutes and blocks, and play buttons that respond to the first press.

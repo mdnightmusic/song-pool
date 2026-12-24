@@ -13,7 +13,7 @@ const SAYS = {
   reshares: () => "reshared your post",
   follows: () => "started following you",
   friends: n => n.postKind === "accepted" ? "accepted your friend request" : "wants to be friends",
-  projects: () => "added you to a project"
+  projects: n => n.postKind === "invite" ? "invited you to a project" : n.postKind === "accepted" ? "joined your project" : "added you to a project"
 };
 const ICON = { posts: "edit", likes: "heart", comments: "comment", mentions: "at", reshares: "reshare", follows: "user", friends: "people", projects: "disc" };
 
@@ -102,8 +102,8 @@ export function setup(app) {
       all.forEach(n => { if (!n.read) fresh.add(n.id); n.unread = fresh.has(n.id); }); /* stays highlighted until the list closes */
       const groups = grouped(all), people = await app.people(groups.map(g => g.n.fromEmail));
       if (!box.isConnected) return;
-      list.innerHTML = groups.length ? "" : '<div class="empty">Nothing yet. Likes, comments, followers and posts from people you follow show up here.</div>';
-      groups.forEach(g => list.append(row(g, people)));
+      app.repaint(list, groups.map(g => row(g, people)).join("") || '<div class="empty">Nothing yet. Likes, comments, followers and posts from people you follow show up here.</div>');
+      list.querySelectorAll(".notifrow").forEach((b, i) => { b.onclick = () => { if (close) close(); open(groups[i].n); }; });
       if (!marking && all.some(n => !n.read)) { marking = true; await markRead().catch(() => {}); marking = false; }
     }, e => { list.innerHTML = `<p class="msg bad">${app.esc(app.errText(e))}</p>`; });
     const outside = e => { if (!box.contains(e.target) && !btn.contains(e.target)) close(); }, key = e => { if (e.key === "Escape") close(); };
@@ -112,13 +112,10 @@ export function setup(app) {
     box.querySelector(".notif-head button").onclick = () => { close(); app.settings(); };
   }
   function row({ n, from, unread: isNew }, people) {
-    const pr = people[n.fromEmail] || {}, name = pr.displayName || n.fromName || "Someone", b = document.createElement("button");
+    const pr = people[n.fromEmail] || {}, name = pr.displayName || n.fromName || "Someone";
     const others = from.length - 1, title = n.postTitle ? `<span>“${app.esc(n.postTitle)}”</span>` : "";
-    b.type = "button"; b.className = "notifrow" + (isNew ? " unread" : "");
-    b.innerHTML = `<span class="notif-who">${app.avatar(pr, name, "md")}<span class="notif-ic">${app.ico(ICON[n.type] || "bell", n.type === "likes")}</span></span>
-      <span class="grow"><span class="notif-line"><b>${app.esc(name)}</b>${others ? ` and ${others} other${others === 1 ? "" : "s"}` : ""} ${app.esc((SAYS[n.type] || (() => "did something"))(n))}</span><small>${title}<time>${app.esc(app.when(n.createdAt))}</time></small></span>`;
-    b.onclick = () => { if (close) close(); open(n); };
-    return b;
+    return `<button type="button" class="notifrow${isNew ? " unread" : ""}" data-key="${app.esc(n.id)}"><span class="notif-who">${app.avatar(pr, name, "md")}<span class="notif-ic">${app.ico(ICON[n.type] || "bell", n.type === "likes")}</span></span>
+      <span class="grow"><span class="notif-line"><b>${app.esc(name)}</b>${others ? ` and ${others} other${others === 1 ? "" : "s"}` : ""} ${app.esc((SAYS[n.type] || (() => "did something"))(n))}</span><small>${title}<time>${app.esc(app.when(n.createdAt))}</time></small></span></button>`;
   }
   /* An alert opens what it's about. */
   async function open(n) {
