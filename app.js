@@ -76,6 +76,7 @@ const ICONS = {
   belloff: "M8 4.600A6 6 0 0 1 18 9c0 6 2.500 7 2.500 7h-9M6.200 8C6 15 3.500 16 3.500 16H14M10 20a2.200 2.200 0 0 0 4 0M4 3l16 18",
   back: "M15 5l-7 7 7 7",
   down: "M6 9.5l6 6 6-6",
+  check: "M5 12.5l4.500 4.500L19 7.500",
   share: "M12 15V4M8 7.5l4-4 4 4M5 12.5V20h14v-7.5",
   place: "M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21zM9.5 9.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0",
   sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
@@ -1464,6 +1465,9 @@ function wireSpBar(bar) {
   if (closeBtn) closeBtn.onclick = () => hideSpBar(true);
   au.addEventListener("loadedmetadata", paint);
   au.addEventListener("timeupdate", paint);
+  /* Fifteen seconds in counts as listening, for For you. Once per song, until another one plays. */
+  let heard = "";
+  au.addEventListener("timeupdate", () => { const it = spQueue[spIndex]; if (it && it.src !== heard && au.currentTime >= 15) { heard = it.src; if (it.singleOwner) learn("play", { kind: "song", authorEmail: it.singleOwner }); } });
   au.addEventListener("play", paint);
   au.addEventListener("pause", paint);
   au.addEventListener("volumechange", paint);
@@ -3147,6 +3151,7 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
   wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading comments…</div>
     <div class="rsclist"><div class="empty">No comments yet — be the first.</div></div>
     <form class="post-commentform" data-rscform="${esc(origId)}"><input maxlength="500" required placeholder="Reply to the original…" aria-label="Reply to original"><button class="hot">Post</button></form>`;
+  wireReply(wrap.querySelector("form"), text => addComment(origId, text));
   const listEl = wrap.querySelector(".rsclist");
   const loadEl = wrap.querySelector(".rscload");
   const slowTimer = setTimeout(() => { if (loadEl && !wrap.dataset.loaded) loadEl.style.display = ""; }, 1200);
@@ -3166,18 +3171,7 @@ function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = nul
       try { await removeComment(origId, b2.dataset.rsdelcomment); }
       catch (err) { toast(errText(err), true); }
     });
-    const f = wrap.querySelector("form[data-rscform]");
-    if (f && !f.dataset.wired) {
-      f.dataset.wired = "1";
-      f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
-        const txt = inp.value.trim(); if (!txt) return;
-        try {
-          await addComment(origId, txt);
-          inp.value = "";
-        } catch (err) { toast(errText(err), true); }
-      }); };
-    }
-  }, e => { listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+  }, e => { clearTimeout(slowTimer); loadEl.style.display = "none"; listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsub);
 }
 /* Scroll a post card into view and flash it (reshare tap-through landing). */
@@ -3219,6 +3213,7 @@ async function openPostPopup(postId, opts = {}) {
       post = { id: snap.id, ...snap.data() }; postRefs.set(post.id, post);
     } catch (err) { toast(errText(err), true); return; }
   }
+  learn("open", post);
   /* A reshare's popup IS the original post. */
   if (post.kind === "reshare" && post.reshareOf && post.reshareOf.postId) {
     const orig = await liveOriginalOf(post.reshareOf.postId, post.reshareOf);
@@ -3506,13 +3501,23 @@ async function toggleLike(id, p) {
   const cur = Array.isArray(p.likes) ? p.likes : [], on = !cur.includes(email), next = on ? [...cur, email] : cur.filter(x => x !== email);
   await updateDoc(doc(db, "posts", id), { likes: on ? arrayUnion(email) : arrayRemove(email) });
   p.likes = next; const ref = postRefs.get(id); if (ref) ref.likes = next;
+  learn(on ? "like" : "unlike", p);
   if (on) bell("send", p.authorEmail, "likes", aboutPost(p, id)); else bell("drop", p.authorEmail, "likes", { postId: id });
   return next;
 }
+/* A reply box works from the moment it shows, even while the comments above it are still loading. */
+function wireReply(form, send) {
+  form.onsubmit = ev => {
+    ev.preventDefault(); const inp = form.querySelector("input"), text = inp.value.trim(); if (!text) return;
+    run(form.querySelector("button"), async () => { await send(text); if (inp.value.trim() === text) inp.value = ""; });
+  };
+}
+document.addEventListener("submit", ev => ev.preventDefault()); /* no form may ever reload the page and lose what was typed */
 /* Adds a comment, then tells the author and anyone it mentions. */
 async function addComment(postId, text) {
   const c = await addDoc(collection(db, "posts", postId, "comments"), { text, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() });
   const p = postRefs.get(postId); if (!p) return;
+  learn("comment", p);
   const about = { ...aboutPost(p, postId), key: c.id };
   bell("send", p.authorEmail, "comments", about); bell("mention", text, about, [lowerEm(p.authorEmail)]);
 }
@@ -3642,7 +3647,7 @@ function wirePostCards(rootEl, profiles, repaint) {
         /* v30.9.20: rewrite the count from the docs, never blind maths. */
         const trueCount = await recountResharesOf(id).catch(() => Math.max(0, (displayReshareCount(src) || 0) - mine.length));
         await writeReshareCount(id, trueCount);
-        paintReshareBtns(id, false);
+        paintReshareBtns(id, false); learn("unreshare", src);
         toast("Removed your reshare.");
       } catch (err) { toast(errText(err), true); }
       return;
@@ -3671,7 +3676,7 @@ function wirePostCards(rootEl, profiles, repaint) {
         const trueCount = await recountResharesOf(id).catch(() => (Number(src.reshareCount) || 0) + 1);
         await writeReshareCount(id, trueCount);
       } catch (_) { /* count is a nicety; the reshare itself already landed */ }
-      paintReshareBtns(id, true);
+      paintReshareBtns(id, true); learn("reshare", src);
       toast("Reshared to your profile.");
     } catch (err) { toast(errText(err), true); }
   });
@@ -3786,6 +3791,7 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
   wrap.innerHTML = `<div class="rscload empty" style="display:none">Loading comments…</div>
     <div class="rsclist"><div class="empty">No comments yet — be the first.</div></div>
     <form class="post-commentform" data-cform="${esc(postId)}"><input maxlength="500" required placeholder="Reply…" aria-label="Reply"><button class="hot">Post</button></form>`;
+  wireReply(wrap.querySelector("form"), text => addComment(postId, text));
   const listEl = wrap.querySelector(".rsclist");
   const loadEl = wrap.querySelector(".rscload");
   const slowTimer = setTimeout(() => { if (loadEl && !wrap.dataset.loaded) loadEl.style.display = ""; }, 1200);
@@ -3805,16 +3811,6 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
       try { await removeComment(postId, b2.dataset.delcomment); }
       catch (err) { toast(errText(err), true); }
     });
-    const f = wrap.querySelector("form[data-cform]");
-    if (f && !f.dataset.wired) {
-      f.dataset.wired = "1";
-      f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
-        const txt = inp.value.trim(); if (!txt) return;
-        try { await addComment(postId, txt); inp.value = "";
-        }
-        catch (err) { toast(errText(err), true); }
-      }); };
-    }
   }, e => { clearTimeout(slowTimer); if (loadEl) loadEl.style.display = "none"; listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsub);
   if (wrap._stop) wrap._stop();
@@ -4629,6 +4625,7 @@ async function ensureProfile() {
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
     ["notifyMuted", "blocks", "showOnline", "unfriendEmber"].forEach(k => delete writeData[k]); /* read-only here */
+    if (fresh) writeData.joinedAt = serverTimestamp(); /* v31.3.0: so For you can give new people a fair turn */
     /* v30.9.20: the PROFILE is the only source of truth for appAccent,
        sprefs and the avatar accent. The localStorage copies are a paint
        cache only and must never be written back over the profile on
@@ -5511,6 +5508,8 @@ function openSettingsPop(at) {
       ${tgl("reduceMotion", "Reduce motion", "Calms animations and transitions down across the site.", sp.reduceMotion)}
       ${tgl("compactPosts", "Compact posts", "Tighter post cards — more posts per screen.", sp.compactPosts)}
       ${tgl("confirmDeletes", "Confirm deletes", "Two-tap “Sure?” before a delete actually happens (recommended).", sp.confirmDeletes)}
+      <div class="setsec">Feed</div>
+      <div class="setrow"><div><div class="setrow-t">What For you has learned</div><div class="setrow-d">It picks posts from what you play, like and read. That stays on this device, and nobody else can see it.</div></div><button type="button" class="ghost" id="setFyClear">Clear</button></div>
       <div class="setsec">Messages &amp; presence</div>
       <div class="setrow"><div><div class="setrow-t">Show me as online</div><div class="setrow-d">A green dot next to your name in the Messages tab while you're signed in. Turn it off and nobody sees you as online — your last-seen also stops updating.</div></div><span class="setlink-wrap"><button type="button" class="setlink switch${showOnlineOn() ? " on" : ""}" aria-label="Show me as online" data-setonline aria-pressed="${showOnlineOn() ? "true" : "false"}">${showOnlineOn() ? "On" : "Off"}</button></span></div>
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
@@ -5547,6 +5546,7 @@ function openSettingsPop(at) {
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   const closeBtn = pop.querySelector("#setPopClose");
   if (closeBtn) closeBtn.onclick = close;
+  pop.querySelector("#setFyClear").onclick = e => { if (confirmClick(e.currentTarget, "Clear it?")) tastes.then(t => { t().clear(); forYouAgain(); toast("Cleared. For you is starting fresh."); }).catch(err => toast(errText(err), true)); };
   pop.querySelector("#setUpdate").onclick = e => run(e.currentTarget, async () => {
     const say = pop.querySelector("#setUpMsg"); say.textContent = "Checking…";
     say.textContent = await (await part("updates")).checkNow();
@@ -5639,8 +5639,20 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.2.1";
+const APP_VERSION = "v31.3.0";
 const WHATS_NEW = [
+{
+  "version": "v31.3.0 - For you",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>A feed that gets to know you.</b> For you puts the people and music you care about first, based on what you play, like and read.",
+    "<b>Meet new artists.</b> About one post in three is from someone you don't follow yet. It tells you why you're seeing it, with a Follow button right there.",
+    "<b>Newest is still here.</b> Everyone's posts, strictly by time, nothing picked for you. The feed remembers which tab you choose.",
+    "<b>Nothing jumps.</b> New posts wait behind a button, and going back puts you exactly where you were.",
+    "<b>You're in charge.</b> Pick <i>Not interested</i> on any post, or clear what For you has learned in Settings. It stays on your device and nobody else can see it.",
+    "<b>Also fixed:</b> quick replies getting lost, very long names on phones, and <i>Play these songs</i> showing where it shouldn't."
+  ]
+},
 {
   "version": "v31.2.1 - Project invites",
   "date": "25 Dec 2026",
@@ -6484,7 +6496,7 @@ function onProjects(mode = "full") {
     } else renderProject(p[1]);
   }
   else if (p[0] !== "admin") paintProjectList();
-  if (feed) paintFeed(); /* project cards learn whether they're mine to open */
+  if (feed) { feed.meet(); paintFeed(); } /* project cards learn whether they're mine to open */
   if (repaintChat) repaintChat();
   const cnt = document.querySelector("[data-myprojects]"); if (cnt) cnt.textContent = projects.length; /* v31: profile opened before projects loaded */
 }
@@ -7803,12 +7815,14 @@ function renderMyProfilePage() {
 }
 
 /* ---------- v31.1.0: the feed ----------
-   Everyone's posts, newest first, in one place. Each page of posts is a live
-   query, so likes, edits and deletes show up as they happen. Cards are kept
-   and reused between paints: an open comment thread, a half-typed reply or a
-   playing video survives someone else liking a post. New posts from other
-   people wait behind a button instead of pushing the page around. */
-const FEED_PAGE = 12;
+   Three tabs. For you is ranked by for-you.js. Following is the people you follow and your friends,
+   newest first. Newest is everyone, strictly by time. The tab you pick is remembered on this device.
+   Each page of posts is a live query, so likes, edits and deletes show up as they happen. Cards are
+   kept and reused between paints: an open comment thread, a half-typed reply or a playing video
+   survives someone else liking a post. New posts from other people wait behind a button instead of
+   pushing the page around. */
+const FEED_PAGE = 12, FEED_POOL = 36; /* For you needs more to choose from */
+const FEED_TABS = [["foryou", "For you"], ["following", "Following"], ["newest", "Newest"]];
 const FEED_KINDS = [["all", "Everything"], ["thought", "Thoughts"], ["song", "Songs"], ["project", "Projects"]];
 let feed = null;        // state while the Feed page is open
 let feedMemory = null;  // where you were, so Back returns you there
@@ -7822,7 +7836,13 @@ function feedAllows(f, p) {
   if (f.scope === "following" && who !== email && !f.following.has(who) && !f.friends.has(who)) return false;
   return f.kind === "all" || feedKindOf(p) === f.kind;
 }
+/* For you: what's in place so far, for the kind of post being looked at. Its order only changes when you ask for a fresh look. */
+const isForYou = f => f.scope === "foryou" && !!f.taste;
+const forYouShows = (f, p) => !!p && feedAllows(f, p) && !f.taste.hides(p);
+const forYouList = f => f.order.get(f.kind) || f.order.set(f.kind, []).get(f.kind);
+const forYouRows = f => forYouList(f).filter(e => e.mark || (!f.waiting.has(e.id) && forYouShows(f, f.items.get(e.id))));
 function feedVisible(f, withWaiting = false) {
+  if (isForYou(f)) return forYouRows(f).filter(e => e.id).map(e => f.items.get(e.id));
   const spread = new Set();
   return [...f.items.values()]
     .filter(p => (withWaiting || !f.waiting.has(p.id)) && feedAllows(f, p))
@@ -7844,14 +7864,17 @@ function renderFeed() {
   const view = $("#view"); view.dataset.pid = "";
   const back = feedMemory && Date.now() - feedMemory.at < 15 * 60000 ? feedMemory : null;
   feedMemory = null;
-  let scope = "all"; try { scope = localStorage.getItem("sp_feed_scope_" + email) === "following" ? "following" : "all"; } catch (_) {}
+  let scope = "foryou"; try { const was = localStorage.getItem("sp_feed_scope_" + email); if (was) scope = was === "all" ? "newest" : was; } catch (_) {}
+  if (!FEED_TABS.some(t => t[0] === scope)) scope = "foryou";
+  const ranked = scope === "foryou", kept = ranked && back && back.order; /* Back: the same order, at the same spot */
   const f = feed = { scope, kind: back ? back.kind : "all", profiles: {}, following: new Set(), friends: new Set(), items: new Map(), waiting: new Set(),
-    quiet: new Set(), nodes: new Map(), pages: [], loading: false, done: false, loaded: false, error: "", dry: 0, shown: 0, first: back ? back.size : FEED_PAGE, y: back ? back.y : 0 };
-  view.innerHTML = `<div class="feed-wrap"><div class="feed-main">
+    quiet: new Set(), nodes: new Map(), pages: [], loading: false, done: false, loaded: false, error: "", dry: 0, shown: 0, first: Math.max(back ? back.size : 0, ranked ? FEED_POOL : FEED_PAGE), y: back ? back.y : 0,
+    taste: null, met: false, meet: () => {}, order: kept || new Map(), seed: kept ? back.seed : Date.now() % 1e9, since: kept ? back.newest : 0, near: new Set(), eye: null };
+  view.innerHTML = `<div class="feed-wrap" data-tab="${scope}"><div class="feed-main">
       <h1>Feed</h1>
       ${composerHTML({ feed: true })}
       <div class="feed-bar">
-        <div class="feed-scope" role="group" aria-label="Whose posts">${[["all", "Everyone"], ["following", "Following"]].map(([k, l]) => `<button type="button" data-fscope="${k}">${l}</button>`).join("")}</div>
+        <div class="feed-scope" role="group" aria-label="Which feed">${FEED_TABS.map(([k, l]) => `<button type="button" data-fscope="${k}">${l}</button>`).join("")}</div>
         <div class="feed-kinds" role="group" aria-label="Kind of post">${FEED_KINDS.map(([k, l]) => `<button type="button" data-fkind="${k}">${l}</button>`).join("")}</div>
       </div>
       <button type="button" class="hot" id="feedPlay" hidden>${spIco(SP_PLAY)} Play these songs</button>
@@ -7864,38 +7887,122 @@ function renderFeed() {
   wireComposer(comp, () => comp.classList.remove("open"));
   comp.addEventListener("focusin", () => comp.classList.add("open"));
   const reset = () => { f.dry = 0; f.shown = 0; paintFeed(); feedMaybeMore(); };
-  view.querySelectorAll("[data-fscope]").forEach(b => b.onclick = () => { f.scope = b.dataset.fscope; try { localStorage.setItem("sp_feed_scope_" + email, f.scope); } catch (_) {} reset(); });
+  view.querySelectorAll("[data-fscope]").forEach(b => b.onclick = () => { f.scope = b.dataset.fscope; view.firstElementChild.dataset.tab = f.scope; try { localStorage.setItem("sp_feed_scope_" + email, f.scope); } catch (_) {} reset(); });
   view.querySelectorAll("[data-fkind]").forEach(b => b.onclick = () => { f.kind = b.dataset.fkind; reset(); });
   $("#feedNew").onclick = feedShowNew;
   $("#feedPlay").onclick = () => { const q = feedSongQueue(); if (q.length) { spSetQueue(q, q[0].src); spLoadItem(q[0], true); } };
   paintFeed();
-  const edge = (name, key) => routeSubs.push(onSnapshot(collection(db, "users", email, name), snap => {
-    if (feed !== f) return; f[key] = new Set(snap.docs.map(d => lowerEm(d.id))); if (f.loaded) { paintFeed(); feedMaybeMore(); }
-  }, () => {}));
-  edge("following", "following"); edge("friends", "friends");
-  loadProfiles().then(m => { if (feed !== f) return; f.profiles = m; f.ready = true; feedLoadMore(); });
+  /* For you waits a moment to find out who your people are. It never waits long. */
+  const asked = new Set(["following", "friends"]);
+  f.meet = late => { if (feed !== f || f.met || (!late && (asked.size || !projectsLoaded))) return; f.met = true; if (f.scope === "foryou") feedMaybeMore(); };
+  const edge = name => routeSubs.push(onSnapshot(collection(db, "users", email, name), snap => {
+    if (feed !== f) return; f[name] = new Set(snap.docs.map(d => lowerEm(d.id))); if (f.loaded) { paintFeed(); feedMaybeMore(); }
+    if (!snap.metadata.fromCache || snap.size) { asked.delete(name); f.meet(); }
+  }, () => { asked.delete(name); f.meet(); }));
+  edge("following"); edge("friends");
+  const late = setTimeout(() => f.meet(true), 2500);
+  Promise.all([loadProfiles(), tastes.then(t => t(), e => { console.warn("for you:", e); return null; })]).then(([m, t]) => { if (feed !== f) return; f.profiles = m; f.taste = t; f.ready = true; feedLoadMore(); });
+  /* What you stop on. A post you've looked at drops down next time, and reading one counts a little. */
+  if (window.IntersectionObserver) f.eye = new IntersectionObserver(seen => seen.forEach(s => f.near[s.isIntersecting ? "add" : "delete"](s.target)), { rootMargin: "-25% 0px -25% 0px" });
+  const look = setInterval(() => {
+    if (!f.taste || document.hidden || document.querySelector(".exp.open") || document.body.classList.contains("sp-full-open")) return;
+    const seen = [];
+    f.near.forEach(card => { const p = f.items.get(card.dataset.post); if (!p) return; card._eye = (card._eye || 0) + 1; if (card._eye === 2) seen.push(p); if (card._eye === 8) f.taste.note("read", p); });
+    if (seen.length) f.taste.seen(seen);
+  }, 1000);
   const onScroll = () => { if (feed === f) feedMaybeMore(); };
   window.addEventListener("scroll", onScroll, { passive: true }); window.addEventListener("resize", onScroll);
   const clock = setInterval(() => document.querySelectorAll("#feedList [data-when]").forEach(x => { x.textContent = fmtWhen(Number(x.dataset.when)); }), 60000);
-  routeSubs.push(() => { window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); clearInterval(clock); });
+  routeSubs.push(() => { window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); clearInterval(clock); clearInterval(look); clearTimeout(late); if (f.eye) f.eye.disconnect(); });
 }
 /* Called when leaving the page: remember the spot, start the next page at its top. */
 function leaveFeed() {
   if (!feed) return;
-  feedMemory = { at: Date.now(), y: window.scrollY, kind: feed.kind, size: Math.min(60, Math.max(FEED_PAGE, feed.items.size)) };
+  feedMemory = { at: Date.now(), y: window.scrollY, kind: feed.kind, size: Math.min(isForYou(feed) ? 96 : 60, Math.max(FEED_PAGE, feed.items.size)) };
+  if (isForYou(feed) && feedVisible(feed).length) Object.assign(feedMemory, { order: feed.order, seed: feed.seed, newest: Math.max(...[...feed.items.values()].map(postCreatedMs)) });
   feed = null;
   window.scrollTo({ top: 0, behavior: "instant" });
 }
 function feedShowNew() {
-  if (!feed) return;
-  feed.waiting.clear(); paintFeed();
+  const f = feed; if (!f) return;
+  if (isForYou(f)) {
+    const fresh = [...f.waiting].map(id => f.items.get(id)).filter(p => forYouShows(f, p)); f.waiting.clear();
+    if (fresh.length) f.order.set(f.kind, [...forYouPick(f, fresh, [{ mark: "caught" }], fresh.length).add, ...forYouList(f)]);
+    else if (window.scrollY < 40) forYouAgain(); /* tapping Feed at the top is asking for a fresh look */
+  }
+  f.waiting.clear(); paintFeed(); feedMaybeMore();
   window.scrollTo({ top: 0, behavior: document.documentElement.classList.contains("sp-nomotion") ? "instant" : "smooth" });
+}
+/* ---- For you ----
+   for-you.js decides the order, and learns on this device only. These hand it what it needs. */
+const tastes = part("for-you").then(m => { let t = null; return () => t && t.me === email ? t : (t = m.forYou(email)); });
+const learn = (what, p) => { tastes.then(t => t().note(what, p)).catch(() => {}); };
+tastes.catch(() => {}); /* if it can't load, For you shows everyone, newest first */
+function forYouPick(f, posts, placed, n) {
+  const all = [...f.items.values()], mates = new Set(projects.flatMap(p => [p.owner, ...(p.members || [])]).map(lowerEm)); mates.delete(email); mates.delete("");
+  return f.taste.arrange(posts, { placed, n, seed: f.seed, team: mates, friends: f.friends, following: f.following, all, ms: feedMs, hidden: isHiddenAuthor,
+    people: [...mates, ...f.friends, ...f.following].some(em => em !== EMBER_EMAIL), /* Ember is everyone's friend from the start */
+    joined: em => tsMsAny((f.profiles[em] || {}).joinedAt),
+    live: id => f.items.get(id) || postRefs.get(id), opens: id => projects.some(p => p.id === id),
+    reaches: f.done || f.dry > 4 || Math.min(...all.map(feedMs)) < Date.now() - 14 * 864e5 });
+}
+/* Loaded, but not in place yet. My own reshares never are. */
+function forYouRest(f) {
+  const placed = new Set(forYouList(f).map(e => e.root));
+  return [...f.items.values()].filter(p => !f.waiting.has(p.id) && forYouShows(f, p) && !placed.has(reshareTargetIdOf(p) || p.id) && !(p.kind === "reshare" && lowerEm(p.authorEmail) === email));
+}
+/* Puts the next few in place under what's already there, loading further back when there's too little to choose from. */
+function forYouMore(f) {
+  if (!f.met) return paintFeedEnd();
+  const list = forYouList(f), rest = forYouRest(f);
+  if (f.done || rest.length >= 20 || f.dry >= 3) {
+    const { add } = forYouPick(f, rest, list, FEED_PAGE);
+    if (add.length) {
+      list.push(...add); f.dry = 0;
+      const meetSpot = list.length > 4 && !list.some(e => e.mark === "people") && f.following.size + f.friends.size < 10 ? feedPeople(f).slice(0, 3) : [];
+      if (meetSpot.length) list.splice(list.findIndex((e, i) => i > 3 && e.id), 0, { mark: "people", who: meetSpot });
+      paintFeed(); return feedMaybeMore();
+    }
+  }
+  if (f.done || f.dry >= 6) return paintFeedEnd();
+  f.dry++; feedLoadMore();
+}
+/* A fresh look: everything is ranked again, and what you've just seen drops down. */
+function forYouAgain() {
+  const f = feed; if (!f || !isForYou(f)) return;
+  f.order.clear(); f.seed = Date.now() % 1e9; f.dry = 0; f.nodes.forEach(n => { n._eye = 0; });
+  forYouMore(f);
+}
+/* Why a post by someone you don't know is here, and a way to follow them. */
+function forYouWhy(f, why) {
+  const who = (why.who || []).map(em => displayLabel(em, f.profiles));
+  return why.t === "liked" ? "Liked by " + (why.more ? `${who.join(", ")} and ${why.more} more` : who.join(" and ")) : { new: "New to the feed", popular: "Popular right now", song: "A song you might like" }[why.t] || "Suggested for you";
+}
+function forYouDress(f, card, p, why) {
+  const text = why ? forYouWhy(f, why) : ""; if ((card._why || "") === text) return;
+  card._why = text; card.querySelectorAll(".fy-why,.fy-follow").forEach(x => x.remove()); if (!text) return;
+  card.insertAdjacentHTML("afterbegin", `<p class="fy-why">${ico("spark")}<span>${esc(text)}</span></p>`);
+  const menu = card.querySelector(".p-author>.post-more"); if (menu) menu.insertAdjacentHTML("beforebegin", followSpotHTML(lowerEm(p.authorEmail)));
+}
+function forYouMark(f, e) {
+  const box = document.createElement("div");
+  if (e.mark === "caught") { box.className = "fy-mark"; box.innerHTML = `${ico("check")}<b>You're all caught up</b><p>You've seen everything new from your people. Here's more from Song Pool.</p>`; }
+  else { box.className = "fy-people"; box.innerHTML = `<h3>People to follow</h3>${e.who.map(em => `<div class="row">${avatarLink(em, f.profiles)}<div class="grow"><b>${nameLink(em, f.profiles)}</b><small>${esc(handleOf(em, f.profiles))}</small></div>${followSpotHTML(em)}</div>`).join("")}`; }
+  return box;
+}
+/* Follow buttons inside the feed stay put and turn into Following. */
+const followSpotHTML = em => `<button type="button" class="small fy-follow" data-fyfollow="${esc(em)}">Follow</button>`;
+function paintFollowSpots(f) {
+  document.querySelectorAll("#feedList [data-fyfollow]").forEach(b => {
+    const em = b.dataset.fyfollow, on = f.following.has(em); b.textContent = on ? "Following" : "Follow"; b.setAttribute("aria-pressed", on);
+    b.onclick = async () => { if (b.disabled) return; b.disabled = true; try { await (f.following.has(em) ? unfollowPerson : followPerson)(em, displayLabel(em, f.profiles)); } catch (e) { toast(errText(e), true); } b.disabled = false; };
+  });
 }
 function feedLoadMore() {
   const f = feed; if (!f || !f.ready || f.loading || f.done) return;
   f.loading = true; f.error = ""; paintFeedEnd();
   const prev = f.pages[f.pages.length - 1];
-  const page = { ids: new Set(), last: null, live: false, newest: 0, size: prev ? FEED_PAGE : f.first };
+  const page = { ids: new Set(), last: null, live: false, newest: 0, size: prev ? isForYou(f) ? FEED_PAGE * 2 : FEED_PAGE : f.first };
   f.pages.push(page);
   const q = query(collection(db, "posts"), orderBy("createdAt", "desc"), ...(prev ? [startAfter(prev.last)] : []), limit(page.size));
   /* includeMetadataChanges: the first answer can be a partial one from cache; only the server's counts as the page. */
@@ -7912,9 +8019,10 @@ function feedTake(f, page, snap) {
   docs.forEach(p => {
     const old = postRefs.get(p.id);
     if (old && old.commentCount) p.commentCount = old.commentCount; /* counted from the thread, the stored number is always 0 */
-    if (page.live && !f.items.has(p.id) && postCreatedMs(p) > page.newest) {
-      if (lowerEm(p.authorEmail) !== email) { if (any) f.waiting.add(p.id); }
+    if (!f.items.has(p.id) && (page.live ? postCreatedMs(p) > page.newest : f.since && postCreatedMs(p) > f.since)) {
+      if (lowerEm(p.authorEmail) !== email) { if (any || !page.live) f.waiting.add(p.id); }
       else if (p.kind === "reshare") f.quiet.add(p.id); /* my own reshare: the button already says so */
+      else f.order.forEach((list, kind) => { if (list.length && (kind === "all" || p.kind === kind)) list.unshift({ id: p.id, root: p.id, by: email, from: email, why: null }); }); /* what I post goes straight to the top */
     }
     postRefs.set(p.id, p);
     if (f.quiet.has(p.id)) return;
@@ -7942,8 +8050,10 @@ function feedTake(f, page, snap) {
 }
 function feedMaybeMore() {
   const f = feed, end = $("#feedEnd");
-  if (!f || !end || !f.loaded || f.loading || f.done || f.error || f.dry >= 6) return;
+  if (!f || !end || !f.loaded || f.loading || f.error) return;
   if (end.getBoundingClientRect().top > window.innerHeight + 900) return;
+  if (isForYou(f)) return forYouMore(f);
+  if (f.done || f.dry >= 6) return;
   const n = feedVisible(f).length;
   f.dry = n > f.shown ? 0 : f.dry + 1; f.shown = n; /* a filter that matches nothing stops after a few pages */
   if (f.dry >= 6) return paintFeedEnd();
@@ -7953,33 +8063,37 @@ function paintFeed() {
   const f = feed, list = $("#feedList"); if (!f || !list) return;
   document.querySelectorAll("[data-fscope]").forEach(b => { const on = b.dataset.fscope === f.scope; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
   document.querySelectorAll("[data-fkind]").forEach(b => { const on = b.dataset.fkind === f.kind; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
-  const want = f.ready ? feedVisible(f) : [], fresh = document.createElement("div");
+  const ranked = f.ready && isForYou(f) ? forYouRows(f) : null, want = f.ready ? feedVisible(f) : [], fresh = document.createElement("div");
   want.forEach(p => {
     const sig = postSig(p), had = f.nodes.get(p.id);
     if (had && had._sig === sig) return;
     fresh.insertAdjacentHTML("beforeend", postCardHTML(p, f.profiles, { feed: true }));
     const card = fresh.lastElementChild; card._sig = sig; f.nodes.set(p.id, card);
+    if (had && f.eye) f.eye.unobserve(had);
+    if (f.eye) f.eye.observe(card);
   });
   if (fresh.children.length) { wirePostCards(fresh, f.profiles, null); wireFeedMenus(fresh); }
-  const keep = new Set(want.map(p => f.nodes.get(p.id)));
+  const why = new Map((ranked || []).map(e => [e.id, e.why])); want.forEach(p => forYouDress(f, f.nodes.get(p.id), p, why.get(p.id)));
+  const keep = new Set((ranked || want).map(e => e.mark ? e.box || (e.box = forYouMark(f, e)) : f.nodes.get(e.id)));
   [...list.children].forEach(n => { if (!keep.has(n)) n.remove(); });
   let at = list.firstElementChild;
   keep.forEach(n => { if (n === at) at = at.nextElementSibling; else list.insertBefore(n, at); });
-  paintSpBar();
-  const waiting = feedVisible(f, true).length - want.length, pill = $("#feedNew");
+  paintSpBar(); paintFollowSpots(f);
+  const waiting = isForYou(f) ? [...f.waiting].filter(id => forYouShows(f, f.items.get(id))).length : feedVisible(f, true).length - want.length, pill = $("#feedNew");
   pill.hidden = waiting < 1; pill.textContent = `↑ ${waiting} new post${waiting === 1 ? "" : "s"}`;
   $("#feedPlay").hidden = f.kind !== "song" || feedSongQueue().length < 2;
-  if (f.loaded) { markFeedSeen(want.reduce((m, p) => Math.max(m, feedMs(p)), 0)); paintFeedSide(); }
+  if (f.loaded) { markFeedSeen((ranked ? [...f.items.values()].filter(p => !f.waiting.has(p.id)) : want).reduce((m, p) => Math.max(m, feedMs(p)), 0)); paintFeedSide(); }
   paintFeedEnd();
 }
 function paintFeedEnd() {
   const f = feed, end = $("#feedEnd"); if (!f || !end) return;
-  const n = $("#feedList").children.length;
+  const n = $("#feedList").querySelectorAll(".postcard").length;
   if (f.error) { end.innerHTML = `<div class="feed-note"><p class="msg bad">The feed didn't load. ${esc(f.error)}</p><button type="button" class="small" data-fretry>Try again</button></div>`; end.querySelector("[data-fretry]").onclick = () => { f.error = ""; feedLoadMore(); }; return; }
-  if (!f.loaded || f.loading) { end.innerHTML = n ? '<div class="feed-note">Loading more…</div>' : '<div class="feed-skel" aria-label="Loading posts"><i></i><b></b><b></b></div>'.repeat(3); return; }
-  if (!f.done && f.dry >= 6) { end.innerHTML = '<div class="feed-note"><p>Nothing else recent matches.</p><button type="button" class="small" data-fdeeper>Look further back</button></div>'; end.querySelector("[data-fdeeper]").onclick = () => { f.dry = 0; feedLoadMore(); }; return; }
+  if (!f.loaded || f.loading || (isForYou(f) && !f.met)) { end.innerHTML = n ? '<div class="feed-note">Loading more…</div>' : '<div class="feed-skel" aria-label="Loading posts"><i></i><b></b><b></b></div>'.repeat(3); return; }
+  if (isForYou(f) && forYouRest(f).length) { end.innerHTML = ""; return; } /* there's more, it's put in place as you get there */
+  if (!f.done && f.dry >= 6) { end.innerHTML = '<div class="feed-note"><p>Nothing else recent matches.</p><button type="button" class="small" data-fdeeper>Look further back</button></div>'; end.querySelector("[data-fdeeper]").onclick = () => { f.dry = isForYou(f) ? 3 : 0; feedLoadMore(); }; return; }
   if (!f.done) { end.innerHTML = ""; return; }
-  if (n) { end.innerHTML = '<div class="feed-note">You\'re all caught up.</div>'; return; }
+  if (n) { end.innerHTML = `<div class="feed-note">${isForYou(f) ? "That's everything for now." : "You're all caught up."}</div>`; return; }
   const what = { all: "posts", thought: "thoughts", song: "songs", project: "projects" }[f.kind];
   if (f.scope === "following") {
     end.innerHTML = `<div class="feed-empty"><b>No ${what} from people you follow yet.</b><p>This shows posts from people you follow and your friends.</p>${feedPeopleHTML(f)}</div>`;
@@ -8018,6 +8132,11 @@ function wireFeedMenus(box) {
     if (feed && feed.following.has(em)) await unfollowPerson(em, name); else await followPerson(em, name);
     const d = b.closest("details"); if (d) d.open = false;
   }));
+  box.querySelectorAll("[data-feedless]").forEach(b => b.onclick = () => {
+    const f = feed, p = f && f.items.get(b.dataset.feedless); if (!p || !f.taste) return;
+    b.closest("details").open = false; const undo = f.taste.less(p); paintFeed(); feedMaybeMore();
+    toastUndo("You'll see less like this.", { ms: 7000, onUndo: () => { undo(); paintFeed(); } });
+  });
   box.querySelectorAll("[data-feedmute]").forEach(b => b.onclick = () => run(b, async () => {
     const em = b.dataset.feedmute, name = displayLabel(em, feed ? feed.profiles : {});
     await setNotifyMuted(em, true); paintFeed();
@@ -8077,7 +8196,7 @@ function postMenuHTML(post, opts, pinned) {
     <button type="button" data-copypost="${esc(reshareTargetIdOf(post) || post.id)}">Copy link</button>
     ${mine && post.kind !== "reshare" ? `<button type="button" data-editpost="${id}">Edit text</button>` : ""}
     ${mine ? `<button type="button" data-pinpost="${id}">${pinned ? "Unpin from profile" : "Pin to profile"}</button><button type="button" class="danger" data-delpost="${id}">Delete</button>` : ""}
-    ${!mine && opts.feed ? `<button type="button" data-feedfollow="${who}">Follow</button><button type="button" data-feedmute="${who}">Mute</button>` : ""}
+    ${!mine && opts.feed ? `<button type="button" data-feedless="${id}">Not interested</button><button type="button" data-feedfollow="${who}">Follow</button><button type="button" data-feedmute="${who}">Mute</button>` : ""}
   </div></details>`;
 }
 document.addEventListener("click", e => document.querySelectorAll("details.post-more[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
@@ -9226,23 +9345,19 @@ function renderNotes(openId = null) {
     const wrap = document.querySelector(`[data-comments="${CSS.escape(noteId)}"]`); if (!wrap) return;
     if (wrap.style.display !== "none") { wrap.style.display = "none"; wrap.innerHTML = ""; return; }
     wrap.style.display = "";
-    wrap.innerHTML = `<div class="empty">Loading comments…</div>
+    wrap.innerHTML = `<div data-clist="${esc(noteId)}"><div class="empty">Loading comments…</div></div>
       <form class="commentform" data-cform="${esc(noteId)}"><input maxlength="1000" required placeholder="Comment on this note…" aria-label="Comment"><button class="hot">Post</button></form>`;
-    const listEl = document.createElement("div"); listEl.dataset.clist = noteId; wrap.prepend(listEl);
+    const listEl = wrap.firstElementChild;
+    wireReply(wrap.querySelector("form"), async text => {
+      const note = noteById2(noteId) || {}, owner = lowerEm(note.ownerEmail);
+      const c = await addDoc(collection(db, "notes", noteId, "comments"), { text, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() });
+      const about = { key: c.id, postKind: "note", postTitle: note.title, link: "#/notes/" + noteId };
+      bell("send", owner, "comments", about);
+      if (note.visibility === "public") bell("mention", text, about, [owner]); /* a private note's title stays private */
+    });
     const unsub = onSnapshot(query(collection(db, "notes", noteId, "comments"), orderBy("createdAt", "asc")), snap => {
       const items = snap.docs.map(d => d.data());
       listEl.innerHTML = items.length ? items.map(c => `<div class="comment"><b>${esc(c.authorName || c.authorEmail)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>`).join("") : '<div class="empty">No comments yet — be the first.</div>';
-      const f = wrap.querySelector("form[data-cform]");
-      if (f && !f.dataset.wired) { f.dataset.wired = "1"; f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
-        const text = inp.value.trim(), note = noteById2(noteId) || {}, owner = lowerEm(note.ownerEmail);
-        try {
-          const c = await addDoc(collection(db, "notes", noteId, "comments"), { text, authorEmail: email, authorName: myName || email, createdAt: serverTimestamp() }); inp.value = "";
-          const about = { key: c.id, postKind: "note", postTitle: note.title, link: "#/notes/" + noteId };
-          bell("send", owner, "comments", about);
-          if (note.visibility === "public") bell("mention", text, about, [owner]); /* a private note's title stays private */
-        }
-        catch (err) { toast(errText(err), true); }
-      }); }; }
     }, e => { listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
     routeSubs.push(unsub);
   }

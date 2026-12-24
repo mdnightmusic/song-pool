@@ -1,3 +1,11 @@
+# SONG POOL v31.3.0 - the For you feed
+
+**What's new:** the Feed has three tabs. For you is ranked for each person, Following is your people, and Newest is everyone in time order. Suggestions say why they're there and have a Follow button. *Not interested* on posts, and a Clear button in Settings.
+
+**New file:** `for-you.js`. Upload it with the rest. If it's missing, For you falls back to newest first.
+
+**Rules:** no changes. What For you learns is kept in the browser, not in the database. New profiles now store the day they joined (`joinedAt`), so new people can be given a fair turn.
+
 # SONG POOL v31.2.1 - project invites and a tidy-up
 
 **What's new:** people are invited to a project and join when they accept. A pass over every screen in all eight fonts, on phone and computer. Avatar accents rebuilt. Lists update in place instead of being redrawn.
