@@ -185,7 +185,17 @@ const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMilli
 /* v30.9.23: Ember — the site's built-in AI account (@songpoolai). Every
    account is automatically friends with Ember from signup (ensureEmberFriend
    on sign-in); existing users are backfilled by a one-off run as Ember. */
-const EMBER_EMAIL = "testwebdesigner2026@gmail.com";
+/* v31.7.0: everyone is known by an id. New people get a private one, "u-" and random letters, made when
+   they're approved and kept on their allowlist entry. People from before that go by their email until
+   they're moved over. The variable `email` is MY id; `mail` is my real address, used only for signing in
+   and for my own allowlist entry. A handle can't hold a "-" or an "@", so the three never look alike. */
+const isPid = v => /^u-[a-z0-9]{4,24}$/.test(String(v || ""));
+const isPersonId = v => isPid(v) || /^[^@\s]+@[^@\s]+$/.test(String(v || ""));
+const newPid = () => "u-" + [...crypto.getRandomValues(new Uint8Array(20))].map(n => "abcdefghijkmnpqrstuvwxyz23456789"[n % 32]).join("");
+/* What to call someone whose profile hasn't loaded: the start of an old-style id, or nothing. */
+const nameBit = v => isPid(v) ? "" : String(v || "").split("@")[0];
+let mail = "";
+let EMBER_EMAIL = "testwebdesigner2026@gmail.com"; /* becomes "u-ember" once she's moved over */
 /* v30.9.23: ms from ANY stored createdAt shape. Firestore hands back a
    Timestamp, but posts created outside the app (the Ember quick posts) were
    saved with a plain epoch-millis number or a {seconds} plain object — the
@@ -260,7 +270,7 @@ function avatarHTML(pr, label, cls = "") {
 }
 function avatarFor(em, profiles = {}, cls = "") {
   const pr = profOf(em, profiles);
-  const label = (pr && pr.displayName) || (dmKey(em) === dmKey(email) ? myName : "") || String(em || "").split("@")[0] || em;
+  const label = (pr && pr.displayName) || (dmKey(em) === dmKey(email) ? myName : "") || nameBit(em) || "Someone";
   return avatarHTML(pr, label, cls);
 }
 /* v30.9.25: rows under a name now show the @handle, never the email —
@@ -279,6 +289,7 @@ function tagTextOf(pr, em) {
      saw ADMIN; everyone else got the plain-member fallback). aiRoles (Ember etc.)
      still win via the stored tag above; an explicit MEMBER tag stays MEMBER. */
   const key = String(em || (pr && pr.email) || "").toLowerCase();
+  if (pr && pr.admin === true) return "ADMIN"; /* only a real admin's profile can say so: the rules check */
   if (key && typeof allowlistRoles !== "undefined" && allowlistRoles[key] === "admin") return "ADMIN";
   if (em && dmKey(em) === dmKey(email) && access === "admin") return "ADMIN";
   return "MEMBER";
@@ -296,7 +307,7 @@ function tagBadgeHTML(pr, em) {
    people by @handle to add as friends. */
 function headSubline(em, pr) {
   const h = storedHandle(pr) ? "@" + storedHandle(pr) : handleOf(em, pr ? { [em]: pr } : {});
-  return h || (String(em || "").split("@")[0] || "");
+  return h || nameBit(em);
 }
 /* v30.8 Batch 1: self-DM is blocked entirely. A thread with yourself can
    never be created or opened (the mobile self-thread bug), and the composer
@@ -348,10 +359,13 @@ function profOf(em, profiles = {}) {
 }
 function dmTitle(em, profiles = {}) {
   const pr = profOf(em, profiles);
-  return (pr && pr.displayName) || handleOf(em, profiles) || String(em || "");
+  return (pr && pr.displayName) || handleOf(em, profiles) || "Someone";
 }
 /* Resolve a typed @handle (or pasted email, legacy) to a profile email
    using the loaded directory. Returns "" when nobody matches. */
+async function personTyped(raw) { /* a handle, or an id picked from a list */
+  const t = String(raw || "").trim().toLowerCase(); return !t ? "" : isPersonId(t) && !t.startsWith("@") ? t : await findHandleOwner(normHandle(t)) || "";
+}
 function emailForHandle(raw, profiles = {}) {
   const q = String(raw || "").trim().toLowerCase().replace(/^@/, "");
   if (!q) return "";
@@ -2710,7 +2724,7 @@ function coverHTML(d, cls = "songcover") {
 }
 function authorOf(em, profiles = {}) {
   const pr = profiles[em] || (em === email ? myProfile : null);
-  return { name: (pr && pr.displayName) || (em === email ? myName : "") || em.split("@")[0], pr };
+  return { name: (pr && pr.displayName) || (em === email ? myName : "") || nameBit(em) || "Someone", pr };
 }
 /* ---------- v30: reshares you can open, with the original's socials ----------
    v30.3: the quoted box itself is the open-original control — clicking
@@ -2746,7 +2760,7 @@ function normHandle(s) {
 function storedHandle(p) { const h = normHandle((p && p.handle) || ""); return isValidHandle(h) ? h : ""; }
 /* First handle for a brand-new profile: the one they asked for, or the closest free one. */
 async function pickStartHandle(wanted) {
-  let base = normHandle(wanted); if (!isValidHandle(base)) base = normHandle(email.split("@")[0]);
+  let base = normHandle(wanted); if (!isValidHandle(base)) base = normHandle(nameBit(email) || user.displayName);
   if (!isValidHandle(base)) base = normHandle(base + "_sp") ; if (!isValidHandle(base)) base = "artist";
   const taken = new Set();
   try { (await getDocs(collection(db, "users"))).docs.forEach(d => { if (d.id === email) return; const u = d.data(); taken.add(effectiveHandle(u, d.id)); if (handleHoldDaysLeft(u) > 0) taken.add(prevHandleOf(u)); }); } catch (_) {}
@@ -2776,10 +2790,10 @@ async function findHandleOwner(handle, exact) {
     for (const d of snap.docs) {
       const u = d.data();
       const existing = storedHandle(u);
-      const legacy = String(u.email || d.id).split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+      const legacy = nameBit(u.email || d.id).replace(/[^a-z0-9_]/gi, "").toLowerCase();
       if (existing === target || legacy === target) return u.email || d.id;
     }
-    const joined = Object.keys(allowlistRoles).find(em => em.split("@")[0].replace(/[^a-z0-9_]/gi, "") === target); /* approved, no profile saved yet */
+    const joined = Object.keys(allowlistRoles).find(em => nameBit(em).replace(/[^a-z0-9_]/gi, "") === target); /* approved, no profile saved yet */
     if (joined) return joined;
   } catch (_) {}
   return null;
@@ -2807,7 +2821,7 @@ const handleHoldDaysLeft = (p, now = Date.now()) => prevHandleOf(p) ? handleDays
 function effectiveHandle(u, id) {
   const stored = normHandle(u && u.handle || "");
   if (isValidHandle(stored)) return stored;
-  return normHandle(String((u && u.email) || id || "").split("@")[0]);
+  return normHandle(nameBit((u && u.email) || id));
 }
 async function assertHandleAvailable(raw) {
   const h = normHandle(raw);
@@ -2833,7 +2847,7 @@ async function assertHandleAvailable(raw) {
       const otherEmail = String(u.email || d.id);
       if (effectiveHandle(u, d.id) === h) { takenMsg = "@" + h + " is already taken by someone else. Try another."; break; }
       if (prevHandleOf(u) === h && handleHoldDaysLeft(u) > 0) {
-        takenMsg = "@" + h + " was " + otherEmail.split("@")[0] + "'s handle until recently — it's held for them for " + handleHoldDaysLeft(u) + " more day" + (handleHoldDaysLeft(u) === 1 ? "" : "s") + ". Try another.";
+        takenMsg = "@" + h + " was " + ((u.displayName || nameBit(otherEmail)) || "someone") + "'s handle until recently — it's held for them for " + handleHoldDaysLeft(u) + " more day" + (handleHoldDaysLeft(u) === 1 ? "" : "s") + ". Try another.";
         break;
       }
     }
@@ -2846,7 +2860,8 @@ function handleOf(em, profiles = {}) {
   const pr = profOf(em, profiles);
   if (storedHandle(pr)) return "@" + storedHandle(pr);
   /* legacy fallback: tidied email local-part */
-  const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+  if (isPid(em)) return "";
+  const local = nameBit(em).replace(/[^a-z0-9_]/gi, "").toLowerCase();
   if (local) return "@" + local;
   const nm = displayLabel(em, profiles).split(/\s+/)[0].replace(/[^a-z0-9_]/gi, "");
   return nm ? "@" + nm.toLowerCase() : "";
@@ -4200,18 +4215,22 @@ function applySprefs(prefs) {
   return p;
 }
 function confirmArmed() { return mySprefs().confirmDeletes !== false; }
-/* My lists of people live on my own profile: notifyMuted, notifyOff and blocks, each { email: true }.
+/* My lists of people: notifyMuted, notifyOff and blocks, each { id: true }.
    Adds or removes one person without rewriting the rest, so two devices can't undo each other. */
+const PRIVATE_LISTS = ["blocks", "notifyMuted", "notifyOff", "notifyPrefs"];
+let myPrivate = false; /* true: my lists are in users/<me>/private/lists, not on my profile */
+const privateRef = () => doc(db, "users", email, "private", "lists");
+const listsRef = () => myPrivate ? privateRef() : doc(db, "users", email);
 async function setMark(list, target, on) {
-  await updateDoc(doc(db, "users", email), new FieldPath(list, target), on ? true : deleteField(), "updatedAt", serverTimestamp());
+  await updateDoc(listsRef(), new FieldPath(list, target), on ? true : deleteField(), "updatedAt", serverTimestamp());
   const next = { ...((myProfile && myProfile[list]) || {}) };
   if (on) next[target] = true; else delete next[target];
   if (myProfile) myProfile[list] = next;
 }
 /* Back after a while away: pick up mutes, blocks and alert settings changed on another device. */
 async function refreshMyLists() {
-  const d = (await getDoc(doc(db, "users", email))).data(); if (!d || !myProfile) return;
-  ["notifyMuted", "notifyOff", "blocks", "notifyPrefs"].forEach(k => { myProfile[k] = d[k] || {}; });
+  const d = (await getDoc(listsRef())).data(); if (!d || !myProfile) return;
+  PRIVATE_LISTS.forEach(k => { myProfile[k] = d[k] || {}; });
   refreshMyMuted(); refreshMyBlocked();
 }
 const marked = (p, list) => Object.keys((p && p[list]) || {}).filter(k => p[list][k] === true);
@@ -4265,6 +4284,7 @@ function refreshMyBlocked() { myBlocked = new Set(marked(myProfile, "blocks")); 
 async function setBlocked(target, on) {
   if (!target || target === email) return;
   await setMark("blocks", target, on);
+  if (on && target === EMBER_EMAIL) { try { await updateDoc(doc(db, "users", email), { unfriendEmber: true }); if (myProfile) myProfile.unfriendEmber = true; } catch (_) {} }
   /* Blocking removes the friendship both ways (Ember's auto-friend will
      NOT re-add a blocked person — see ensureEmberFriend30928). */
   if (on) {
@@ -4563,13 +4583,13 @@ function clearRouteSubs() { routeSubs.forEach(u => u()); routeSubs = []; }
 
 async function onAuth(u) {
   const seq = ++authSeq; stopAll();
-  user = u; access = null; email = ""; myName = ""; myProfile = {};
+  user = u; access = null; email = mail = ""; myPrivate = false; myName = ""; myProfile = {};
   projects = []; projectsLoaded = projectsSure = false; shelves.clear();
   /* v30.9.20: signed out = default green. The boot/login/verify screens
      never wear the previous session's app accent. */
   if (!u) { try { applyAppAccent("#c8ff16"); } catch (_) {} return renderLogin(); }
   if (!u.emailVerified) return renderVerify();
-  email = (u.email || "").toLowerCase();
+  email = mail = (u.email || "").toLowerCase();
   root.innerHTML = '<div class="boot">LOADING…</div>';
   try { access = await resolveAccess(); } catch (e) { if (seq !== authSeq) return; return renderFatal(e); }
   if (seq !== authSeq) return;
@@ -4583,18 +4603,21 @@ async function onAuth(u) {
     if (!seen) setTimeout(() => { if (seq === authSeq) openWhatsNew(true); }, 650);
   } catch (_) {}
 }
+const idOfEntry = a => String((a && (a.id || a.email)) || "").toLowerCase();
 async function resolveAccess() {
-  const ref = doc(db, "allowlist", email);
+  const ref = doc(db, "allowlist", mail);
   let snap = await getDoc(ref);
   /* v30.9.19: cache every allowlist role (admin-set) so profile tags render
      correctly for ANY signed-in viewer, not just the admin themself. */
-  try { const _all = await getDocs(collection(db, "allowlist")); allowlistRoles = {}; _all.docs.forEach(d => { const r = d.data(); if (r && r.email) allowlistRoles[String(r.email).toLowerCase()] = r.role || "member"; }); } catch (_) {}
+  try { const _all = await getDocs(collection(db, "allowlist")); allowlistRoles = {}; _all.docs.forEach(d => { const r = d.data(); if (r && r.email) allowlistRoles[idOfEntry(r)] = r.role || "member"; }); } catch (_) {}
   if (!snap.exists()) {
-    try { await setDoc(ref, { email, role: "admin", addedBy: email, addedAt: serverTimestamp() }); snap = await getDoc(ref); } catch (_) {}
+    try { await setDoc(ref, { email: mail, role: "admin", addedBy: mail, addedAt: serverTimestamp() }); snap = await getDoc(ref); } catch (_) {}
   }
   /* v30.9.18: banned accounts are kept out entirely (Admin > Ban panel). */
   allowEntry = snap.exists() ? snap.data() : {}; accountBanned = allowEntry.banned === true;
   if (accountBanned) return null;
+  if (isPid(allowEntry.id)) email = allowEntry.id;
+  try { if ((await getDoc(doc(db, "users", "u-ember"))).exists()) EMBER_EMAIL = "u-ember"; } catch (_) {}
   return snap.exists() ? snap.data().role : null;
 }
 let allowEntry = {}, accountBanned = false, storedHandleRaw = "";
@@ -4605,12 +4628,16 @@ async function ensureProfile() {
     const existing = snap.exists() ? snap.data() : {};
     const photo = safeUrl(existing.photoURL) || safeUrl(user.photoURL);
     /* v31.0.1: a new profile starts with the name and handle asked for at sign-up. */
-    const fresh = !snap.exists(), pend = fresh ? pendingSignup(email) : {};
+    const fresh = !snap.exists(), pend = fresh ? pendingSignup(mail) : {};
     const wantedH = fresh ? normHandle(allowEntry.wantedHandle || pend.handle || "") : "";
-    const startHandle = storedHandle(existing) || (fresh ? await pickStartHandle(wantedH) : normHandle(email.split("@")[0]));
+    const startHandle = storedHandle(existing) || (fresh ? await pickStartHandle(wantedH) : normHandle(nameBit(email) || existing.displayName));
+    /* Blocks, mutes and alert settings: where only I can read them. Older profiles still carry their own. */
+    const priv = await getDoc(privateRef()).catch(() => null);
+    myPrivate = fresh || !!(priv && priv.exists());
+    if (priv && priv.exists()) PRIVATE_LISTS.forEach(k => { existing[k] = priv.data()[k] || {}; });
     const data = {
       email,
-      displayName: existing.displayName || (fresh && (allowEntry.wantedName || pend.name)) || user.displayName || email.split("@")[0],
+      displayName: existing.displayName || (fresh && (allowEntry.wantedName || pend.name)) || user.displayName || nameBit(email) || "New member",
       /* v30: @handle — seeded from the stored value, else the email
          local-part (tidied). Users can claim their own in Edit profile.
          v30.1: carry the 30-day clock fields through sign-in untouched —
@@ -4624,6 +4651,7 @@ async function ensureProfile() {
       /* v30.9.18: carry the admin-set tag into the in-memory copy (merge keeps it in Firestore; without this the own-profile view falls back to the role, the v28 verified-tick trap). */
       tag: (existing.tag && typeof existing.tag === "string") ? existing.tag : "",
       owner: existing.owner === true,
+      admin: access === "admin",
       /* v30.9.23: the profile carries the pinned-post pointer (see
          postCardHTML). Carried through sign-in like the tag above. */
       pinnedPostId: typeof existing.pinnedPostId === "string" ? existing.pinnedPostId : "",
@@ -4651,6 +4679,7 @@ async function ensureProfile() {
       /* v31: these four were missing, so mutes, blocks and "Show me as
          online" silently reset on every reload. */
       notifyMuted: (existing.notifyMuted && typeof existing.notifyMuted === "object") ? existing.notifyMuted : {},
+      notifyOff: (existing.notifyOff && typeof existing.notifyOff === "object") ? existing.notifyOff : {},
       blocks: (existing.blocks && typeof existing.blocks === "object") ? existing.blocks : {},
       showOnline: existing.showOnline !== false,
       unfriendEmber: existing.unfriendEmber === true,
@@ -4674,7 +4703,9 @@ async function ensureProfile() {
        either — only a genuine change in saveMyProfile writes these, and
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
-    ["notifyMuted", "blocks", "showOnline", "unfriendEmber"].forEach(k => delete writeData[k]); /* read-only here */
+    ["notifyMuted", "notifyOff", "blocks", "showOnline", "unfriendEmber"].forEach(k => delete writeData[k]); /* read-only here */
+    if (myPrivate) delete writeData.notifyPrefs;
+    if (data.admin === (existing.admin === true)) delete writeData.admin;
     if (fresh) writeData.joinedAt = serverTimestamp(); /* v31.3.1: so For you can give new people a fair turn */
     /* v30.9.20: the PROFILE is the only source of truth for appAccent,
        sprefs and the avatar accent. The localStorage copies are a paint
@@ -4695,6 +4726,7 @@ async function ensureProfile() {
     try {
       const b = writeBatch(db); b.set(ref, writeData, { merge: true });
       if (fresh && data.handle) holdHandle(b, data.handle);
+      if (fresh) b.set(privateRef(), Object.fromEntries(PRIVATE_LISTS.map(k => [k, {}])));
       await b.commit();
     }
     catch (err) {
@@ -4703,7 +4735,7 @@ async function ensureProfile() {
       await setDoc(ref, { ...writeData, handle: existing.handle }, { merge: true });
     }
     if (!fresh && isValidHandle(data.handle)) keepMyHandle(data.handle);
-    if (fresh) { clearSignup(email); if (wantedH && wantedH !== data.handle) toast(`@${wantedH} was taken, so you're @${data.handle}. You can change it in Edit profile.`); }
+    if (fresh) { clearSignup(mail); if (wantedH && wantedH !== data.handle) toast(`@${wantedH} was taken, so you're @${data.handle}. You can change it in Edit profile.`); }
     /* v30.9.20: profile wins. Only when the profile has none yet do we
        fall back to the local cache (and seed the profile with it). */
     if (isHex6(data.appAccent)) {
@@ -5116,8 +5148,8 @@ function displayLabel(em, profiles = {}) {
   /* v30.8.12: never fall back to a raw email for a label — the tidied
      handle leads instead, without its @, so it reads as a name. (handleOf only recurses into displayLabel
      when the local part is empty, which this guard excludes.) */
-  const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
-  return local || em;
+  const local = nameBit(em).replace(/[^a-z0-9_]/gi, "").toLowerCase();
+  return local || "Someone";
 }
 function displayNameHTML(em, profiles = {}) {
   const pr = profOf(em, profiles);
@@ -5276,10 +5308,10 @@ function renderVerify() {
 }
 async function renderNoAccess(seq) {
   let requested = false;
-  try { requested = (await getDoc(doc(db, "access_requests", email))).exists(); } catch (_) {}
+  try { requested = (await getDoc(doc(db, "access_requests", mail))).exists(); } catch (_) {}
   if (seq !== authSeq) return;
   const pend = pendingSignup(email);
-  const send = async (name, handle) => setDoc(doc(db, "access_requests", email), { email, name: String(name || "").trim().slice(0, 60), handle: isValidHandle(handle) ? handle : "", requestedAt: serverTimestamp() });
+  const send = async (name, handle) => setDoc(doc(db, "access_requests", mail), { email: mail, name: String(name || "").trim().slice(0, 60), handle: isValidHandle(handle) ? handle : "", requestedAt: serverTimestamp() });
   /* Came through the sign-up form: they've already answered everything, so send it. */
   if (!requested && pend.name && !accountBanned) { try { await send(pend.name, pend.handle); requested = true; } catch (_) {} if (seq !== authSeq) return; }
   const startName = pend.name || user.displayName || "";
@@ -5664,7 +5696,7 @@ function openSettingsPop(at) {
     const old = {}, put = v => { myProfile[map] = { ...(myProfile[map] || {}), ...v }; if (map === "sprefs") applySprefs(sprefsOf(myProfile)); };
     Object.keys(changes).forEach(k => { old[k] = (myProfile[map] || {})[k]; });
     put(changes);
-    try { await updateDoc(doc(db, "users", email), ...Object.entries(changes).flatMap(([k, v]) => [new FieldPath(map, k), v]), "updatedAt", serverTimestamp()); return true; }
+    try { await updateDoc(map === "notifyPrefs" ? listsRef() : doc(db, "users", email), ...Object.entries(changes).flatMap(([k, v]) => [new FieldPath(map, k), v]), "updatedAt", serverTimestamp()); return true; }
     catch (err) { put(old); toast(errText(err), true); return false; }
   };
   const press = (b, on) => { b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); };
@@ -5706,8 +5738,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.6.0";
+const APP_VERSION = "v31.7.0";
 const WHATS_NEW = [
+{
+  "version": "v31.7.0 - Emails stay private",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>New people never have their email in Song Pool.</b> They get a private ID instead. Accounts from before now move over later.",
+    "<b>Blocks, mutes and alert settings</b> are kept where only you can read them, for new accounts.",
+    "<b>The list of members' emails</b> can only be opened by admins.",
+    "<b>Share a note by @handle</b> instead of typing an email."
+  ]
+},
 {
   "version": "v31.6.0 - Safer Song Pool",
   "date": "25 Dec 2026",
@@ -7650,7 +7692,7 @@ function teamSublabel(m, profiles) {
   if (h) return h;
   /* No profile loaded yet / legacy handle: fall back to the tidied
      local-part handle (same rule handleOf uses) — never the email. */
-  const local = String(m || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
+  const local = nameBit(m).replace(/[^a-z0-9_]/gi, "").toLowerCase();
   return local ? "@" + local : "";
 }
 function paintTeam(id) {
@@ -7756,7 +7798,7 @@ function paintTeam(id) {
       .filter(([em, u]) => {
         if ((p.members || []).some(x => String(x).toLowerCase() === em.toLowerCase())) return false;
         const h = effectiveHandle(u, em);
-        return h.startsWith(q) || (u.displayName || "").toLowerCase().includes(q) || em.split("@")[0].includes(q);
+        return h.startsWith(q) || (u.displayName || "").toLowerCase().includes(q) || nameBit(em).includes(q);
       })
       .slice(0, 8);
     if (!hits.length) { hSug.style.display = "none"; hSug.innerHTML = ""; return; }
@@ -7879,7 +7921,7 @@ function renderFriends() {
     let all = {};
     try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => all[d.id] = d.data()); } catch (err) { out.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; return; }
     Object.assign(profiles, all);
-    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName||"").toLowerCase().includes(q) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000") || u.email.includes(q))).slice(0, 30);
+    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName||"").toLowerCase().includes(q) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000"))).slice(0, 30);
     if (!hits.length) { out.innerHTML = '<div class="empty">No one matches. They need an approved account first (Admin approves sign-ups).</div>'; return; }
     out.innerHTML = hits.map(u => {
       const em = u.email.toLowerCase(); const isFriend = myFriends.has(em);
@@ -7907,7 +7949,7 @@ function renderFriends() {
     const q = qEl.value.trim().toLowerCase();
     if (!q) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
     const all = await ensureDir();
-    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName || "").toLowerCase().includes(q) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000") || (u.email || "").toLowerCase().includes(q))).slice(0, 8);
+    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName || "").toLowerCase().includes(q) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000"))).slice(0, 8);
     if (!hits.length) { sugEl.style.display = "none"; return; }
     /* v10: suggestion tap opens their public profile (search still runs on
        Enter/Search; the small "view" affordance is the personlink href). */
@@ -8346,10 +8388,16 @@ function postMenuHTML(post, opts, pinned) {
   </div></details>`;
 }
 /* Safety (safety.js): Report, the reports list, Delete my account. Fetched when first used. */
+/* Admins only: someone's allowlist entry, from their id. */
+async function entryRefOf(who) {
+  if (!isPid(who)) return doc(db, "allowlist", who);
+  const hit = await getDocs(query(collection(db, "allowlist"), where("id", "==", who), limit(1)));
+  if (!hit.size) throw new Error("They're not on the list any more."); return hit.docs[0].ref;
+}
 const safetyKit = () => part("safety").then(m => ({ m, x: {
-  db, user, email, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
+  db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
   esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
-  nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: em => updateDoc(doc(db, "allowlist", em), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }),
+  nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }),
   leave: p => updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))),
   decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
   proveItsMe: async pw => {
@@ -8694,7 +8742,7 @@ function renderPublicProfile(rawEmail) {
   const view = $("#view"); view.dataset.pid = "";
   const back = `<a class="back" href="#/friends">← Friends</a>`;
   if (!target || target === email) { location.hash = "#/profile"; return; }
-  if (!/^[^@\s]+@[^@\s]+$/.test(target)) { /* v31.0.1: a handle, with or without the @ */
+  if (!isPersonId(target)) { /* v31.0.1: a handle, with or without the @ */
     view.innerHTML = `${back}<div class="empty">Loading profile…</div>`;
     const from = location.hash;
     findHandleOwner(normHandle(target)).then(em => {
@@ -9189,7 +9237,7 @@ function renderNotes(openId = null) {
           <label>Tags (space or comma separated)<input id="nTags" maxlength="120" placeholder="e.g. hook, demo, gw"></label>
           <label>Who can see it?
             <select id="nVis"><option value="private">Private — only me</option><option value="public">Public — everyone on the site</option><option value="shared">Shared — one person (below)</option><option value="draft">Draft — only me, not finished</option></select></label>
-          <label id="nToWrap" style="display:none">Share with (email)<input id="nTo" type="email" placeholder="teammate@example.com"></label>
+          <label id="nToWrap" style="display:none">Share with<input id="nTo" placeholder="@handle" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
           <div class="links" style="margin-top:4px">
             <button type="button" class="link" id="nCancelEdit" style="display:none">Cancel edit</button>
             <span></span>
@@ -9298,7 +9346,7 @@ function renderNotes(openId = null) {
     $("#nProj").value = n.projectId || "";
     $("#nTags").value = tagsOf(n).join(", ");
     $("#nVis").value = n.visibility || "private";
-    $("#nTo").value = n.sharedWith || "";
+    $("#nTo").value = n.sharedWith ? handleOf(n.sharedWith, noteProfiles) : "";
     $("#nToWrap").style.display = n.visibility === "shared" ? "" : "none";
     $("#noteFormTitle").textContent = "Edit note";
     $("#nSaveBtn").textContent = "Update note";
@@ -9332,7 +9380,7 @@ function renderNotes(openId = null) {
     notes.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || tsOf(b) - tsOf(a));
     el.innerHTML = notes.length ? notes.map(n => `
       <article class="note-card ${n.pinned ? "pinned" : ""}" data-note="${esc(n.id)}">
-        <div class="meta">${n.pinned ? "pinned · " : ""}${n.visibility === "public" ? "public" : n.visibility === "shared" ? "shared with " + esc(n.sharedWith || "") : isDraft(n) ? "draft" : "private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerEmail === email ? "you" : (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(fmtWhen(n.updatedAt)) : n.createdAt && n.createdAt.toDate ? " · " + esc(fmtWhen(n.createdAt)) : ""}</div>
+        <div class="meta">${n.pinned ? "pinned · " : ""}${n.visibility === "public" ? "public" : n.visibility === "shared" ? "shared with " + esc(displayLabel(n.sharedWith, noteProfiles)) : isDraft(n) ? "draft" : "private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerEmail === email ? "you" : (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(fmtWhen(n.updatedAt)) : n.createdAt && n.createdAt.toDate ? " · " + esc(fmtWhen(n.createdAt)) : ""}</div>
         <h3>${esc(n.title)}</h3>
         <div class="note-body">${esc(n.body)}</div>
         ${tagsOf(n).length ? `<div class="note-tags">${tagsOf(n).map(t => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
@@ -9406,8 +9454,8 @@ function renderNotes(openId = null) {
   $("#noteCatF").onchange = paint;
   $("#noteF").onsubmit = ev => { ev.preventDefault(); run($("#nSaveBtn"), async () => {
     const vis = $("#nVis").value;
-    const sharedWith = vis === "shared" ? $("#nTo").value.trim().toLowerCase() : null;
-    if (vis === "shared" && !/^\S+@\S+\.\S+$/.test(sharedWith || "")) return toast("Type the email of the person you're sharing with.", true);
+    const typed = $("#nTo").value.trim(), sharedWith = vis === "shared" ? await personTyped(typed) : null;
+    if (vis === "shared" && !sharedWith) return toast(typed ? `Nobody here uses ${typed}. Check the spelling.` : "Type the @handle of the person you're sharing with.", true);
     if (vis === "shared" && sharedWith === email) return toast("That's you — pick Private instead.", true);
     const title = $("#nTitle").value.trim();
     const body = $("#nBody").value.trim();
@@ -9479,7 +9527,7 @@ function renderNotes(openId = null) {
           : `<p class="note" style="margin-top:0">Currently private \u2014 only you can see it.</p>`}
         ${n.visibility === "public" ? `<div class="note-linkrow" style="margin:10px 0 2px"><span class="note-link">${esc(noteLink(n.id))}</span><button type="button" class="small" data-copylink2>Copy link</button></div><p class="note" style="margin-top:6px">Send that link to a friend — anyone approved who opens it lands right here on this note. It still needs a Song Pool sign-in.</p>` : ""}
         <form class="shareform">
-          <input type="search" data-shareq placeholder="Search display name or email\u2026" aria-label="Search people to share with" autocomplete="off">
+          <input type="search" data-shareq placeholder="Name or @handle" aria-label="Search people to share with" autocomplete="off">
           <button type="submit" class="hot">Share</button>
         </form>
         <div class="suggest" data-sharesug style="display:none"></div>
@@ -9496,8 +9544,8 @@ function renderNotes(openId = null) {
     const setMsg = (t, bad = true) => { if (msgEl) { msgEl.textContent = t; msgEl.className = "msg" + (bad ? " bad" : " ok"); } };
     let debounce = null;
     const doShare = async em => {
-      const target = String(em || "").trim().toLowerCase();
-      if (!/^\S+@\S+\.\S+$/.test(target)) return setMsg("That doesn't look like an email yet \u2014 pick a person or type a full email.");
+      const target = await personTyped(em);
+      if (!target) return setMsg("Nobody here uses that handle. Pick a person from the list.");
       if (target === email) return setMsg("That's you \u2014 this note is already yours.");
       setMsg("");
       const ok = await setNoteSharing(n.id, { visibility: "shared", sharedWith: target }, `Shared with ${handleOf(target, noteProfiles)}. They'll see it under "Shared".`);
@@ -9508,7 +9556,7 @@ function renderNotes(openId = null) {
       const q = qEl.value.trim().toLowerCase();
       if (!q) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
       await ensureNoteProfiles();
-      const hits = Object.values(noteProfiles).filter(u => u.email !== email && (((u.displayName || "").toLowerCase().includes(q)) || ((u.email || "").toLowerCase().includes(q)))).slice(0, 6);
+      const hits = Object.values(noteProfiles).filter(u => u.email !== email && (((u.displayName || "").toLowerCase().includes(q)) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000"))).slice(0, 6);
       if (!hits.length) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
       sugEl.innerHTML = hits.map(u => { const em = (u.email || "").toLowerCase(); const hd = handleOf(em, noteProfiles); return `<button type="button" class="s-row" data-pick="${esc(em)}">${avatarHTML(u, u.displayName || em, "sm")}<span style="min-width:0"><b>${esc(u.displayName || em)}</b>${hd ? `<small>${esc(hd)}</small>` : ""}</span></button>`; }).join("");
       sugEl.style.display = "";
@@ -9538,10 +9586,10 @@ function renderNotes(openId = null) {
       else setMsg("Copy failed — long-press the link above to copy it.");
     };
     const msgBtn = panel.querySelector("[data-share-msg]");
-    if (msgBtn) msgBtn.onclick = () => {
-      const target = (n.visibility === "shared" && n.sharedWith) ? n.sharedWith : qEl.value.trim().toLowerCase();
+    if (msgBtn) msgBtn.onclick = async () => {
+      const target = (n.visibility === "shared" && n.sharedWith) ? n.sharedWith : await personTyped(qEl.value);
       if (target && isSelfDm(target)) { setMsg("You can't message yourself."); return; }
-      if (/^\S+@\S+\.\S+$/.test(target)) { location.hash = "#/messages/" + encodeURIComponent(target); }
+      if (target) { location.hash = "#/messages/" + encodeURIComponent(target); }
       else setMsg("Pick a person first, then open Messages.");
     };
     /* v7.1 FIX: this used to re-call renderSharePanel from inside its own
@@ -9614,7 +9662,7 @@ function renderAdmin() {
     <div id="adminVerify" style="display:none">
       <div class="card flush"><h3>Give a tick</h3>
         <p class="note" style="margin-top:0">It shows next to their name everywhere. Only admins can give or remove one.</p>
-        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Name or email" aria-label="Search for someone to give a tick"><button class="hot">Search</button></form>
+        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Name" aria-label="Search for someone to give a tick"><button class="hot">Search</button></form>
         <div id="vresults"></div>
       </div>
       <div class="card"><h3>People with a tick</h3><div id="vlist"><div class="empty">Loading…</div></div></div>
@@ -9633,7 +9681,7 @@ function renderAdmin() {
   let asks = {};
   const approve = async em => {
     const b = writeBatch(db), ask = asks[em] || {}, wantedHandle = normHandle(ask.handle || "");
-    if (!allowed.some(a => a.email === em)) b.set(doc(db, "allowlist", em), { email: em, role: "member", addedBy: email, addedAt: serverTimestamp(), wantedName: String(ask.name || "").slice(0, 60), wantedHandle: isValidHandle(wantedHandle) ? wantedHandle : "" });
+    if (!allowed.some(a => a.email === em)) b.set(doc(db, "allowlist", em), { email: em, id: newPid(), role: "member", addedBy: mail, addedAt: serverTimestamp(), wantedName: String(ask.name || "").slice(0, 60), wantedHandle: isValidHandle(wantedHandle) ? wantedHandle : "" });
     b.delete(doc(db, "access_requests", em)); await b.commit();
   };
   routeSubs.push(onSnapshot(collection(db, "access_requests"), snap => {
@@ -9645,7 +9693,7 @@ function renderAdmin() {
   }, e => { reqEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
   routeSubs.push(onSnapshot(collection(db, "allowlist"), snap => {
     allowed = snap.docs.map(d => d.data()).sort((a,b) => a.email.localeCompare(b.email));
-    repaint(allowEl, allowed.map(a => { const self = a.email === email; return `<div class="row admin-row" data-key="${esc(a.email)}">
+    repaint(allowEl, allowed.map(a => { const self = a.email === mail; return `<div class="row admin-row" data-key="${esc(a.email)}">
       <div class="grow"><b>${esc(a.email)}</b>${a.addedBy && a.addedBy !== a.email ? `<small>added by ${esc(a.addedBy)}</small>` : ""}</div>
       <span class="badge ${a.role}">${esc(a.role)}</span>
       ${self ? "" : `<button class="small" data-act="role" data-email="${esc(a.email)}" data-role="${a.role === "admin" ? "member" : "admin"}">${a.role === "admin" ? "Make member" : "Make admin"}</button><button class="small danger" data-act="ban" data-email="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button><button class="small" data-act="remove" data-email="${esc(a.email)}">Remove</button>`}${a.banned ? '<span class="badge banned">banned</span>' : ""}</div>`; }).join("") || '<div class="empty">Nobody yet.</div>');
@@ -9656,7 +9704,11 @@ function renderAdmin() {
     catch (err) { toast(errText(err), true); } };
   allowEl.onclick = async ev => { const b = ev.target.closest("button[data-act]"); if (!b) return;
     try {
-      if (b.dataset.act === "role") await updateDoc(doc(db, "allowlist", b.dataset.email), { role: b.dataset.role });
+      if (b.dataset.act === "role") {
+        await updateDoc(doc(db, "allowlist", b.dataset.email), { role: b.dataset.role });
+        const who = idOfEntry(allowed.find(x => x.email === b.dataset.email)); /* so the tag on their profile changes now, not when they next sign in */
+        await updateDoc(doc(db, "users", who), { admin: b.dataset.role === "admin" }).catch(() => {});
+      }
       else if (b.dataset.act === "remove") { if (!confirmClick(b)) return; await deleteDoc(doc(db, "allowlist", b.dataset.email)); toast(`${b.dataset.email} removed.`); }
       else if (b.dataset.act === "ban") { const cur = allowed.find(x => x.email === b.dataset.email); const on = !(cur && cur.banned === true); if (on && !confirmClick(b)) return; await updateDoc(doc(db, "allowlist", b.dataset.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? `${b.dataset.email} banned.` : `${b.dataset.email} unbanned.`); }
     } catch (err) { toast(errText(err), true); } };
@@ -9695,7 +9747,7 @@ function renderAdmin() {
     try { vProfiles = await loadProfiles(); } catch (err) { vRes.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; return; }
     renderVList();
     const hits = Object.entries(vProfiles)
-      .filter(([em, p]) => em.includes(q) || normName((p && p.displayName) || "").includes(normName(q)))
+      .filter(([em, p]) => nameBit(em).includes(q) || normName((p && p.displayName) || "").includes(normName(q)))
       .map(([em, p]) => ({ em, p: p || {} }))
       .sort((a, b) => normName(a.p.displayName || a.em).localeCompare(normName(b.p.displayName || b.em))).slice(0, 20);
     if (!hits.length) { vRes.innerHTML = '<div class="empty">No approved accounts match that. They need a profile first (sign in once).</div>'; return; }
@@ -9727,9 +9779,9 @@ function renderAdmin() {
   function renderBanPanel() {
     if (!banHost.isConnected) return;
     const banned = allowed.filter(a => a.banned === true), find = banFind.trim().toLowerCase();
-    const hits = allowed.filter(a => !find || a.email.toLowerCase().includes(find) || String((banProfiles[a.email.toLowerCase()] || {}).displayName || "").toLowerCase().includes(find)).slice(0, 60);
+    const hits = allowed.filter(a => !find || a.email.toLowerCase().includes(find) || String((banProfiles[idOfEntry(a)] || {}).displayName || "").toLowerCase().includes(find)).slice(0, 60);
     const rowHTML = a => {
-      const em = String(a.email).toLowerCase(), p = banProfiles[em] || {}, name = p.displayName || displayLabel(em, banProfiles), tag = tagTextOf(p, em);
+      const em = idOfEntry(a), p = banProfiles[em] || {}, name = p.displayName || displayLabel(em, banProfiles), tag = tagTextOf(p, em);
       return `<div class="row admin-row" data-key="${esc(em)}">${avatarHTML(p, name)}<div class="grow"><b>${esc(name)}${verifiedTick(p)}</b><small>${esc(a.email)}</small></div>
         <select class="adm-tag" data-admtag="${esc(em)}" aria-label="Tag on ${esc(name)}'s profile"${banProfiles[em] ? "" : " disabled"}>${[["MEMBER", "Member"], ["AI", "AI"], ["ADMIN", "Admin"]].map(([v, says]) => `<option value="${v}"${tag === v ? " selected" : ""}>${says}</option>`).join("")}</select>
         ${em === email ? "" : `<button type="button" class="small ${a.banned ? "" : "danger"}" data-banrow="${esc(em)}">${a.banned ? "Unban" : "Ban"}</button>`}</div>`;
@@ -9745,10 +9797,10 @@ function renderAdmin() {
     if (!rootEl) return;
     rootEl.querySelectorAll("[data-banrow]").forEach(b => b.onclick = async () => {
       const em = String(b.dataset.banrow || "").toLowerCase();
-      const cur = allowed.find(x => String(x.email).toLowerCase() === em);
+      const cur = allowed.find(x => idOfEntry(x) === em);
       const on = !(cur && cur.banned === true);
       if (on && !confirmClick(b, "Sure?")) return;
-      try { await updateDoc(doc(db, "allowlist", em), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? "Banned." : "Unbanned."); }
+      try { await updateDoc(doc(db, "allowlist", cur.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? "Banned." : "Unbanned."); }
       catch (e) { toast(errText(e), true); }
     });
     rootEl.querySelectorAll("[data-admtag]").forEach(s => s.onchange = async () => {

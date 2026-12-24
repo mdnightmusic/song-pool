@@ -1,8 +1,8 @@
 /* Song Pool: keeps a copy of the app's own files so it opens without a wait, or with no signal.
    Always asks the network first, so an update is never hidden. Songs, messages and
    account data go straight to Firebase and are never kept here. */
-const CACHE = "songpool-v31.6.0";
-const SHELL = ["./", "style.css?v=31.6.0", "app.js?v=31.6.0", "alerts.js?v=31.6.0", "for-you.js?v=31.6.0", "safety.js?v=31.6.0", "profile-side.js?v=31.6.0", "player.css?v=31.6.0", "album-view.js?v=31.6.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "songpool-v31.7.0";
+const SHELL = ["./", "style.css?v=31.7.0", "app.js?v=31.7.0", "alerts.js?v=31.7.0", "for-you.js?v=31.7.0", "safety.js?v=31.7.0", "profile-side.js?v=31.7.0", "player.css?v=31.7.0", "album-view.js?v=31.7.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 const LIBRARY = /^https:\/\/(www\.gstatic\.com\/firebasejs|fonts\.googleapis\.com|fonts\.gstatic\.com)\//; /* fixed versions */
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
 self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("songpool-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));

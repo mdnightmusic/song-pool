@@ -31,18 +31,23 @@ service firebase.storage {
     function signedIn() {
       return request.auth != null && request.auth.token.email != null;
     }
-    function me() {
+    function mail() {
       return request.auth.token.email.lower();
+    }
+    // v31.7.0: the private id on my allowlist entry, or my address if there isn't
+    // one yet. Same document approved() reads, so it's still one lookup.
+    function me() {
+      return firestore.get(/databases/(default)/documents/allowlist/$(mail())).data.get("id", mail());
     }
     // Site owner — keep in sync with firestore.rules.
     function isSiteOwner() {
-      return signedIn() && me() == "mdnightmusic@gmail.com";
+      return signedIn() && mail() == "mdnightmusic@gmail.com";
     }
     function approved() {
       return signedIn()
         && (isSiteOwner()
             // One read only: Storage allows two documents per check. Not on the list = refused.
-            || firestore.get(/databases/(default)/documents/allowlist/$(me())).data.get("banned", false) != true);
+            || firestore.get(/databases/(default)/documents/allowlist/$(mail())).data.get("banned", false) != true);
     }
     function proj(pid) {
       return firestore.get(/databases/(default)/documents/projects/$(pid)).data;
@@ -65,7 +70,7 @@ service firebase.storage {
         || (approved() && (isProjOwner(pid) || inList(pid, "editors") || inList(pid, "admins")));
     }
     function isMe(em) {
-      return signedIn() && em.lower() == me();
+      return signedIn() && ((isSiteOwner() && em.lower() == mail()) || em.lower() == me());
     }
     function inDm(dmId) {
       return signedIn() && me() in dmId.lower().split('__');
