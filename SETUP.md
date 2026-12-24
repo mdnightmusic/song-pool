@@ -1,3 +1,9 @@
+# SONG POOL v31.1.2 - song posts stay put
+
+**Fixed:** opening your own profile could delete song posts you'd just made from the feed, and could delete project posts if the project list failed to load. The app no longer deletes posts by itself. Only deleting the project, the single or the post does that. A post left behind by something deleted is hidden from others, and shows on your own page with a Delete button.
+
+No rules changes and no new files. Files changed: `app.js`, `index.html`, `sw.js`.
+
 # SONG POOL v31.1.1 - updates
 
 **What's new:** Song Pool offers a Refresh when a newer version goes live while it's open, and Settings has a "Check for updates" button. It compares the `?v=` on `app.js` with the live `index.html`, so keep changing those numbers every release.
