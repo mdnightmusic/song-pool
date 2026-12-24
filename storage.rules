@@ -134,6 +134,17 @@ service firebase.storage {
         && (request.resource == null || request.resource.contentType.matches("(image|video)/.*"));
     }
 
+    // v31.9.0: pictures and songs uploaded for someone's public page. The folder is
+    // their private id, or their @handle if they don't have one yet.
+    match /pages/{who}/{file=**} {
+      allow read: if approved();
+      allow write: if approved() && ownsPages(who)
+        && ((isImage() && smallFile()) || (isAudio() && audioFile()));
+    }
+    function ownsPages(who) {
+      return who == me() || firestore.get(/databases/(default)/documents/users/$(me())).data.handle == who;
+    }
+
     // --- DM attachments (v31 exact participant check) -----------------------
     match /dms/{dmId}/{file=**} {
       allow read: if approved() && inDm(dmId);

@@ -1,3 +1,7 @@
+# SONG POOL v31.9.0 - Your own page
+
+**Rules:** publish `firestore.rules` AND `storage.rules` BEFORE uploading the site. Upload the new `u` folder too.
+
 # SONG POOL v31.8.0 - A page for every song
 
 **Rules:** publish `firestore.rules` BEFORE uploading the site. `storage.rules` has not changed.

@@ -26,7 +26,9 @@ import { firebaseConfig, APP_NAME } from "./firebase-config.js";
 
 /* ---------- helpers ---------- */
 /* Loads one of the separate feature files, with the same ?v= as this file so the two always match. */
-const part = name => import(`./${name}.js${new URL(import.meta.url).search}`);
+const VERSION = new URL(import.meta.url).search;
+/* A piece of the app, loaded when it's needed. One failed download (a bad moment, or an update going out) gets a second try. */
+const part = name => import(`./${name}.js${VERSION}`).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => import(`./${name}.js${VERSION}&again`)));
 const $ = (sel, rootEl = document) => rootEl.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const root = $("#app");
@@ -547,7 +549,7 @@ async function deleteStored(urlOrPath) {
   try {
     let r = null;
     if (/^https:\/\//i.test(urlOrPath)) r = sref(storage, urlOrPath);
-    else if (String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("posts/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
+    else if (String(urlOrPath).startsWith("pages/") || String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("posts/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
     if (r) await deleteObject(r);
   } catch (_) {}
 }
@@ -4904,8 +4906,10 @@ async function saveMyProfile(patch) {
   const cleanWrite = { ...clean };
   if (!handleChanged) delete cleanWrite.handle; /* unchanged: leave whatever is stored alone */
   const old = handleChanged && isValidHandle(curStoredHandle) ? await getDoc(handleRef(curStoredHandle)).catch(() => null) : null, b = writeBatch(db);
+  const myPage = handleChanged && isValidHandle(curStoredHandle) ? await getDoc(doc(db, "pages", curStoredHandle)).catch(() => null) : null;
   b.set(doc(db, "users", email), { email, ...cleanWrite, updatedAt: serverTimestamp() }, { merge: true });
   if (handleChanged) { holdHandle(b, clean.handle); if (old && old.exists()) letGoHandle(b, curStoredHandle); }
+  if (myPage && myPage.exists()) { b.set(doc(db, "pages", clean.handle), { data: myPage.data().data, at: serverTimestamp() }); b.delete(doc(db, "pages", curStoredHandle)); } /* the public page moves with me */
   await b.commit();
   if (handleChanged) storedHandleRaw = clean.handle;
   /* v31: a merge can't remove entries from a map, so a cleared social link came back. */
@@ -5738,8 +5742,19 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.8.0";
+const APP_VERSION = "v31.9.0";
 const WHATS_NEW = [
+{
+  "version": "v31.9.0 - Your own page",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>One public page for everything.</b> A portfolio and a link in bio in one. Open Your page from your profile.",
+    "<b>Add what you like:</b> links, songs, releases, photos, videos, text, dates, credits and contact details. Move them around and see it as you go.",
+    "<b>Nobody sees it until you press Publish.</b> After that, anyone with the link can open it without an account.",
+    "<b>From a song's Release tab</b>, press Add to your page.",
+    "<b>If a piece of the app fails to load once</b>, it now tries again by itself."
+  ]
+},
 {
   "version": "v31.8.0 - A page for every song",
   "date": "25 Dec 2026",
@@ -6624,9 +6639,10 @@ function route() {
   if (route.at !== undefined && route.at !== here) window.scrollTo({ top: 0, behavior: "instant" });
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["admin", "friends", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "projects" || seg === "p" ? "projects" : "feed";
+  const key = ["admin", "friends", "messages", "settings", "notes", "profile", "page"].includes(seg) ? seg : seg === "projects" || seg === "p" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
+  if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "projects") return renderHome();
@@ -6932,6 +6948,7 @@ const songKit = () => ({
   myName: () => myName || "", project: pid => projects.find(p => p.id === pid), profiles: loadProfiles, sub: off => routeSubs.push(off), splitsFor: (t, p) => splitsFor(t, splitRulesFor(p)),
   playButton: (f, title, pid, cover) => spPlayBtnHTML(audioSrcOf(f), title, JSON.stringify({ q: "project", pid, sid: f.id }), coverOf(f) || cover || ""),
   lyricsOf: f => (Array.isArray(f.lyrics) && f.lyrics.length ? f.lyrics.map(l => l.text).join("\n") : String(f.lyricsText || "")).trim(),
+  toPage: (pid, tid) => { pageSong = pid + "/" + tid; location.hash = "#/page"; },
   addVersion: async (p, t, file) => {
     const len = await fileSeconds(file), ready = await prepareSongFile(file, `projects/${p.id}/songs`, null);
     const ref = await addDoc(collection(db, "projects", p.id, "songs"), { ...ready, title: t.t || ready.fileName, trackId: t.id, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
@@ -6950,6 +6967,25 @@ function renderSong(pid, tid) {
   view.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"), key = pid + "/" + tid;
   songPage.then(m => { if (parts()[1] !== pid || parts()[3] !== tid || !view.isConnected || songOpen) return; view.replaceChildren(box); songOpen = { key, ...m.openSong(songKit(), box, pid, tid) }; }).catch(e => { view.innerHTML = `<div class="empty">${esc(errText(e))}</div>`; });
 }
+/* v31.9.0: the public page. page-builder.js makes it, page-view.js draws it, u/index.html shows it to the world. */
+let pageSong = ""; /* a song on its way there from its own page */
+const myHandle = () => { const h = storedHandle(myProfile); return isValidHandle(h) && h === storedHandleRaw ? h : ""; };
+const pageFolder = () => "pages/" + (isPid(email) ? email : myHandle());
+const pageKit = () => ({ ...songKit(), mail, seg: myPathSeg(), version: VERSION, fonts: FONTS, handle: myHandle, pageView: () => part("page-view"),
+  wanted: () => { const w = pageSong; pageSong = ""; return w; },
+  starter: () => ({ name: myName || "", bio: myProfile.bio || "", photo: safeUrl(myProfile.photoURL || ""), accent: myProfile.appAccent || "", font: sprefsOf(myProfile).font, socials: socialsOf(myProfile).map(s => ({ key: s.key, label: s.label, href: s.href })) }),
+  uploadImage: async (file, el) => { if (!myHandle()) throw new Error("Pick a @handle in Edit profile first."); return uploadCover(await prepareCover(file), pageFolder(), el); },
+  uploadSong: async file => { if (!myHandle()) throw new Error("Pick a @handle in Edit profile first."); return audioSrcOf(await prepareSongFile(file, pageFolder(), null)); },
+  mySongs: async () => {
+    const out = [], own = projects.filter(p => p.owner === email);
+    await Promise.all(own.map(async p => {
+      const [ts, ss] = await Promise.all(["tracks", "songs"].map(async c => (await getDocs(collection(db, "projects", p.id, c))).docs.map(d => ({ id: d.id, ...d.data() }))));
+      ts.sort((a, b) => (a.order || 0) - (b.order || 0)).forEach(t => { const files = ss.filter(s => s.trackId === t.id && audioSrcOf(s)).sort((a, b) => tsMsAny(a.createdAt) - tsMsAny(b.createdAt)), f = files.find(s => s.id === t.cur) || files.at(-1); if (f) out.push({ id: p.id + "/" + t.id, src: audioSrcOf(f), title: t.t || "Untitled", note: t.f ? "feat. " + t.f : "", cover: safeUrl(t.art || "") || coverOf(f) || safeUrl(p.coverURL || "") }); });
+    }));
+    (await getDocs(collection(db, "users", email, "singles"))).docs.forEach(d => { const s = d.data(), src = audioSrcOf(s); if (src && !out.some(o => o.src === src)) out.push({ id: "single/" + d.id, src, title: s.title || s.fileName || "Untitled", note: "", cover: coverOf(s) || "" }); });
+    return out;
+  }
+});
 const COL_DEFAULTS = [40, 190, 158, 96, 66, 82, 70, 142, 190, 128, 56];
 const COL_KEY = "sp-track-cols-v7"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
 function loadColWidths() {
@@ -8021,7 +8057,7 @@ function renderMyProfilePage() {
       ${profileFactsHTML(p)}
       ${missing.length ? `<p class="note pf-missing">Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.</p>` : ""}
       ${followLineHTML()}
-      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" id="pfCopy">Copy link</button></div>
+      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" onclick="location.hash='#/page'">Your page</button><button type="button" id="pfCopy">Copy link</button></div>
       <div class="pf-stats">${stat("Projects", "data-myprojects", projectsLoaded ? projects.length : "…")}${stat("Singles", 'id="pfSingleCount"', "…")}${stat("Notes", 'id="pfNoteCount"', "…")}${stat("Chats", 'id="pfDmCount"', "…")}</div></div>
       <div class="pf-main">${profileSectionsHTML(email, true)}</div>
       <aside class="pf-right" id="pfRight" aria-label="More from this profile"></aside>
@@ -8441,10 +8477,12 @@ async function entryRefOf(who) {
   const hit = await getDocs(query(collection(db, "allowlist"), where("id", "==", who), limit(1)));
   if (!hit.size) throw new Error("They're not on the list any more."); return hit.docs[0].ref;
 }
+/* Banning someone takes their public page down too. */
+async function pageDown(who) { try { const u = await getDoc(doc(db, "users", who)), h = u.exists() && storedHandle(u.data()); if (isValidHandle(h)) await deleteDoc(doc(db, "pages", h)); } catch (e) { console.warn("page:", e); } }
 const safetyKit = () => part("safety").then(m => ({ m, x: {
   db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
   esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
-  nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }),
+  nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
   leave: async p => { await (await songPage).takeBackVotes(songKit(), p.id).catch(() => {}); return updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))); },
   decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
   proveItsMe: async pw => {
@@ -9757,7 +9795,7 @@ function renderAdmin() {
         await updateDoc(doc(db, "users", who), { admin: b.dataset.role === "admin" }).catch(() => {});
       }
       else if (b.dataset.act === "remove") { if (!confirmClick(b)) return; await deleteDoc(doc(db, "allowlist", b.dataset.email)); toast(`${b.dataset.email} removed.`); }
-      else if (b.dataset.act === "ban") { const cur = allowed.find(x => x.email === b.dataset.email); const on = !(cur && cur.banned === true); if (on && !confirmClick(b)) return; await updateDoc(doc(db, "allowlist", b.dataset.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? `${b.dataset.email} banned.` : `${b.dataset.email} unbanned.`); }
+      else if (b.dataset.act === "ban") { const cur = allowed.find(x => x.email === b.dataset.email); const on = !(cur && cur.banned === true); if (on && !confirmClick(b)) return; if (on) await pageDown(idOfEntry(cur)); await updateDoc(doc(db, "allowlist", b.dataset.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? `${b.dataset.email} banned.` : `${b.dataset.email} unbanned.`); }
     } catch (err) { toast(errText(err), true); } };
   $("#addf").onsubmit = async ev => { ev.preventDefault();
     const em = $("#aem").value.trim().toLowerCase();
@@ -9847,7 +9885,7 @@ function renderAdmin() {
       const cur = allowed.find(x => idOfEntry(x) === em);
       const on = !(cur && cur.banned === true);
       if (on && !confirmClick(b, "Sure?")) return;
-      try { await updateDoc(doc(db, "allowlist", cur.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? "Banned." : "Unbanned."); }
+      try { if (on) await pageDown(idOfEntry(cur)); await updateDoc(doc(db, "allowlist", cur.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? "Banned." : "Unbanned."); }
       catch (e) { toast(errText(e), true); }
     });
     rootEl.querySelectorAll("[data-admtag]").forEach(s => s.onchange = async () => {
