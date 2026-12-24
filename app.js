@@ -17,10 +17,10 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
-  query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch, increment
+  query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
-  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBytes, getMetadata
+  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
 
@@ -58,9 +58,34 @@ function brand() {
   return rest.length ? `${esc(first)}<span>${esc(rest.join(" "))}</span>` : esc(APP_NAME);
 }
 async function run(btn, fn) {
+  /* v31: failures inside a button action are shown to the user instead of
+     vanishing, icons inside the button survive, and a two-tap "Sure?" label
+     stays up long enough to be read. */
   const label = btn.textContent; btn.disabled = true;
-  try { await fn(); } finally { if (btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
+  try { await fn(); }
+  catch (e) { console.error(e); toast(errText(e), true); }
+  finally { if (btn.isConnected) { btn.disabled = false; if (!btn.dataset.arm && btn.textContent !== label) btn.textContent = label; } }
 }
+/* v31: realtime repaints wait until the mouse button or finger is up.
+   Leaving a text field can save it, the save triggers a repaint, and a
+   repaint between press and release swaps the button out so the click is
+   lost. Jobs are keyed, so a burst of snapshots repaints once. */
+let pressDown = false;
+const pressJobs = new Map();
+function afterPress(key, fn) { if (!pressDown) return fn(); pressJobs.set(key, fn); }
+function flushPress() {
+  pressDown = false;
+  if (pressJobs.size) setTimeout(() => {
+    if (pressDown) return;
+    const jobs = [...pressJobs.values()]; pressJobs.clear();
+    jobs.forEach(j => { try { j(); } catch (e) { console.error(e); } });
+  }, 60);
+}
+window.addEventListener("pointerdown", () => { pressDown = true; }, true);
+["pointerup", "pointercancel", "blur"].forEach(t => window.addEventListener(t, flushPress, true));
+/* v31: Storage rules compare the folder name with your exact sign-in email,
+   so the email must not be altered beyond characters a path cannot hold. */
+const myPathSeg = () => String(email || "user").replace(/[\/#?\[\]*]/g, "_");
 function confirmClick(btn, label = "Sure?") {
   /* v30: the two-tap "Sure?" arm is itself a settings toggle — users who
      switched confirmDeletes OFF get instant deletes. */
@@ -430,7 +455,7 @@ async function deleteStored(urlOrPath) {
   try {
     let r = null;
     if (/^https:\/\//i.test(urlOrPath)) r = sref(storage, urlOrPath);
-    else if (String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
+    else if (String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("posts/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
     if (r) await deleteObject(r);
   } catch (_) {}
 }
@@ -457,8 +482,8 @@ function storagePathsOf(docs) { /* unique real Storage paths referenced by docs 
   const out = new Set();
   (docs || []).forEach(d => {
     if (!d) return;
-    ["storagePath", "audioUrl", "coverURL", "photoURL", "bannerURL", "coverUrl", "fileUrl"].forEach(k => { const p = bucketPathOf(d[k]); if (p) out.add(p); });
-    if (d.reshareOf && typeof d.reshareOf === "object") ["storagePath", "audioUrl", "coverURL"].forEach(k => { const p = bucketPathOf(d.reshareOf[k]); if (p) out.add(p); });
+    ["storagePath", "audioUrl", "coverURL", "photoURL", "bannerURL", "coverUrl", "fileUrl", "mediaURL"].forEach(k => { const p = bucketPathOf(d[k]); if (p) out.add(p); });
+    if (d.reshareOf && typeof d.reshareOf === "object") ["storagePath", "audioUrl", "coverURL", "mediaURL"].forEach(k => { const p = bucketPathOf(d.reshareOf[k]); if (p) out.add(p); });
     if (d.data && typeof d.data === "object") ["storagePath", "audioUrl", "coverURL"].forEach(k => { const p = bucketPathOf(d.data[k]); if (p) out.add(p); });
   });
   return out;
@@ -468,18 +493,19 @@ async function refCountStoragePaths(paths) {
   if (!want.size) return want;
   const liveRefs = new Set();
   const scan = docs => (docs || []).forEach(d => storagePathsOf([d]).forEach(p => liveRefs.add(p)));
-  /* ponytail: full-collection scans are fine at tester scale; if this ever
-     bites, index by storagePath prefix instead of scanning everything. */
+  /* v31: this used to stop on an undefined variable, so files were never
+     removed. It now fails safe: if any place that could still use the file
+     can't be read, nothing is deleted. */
+  const shelves = new Set([email, ...projects.map(p => p.owner)].filter(Boolean));
   const jobs = [
-    () => getDocs(collection(db, "posts")),
-    () => getDocs(collection(db, "users", email, "singles")),
-    () => getDocs(collection(db, "projects")),
-    () => getDocs(collection(db, "users"))
+    getDocs(collection(db, "posts")),
+    getDocs(collection(db, "users")),
+    ...[...shelves].map(u => getDocs(collection(db, "users", u, "singles"))),
+    ...projects.flatMap(p => [getDocs(collection(db, "projects", p.id, "songs")), getDocs(collection(db, "projects", p.id, "proposals"))])
   ];
-  for (const j of jobs) { try { scan((await j()).docs.map(d => d.data())); } catch (_) {} }
-  if (usersCache && usersCache.profiles) scan(Object.values(usersCache.profiles));
-  try { scan((await getDocs(collection(db, "projects", pj.id, "songs"))).docs.map(d => d.data())); } catch (_) {}
-  try { scan((await getDocs(collection(db, "users", email, "proposals"))).docs.map(d => d.data())); } catch (_) {}
+  scan(projects);
+  try { (await Promise.all(jobs)).forEach(q => scan(q.docs.map(d => d.data()))); }
+  catch (e) { console.warn("Storage cleanup skipped", e); return new Set(); }
   return new Set([...want].filter(p => !liveRefs.has(p)));
 }
 async function deleteStoredPaths(paths) {
@@ -3817,7 +3843,7 @@ function wireComposer(box, onPosted) {
   if (sf) sf.onchange = async () => {
     const f = sf.files && sf.files[0]; if (!f) return;
     try {
-      songData = await prepareSongFile(f, `posts/${email.replace(/[^a-z0-9@.]/gi, "_")}/audio`, box);
+      songData = await prepareSongFile(f, `posts/${myPathSeg()}/audio`, box);
       songData._file = f;
       const prev = box.querySelector("[data-csongprev]");
       if (prev) prev.innerHTML = `${prevPlayerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
@@ -3853,7 +3879,7 @@ function wireComposer(box, onPosted) {
         post.fileName = songData.fileName; post.fileType = songData.fileType; post.fileSize = songData.fileSize;
         if (songData.audioUrl) { post.audioUrl = songData.audioUrl; post.storagePath = songData.storagePath || ""; }
         if (songData.dataUrl) post.dataUrl = songData.dataUrl;
-        const cv = (coverData && typeof coverData === "object") ? await uploadCover(coverData, `covers/posts/${email.replace(/[^a-z0-9@.]/gi, "_")}`, box) : (coverData || safeUrl(cu ? cu.value.trim() : ""));
+        const cv = (coverData && typeof coverData === "object") ? await uploadCover(coverData, `covers/posts/${myPathSeg()}`, box) : (coverData || safeUrl(cu ? cu.value.trim() : ""));
         post.coverURL = cv;
         post.text = text;
         /* v26: a song published from the composer IS a single — write the
@@ -3891,10 +3917,10 @@ async function prepareThoughtMedia(file, slotEl) {
   const isVid = (file.type || "").startsWith("video/");
   if (!isImg && !isVid) throw new Error("Thought attachments must be a photo or a video.");
   if (file.size > THOUGHT_MEDIA_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — thought media caps at ${fmtSize(THOUGHT_MEDIA_MAX)}.`);
-  const who = String(email || "user").replace(/[^a-z0-9@.]/gi, "_");
+  const who = myPathSeg();
   if (isImg) {
     const prepped = await prepareCover(file);
-    const url = await uploadCover(prepped, `posts/${who}/thought-media`, slotEl);
+    const url = await uploadCover(prepped, `covers/posts/${who}`, slotEl);
     return { mediaURL: url, mediaKind: "image", mediaName: prepped.fileName || file.name, mediaSize: prepped.fileSize || url.length };
   }
   if (!storageReady()) {
@@ -4115,7 +4141,8 @@ async function setNotifyMuted(target, muted) {
   if (!target || target === email) return;
   const next = { ...((myProfile && myProfile.notifyMuted) || {}) };
   if (muted) next[target] = true; else delete next[target];
-  await setDoc(doc(db, "users", email), { notifyMuted: next, updatedAt: serverTimestamp() }, { merge: true });
+  /* v31: updateDoc replaces the whole map. A merge kept removed names, so unmuting never stuck. */
+  await updateDoc(doc(db, "users", email), { notifyMuted: next, updatedAt: serverTimestamp() });
   if (myProfile) myProfile.notifyMuted = next;
   refreshMyMuted();
 }
@@ -4171,7 +4198,7 @@ async function setBlocked(target, on) {
   if (!target || target === email) return;
   const next = { ...((myProfile && myProfile.blocks) || {}) };
   if (on) next[target] = true; else delete next[target];
-  await setDoc(doc(db, "users", email), { blocks: next, updatedAt: serverTimestamp() }, { merge: true });
+  await updateDoc(doc(db, "users", email), { blocks: next, updatedAt: serverTimestamp() });
   if (myProfile) myProfile.blocks = next;
   /* Blocking removes the friendship both ways (Ember's auto-friend will
      NOT re-add a blocked person — see ensureEmberFriend30928). */
@@ -4179,7 +4206,6 @@ async function setBlocked(target, on) {
     try { await deleteDoc(doc(db, "users", email, "friends", target)); } catch (_) {}
     try { await deleteDoc(doc(db, "users", target, "friends", email)); } catch (_) {}
     unhideDm(target);
-    try { await setDoc(doc(db, "users", email), { blocks: next, updatedAt: serverTimestamp() }, { merge: true }); } catch (_) {}
   }
   refreshMyBlocked();
 }
@@ -4223,8 +4249,7 @@ function paintPresence() {
   } catch (_) {}
 }
 function startPresence() {
-  if (presenceTimer) return;
-  console.info("presence start");
+  if (presenceTimer) { paintPresence(); return; }
   paintPresence();
   presenceTimer = setInterval(paintPresence, 45000);
   const vis = () => { if (!document.hidden) paintPresence(); };
@@ -4237,7 +4262,7 @@ function isOnlineProfile(pr) {
   } catch (_) { return false; }
 }
 function presenceDotHTML(pr) {
-  return isOnlineProfile(pr) ? ' <span class="presdot on" title="Online now" aria-label="Online now"></span>' : "";
+  return isOnlineProfile(pr) ? ' <span class="pres-dot" title="Online now" aria-label="Online now"></span>' : "";
 }
 function typingDotsHTML() { return '<span class="tdots" aria-hidden="true"><i></i><i></i><i></i></span>'; }
 function typingOn(dm, other) {
@@ -4249,7 +4274,7 @@ function typingOn(dm, other) {
 }
 async function setTyping(dmIdVal, on) {
   if (!dmIdVal || !email) return;
-  try { await setDoc(doc(db, "dms", dmIdVal), on ? { typing: { [email]: Date.now() }, updatedAt: serverTimestamp() } : { typing: { [email]: 0 }, updatedAt: serverTimestamp() }, { merge: true }); } catch (_) {}
+  try { await setDoc(doc(db, "dms", dmIdVal), on ? { typing: { [email]: Date.now() } } : { typing: { [email]: 0 } }, { merge: true }); } catch (_) {}
 }
 /* v30.9.28: DM send confirm — file/project/note sends stop at a preview card
    (name, size, recipient, what access it grants) with Send / Cancel. Nothing
@@ -4690,6 +4715,12 @@ async function ensureProfile() {
       /* v30: settings pack (reduce motion, compact posts, confirm-on-delete,
          default profile tab). */
       sprefs: sprefsOf(existing),
+      /* v31: these four were missing, so mutes, blocks and "Show me as
+         online" silently reset on every reload. */
+      notifyMuted: (existing.notifyMuted && typeof existing.notifyMuted === "object") ? existing.notifyMuted : {},
+      blocks: (existing.blocks && typeof existing.blocks === "object") ? existing.blocks : {},
+      showOnline: existing.showOnline !== false,
+      unfriendEmber: existing.unfriendEmber === true,
       /* v22: once the profile hits 100% the tracker dissolves for good. */
       profileCompleteDismissed: existing.profileCompleteDismissed === true,
       updatedAt: serverTimestamp()
@@ -4710,6 +4741,7 @@ async function ensureProfile() {
        either — only a genuine change in saveMyProfile writes these, and
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
+    ["notifyMuted", "blocks", "showOnline", "unfriendEmber"].forEach(k => delete writeData[k]); /* read-only here */
     /* v30.9.20: the PROFILE is the only source of truth for appAccent,
        sprefs and the avatar accent. The localStorage copies are a paint
        cache only and must never be written back over the profile on
@@ -4889,6 +4921,8 @@ async function saveMyProfile(patch) {
      file too (ref-checked, ours only — external URLs are left alone). */
   const oldMedia = storagePathsOf([myProfile || {}]);
   await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
+  /* v31: a merge can't remove entries from a map, so a cleared social link came back. */
+  await updateDoc(doc(db, "users", email), { socials: clean.socials, notifyMuted: clean.notifyMuted });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
   applySprefs(clean.sprefs);
   const newMedia = storagePathsOf([clean]);
@@ -5783,11 +5817,11 @@ function openProfileEditor() {
   }).catch(() => {});
   $("#pfPhotoFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 512); $("#pfPhoto").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/avatar`, b) : await fileToDataUrl(f, 512); photoPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
+    try { const b = await imageToBlob(f, 512); $("#pfPhoto").value = storageReady() ? await uploadTo(`users/${myPathSeg()}/profile/avatar`, b) : await fileToDataUrl(f, 512); photoPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfBannerFile").addEventListener("change", async e => {
     const f = e.target.files && e.target.files[0]; if (!f) return;
-    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${email.replace(/[^a-z0-9@.]/gi, "_")}/profile/banner`, b) : await fileToDataUrl(f, 2560, 0.88); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
+    try { const b = await imageToBlob(f, 2560, 0.88); /* v30.8: crisp banners — was 1200px @0.82, upscaled by the browser = pixelated */ $("#pfBanner").value = storageReady() ? await uploadTo(`users/${myPathSeg()}/profile/banner`, b) : await fileToDataUrl(f, 2560, 0.88); bannerPrev(); paintEditorPreview(); } catch (err) { toast(errText(err), true); }
   });
   $("#pfPhotoClear").onclick = () => { $("#pfPhoto").value = ""; photoPrev(); };
   $("#pfCancel").onclick = close;
@@ -6170,8 +6204,22 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v30.9.29";
+const APP_VERSION = "v31.0.0";
 const WHATS_NEW = [
+{
+  "version": "v31.0.0 - Faster uploads, a proper phone layout, and a big bug sweep",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Drop in a whole batch of MP3s.</b> Pick several files, or drag them anywhere onto a project. Each one goes to the track with the same name. On your own projects, new names become new tracks with the length filled in.",
+    "<b>New project page.</b> Cover, title, Play and Upload sit at the top, and the tracklist comes before the file manager.",
+    "<b>Song Pool on your phone.</b> The menu is a bar at the bottom, tracks are cards you can edit without scrolling sideways, and the player has skip and full-screen buttons.",
+    "<b>Send works every time.</b> Clicking Send right after typing could lose the click. Typing also no longer marks a chat as unread for the other person.",
+    "<b>Mutes, blocks and 'Show me as online' stay put.</b> They used to reset when you reloaded, and unmuting or unblocking didn't always stick.",
+    "<b>Editing the tracklist keeps your place.</b> Saving one box no longer kicks you out of the next one, and a teammate's edit won't wipe what you're typing.",
+    "<b>Uploads fixed.</b> Photos and videos on thoughts work, and so do uploads from emails with a dash or plus sign.",
+    "<b>Also fixed:</b> approving lyrics, a false error when changing someone's role, online dots that never showed, confirm buttons that didn't ask, forms that failed without saying why, and sending a public note no longer un-publishes it."
+  ]
+},
 {
   "version": "v30.9.29 - Friends count tells the truth, DM confirm on top, Ember replies fast",
   "date": "16 Dec 2026",
@@ -6277,12 +6325,14 @@ const WHATS_NEW = [
 },
 {
 "version": "v30.9.17 - Volume pop-up you can actually tap, centred slider dots, shuffle/repeat that say what they are",
-      "date": "15 Dec",
-      "notes": [
+      "date": "15 Dec 2026",
+      "items": [
         "<b>The little volume pop-up opens on the first tap now.</b> While a song plays the player repaints several times a second, and the speaker button was being redrawn under your finger mid-tap — the tap landed on the brand-new icon and the click was eaten, which is why it took a few tries. The speaker button is now only redrawn when mute actually changes, its handler is wired exactly once (it was wired twice), and tap-outside + Escape close the pop-up reliably. Drag the slider to the bottom for mute, as before.",
         "<b>Slider dots sit dead-centre.</b> The vertical volume slider\u2019s thumb hugged one edge of its track; the track is now centred under a wider thumb. The full player\u2019s horizontal slider got the same treatment.",
-        "<b>Shuffle and repeat finally say what they are.</b> The old icons were over-detailed scribbles (repeat even carried a stray book-shaped blob). They\u2019re replaced with the standard crossed-arrows / loop glyphs, and the full player now shows the word next to each button — ‘Shuffle’ / ‘Shuffle on’, ‘Repeat’ / ‘Repeat all’ / ‘Repeat one’ — so there\u2019s no guessing. Hover text explains what tapping cycles through.",
-      ],
+        "<b>Shuffle and repeat finally say what they are.</b> The old icons were over-detailed scribbles (repeat even carried a stray book-shaped blob). They\u2019re replaced with the standard crossed-arrows / loop glyphs, and the full player now shows the word next to each button — ‘Shuffle’ / ‘Shuffle on’, ‘Repeat’ / ‘Repeat all’ / ‘Repeat one’ — so there\u2019s no guessing. Hover text explains what tapping cycles through."
+      ]
+},
+{
       "version": "v30.9.16 - Transcribe buttons tucked away for now, shuffle/repeat join the bottom bar (volume goes vertical)",
 "date": "15 Dec 2026",
 "items": [
@@ -6814,6 +6864,7 @@ function wireBellBadge() {
    as unread on another device. A live listener keeps this device's badge
    and outlines in step with writes from any other device. */
 let dmUnread = 0;
+let repaintThreads = null; // v31: set while the Messages page is open
 let dmReadServer = null; // null = listener not loaded yet (use legacy mirror)
 function dmReadLegacyMap() {
   try { return JSON.parse(localStorage.getItem(`sp_dmread_${email || "anon"}`) || "{}") || {}; } catch (_) { return {}; }
@@ -6892,7 +6943,7 @@ function wireDmBadge() {
     snap.docs.forEach(d => { const v = Number((d.data() || {}).seenAt) || 0; if (v) dmReadServer[d.id] = v; });
     maybeMigrateDmReads();
     recountDmBadge();
-    if (typeof paintThreads === "function") { try { paintThreads(); } catch (_) {} }
+    if (repaintThreads) { try { afterPress("threads", repaintThreads); } catch (_) {} }
   }, () => {}));
 }
 const NOTIF_ICONS = { posts: "✎", likes: "♥", comments: "💬", reshares: "↻", follows: "👤" };
@@ -6989,7 +7040,7 @@ function toggleNotifPanel(anchorBtn) {
     } catch (err) { toast(errText(err), true); }
   };
 }
-const parts = () => location.hash.replace(/^#/, "").split("/").filter(Boolean).map(decodeURIComponent);
+const parts = () => location.hash.replace(/^#/, "").split("/").filter(Boolean).map(x => { try { return decodeURIComponent(x); } catch (_) { return x; } });
 function route() {
   if (!user || !access) return;
   if (!$("#view")) renderLayout();
@@ -7033,6 +7084,7 @@ function onProjects(mode = "full") {
     } else renderProject(p[1]);
   }
   else if (p[0] !== "admin") paintProjectList();
+  const cnt = document.querySelector("[data-myprojects]"); if (cnt) cnt.textContent = projects.length; /* v31: profile opened before projects loaded */
 }
 /* v30.8 Batch 1: roles are owner > admin > editor > viewer.
    `admins` is a new array on the project doc; ids match editors/viewers. */
@@ -7064,12 +7116,11 @@ const canShareNoteInDm = (n, em = email) => !!n && String(n.ownerEmail || "").to
 function renderHome() {
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
-    <h1>Your projects</h1><p class="sub">Albums, EPs, singles. Each one has its own team.</p>
-    <div class="statstrip" id="homeStats"></div>
+    <h1>Your projects</h1><p class="sub" id="homeStats">Albums, EPs, singles. Each one has its own team.</p>
     <form id="np" class="inline">
-      <input id="pname" maxlength="80" placeholder="New project name (e.g. EXAMPLE)" required>
+      <input id="pname" maxlength="80" placeholder="Name a new project" aria-label="New project name" required>
       <button class="hot">+ Create project</button>
-      <button type="button" id="mkExample">Load EXAMPLE demo</button>
+      <button type="button" class="link" id="mkExample" hidden>Try a demo project</button>
     </form>
     <div id="plist"></div>`;
   $("#np").onsubmit = ev => { ev.preventDefault(); run($("#np button"), async () => {
@@ -7089,11 +7140,9 @@ function paintProjectList() {
   const stats = $("#homeStats");
   if (stats) {
     const owned = projects.filter(p => p.owner === email).length;
-    const kept = projects.reduce((n, p) => n + ((p.keptCount) || 0), 0);
-    stats.innerHTML = projectsLoaded ? `
-      <div class="m"><label>Projects</label><div class="v">${projects.length}</div><div class="h">${owned} owned by you</div></div>
-      <div class="m"><label>Teammates</label><div class="v">${new Set(projects.flatMap(p => p.members || [])).size}</div><div class="h">across your projects</div></div>`
-      : '<div class="m"><label>Loading</label><div class="v">…</div><div class="h">counting your projects</div></div>';
+    const mates = new Set(projects.flatMap(p => p.members || []).filter(m => m !== email)).size;
+    if (projectsLoaded && projects.length) stats.textContent = `${projects.length} project${projects.length === 1 ? "" : "s"}, ${owned} yours. ${mates ? `${mates} teammate${mates === 1 ? "" : "s"}.` : "Invite someone from a project's Team card."}`;
+    const demo = $("#mkExample"); if (demo) demo.hidden = !projectsLoaded || projects.some(p => String(p.name).trim().toUpperCase() === "EXAMPLE");
   }
   if (!projectsLoaded) { el.innerHTML = '<div class="empty">Loading…</div>'; return; }
   if (!projects.length) { el.innerHTML = '<div class="empty">No projects yet. Create your first one above.</div>'; return; }
@@ -7124,16 +7173,16 @@ function renderProject(id) {
     view.innerHTML = `
       <a class="back" href="#/">← All projects</a>
       <div class="pj-head">
-        <div><h1>${esc(p.name.toUpperCase())}</h1>
-        <div class="sub" style="margin-top:10px">${esc(p.owner === email ? "your project" : "shared with you")} · song pool &amp; tracklist picker · target <span id="targetWrap">${targetHTML(p, r)}</span> · <span class="badge ${r}">${r}</span></div></div>
+        <div id="projCoverSlot"></div>
+        <div class="pj-info"><div class="pj-kick"><span class="badge ${r}">${r}</span> ${esc(p.owner === email ? "Your project" : "Shared with you")}</div>
+        <h1>${esc(p.name)}</h1>
+        <div class="sub">Target <span id="targetWrap">${targetHTML(p, r)}</span></div>
+        <div class="pj-acts"><button type="button" class="hot" id="pjPlay" disabled>▶ Play</button>${canEdit ? '<button type="button" id="pjUpload">Upload MP3s</button>' : ""}</div></div>
         <div class="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "falcon" : "pj-icon"}" aria-hidden="true" title="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Peregrine" : "Music"}">${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "🦅" : "🎵"}</div>
         <div class="stamp" id="pjStamp">LOADING</div>
       </div>
 
       <div id="traySlot"></div>
-
-      <div id="projCoverSlot"></div>
-      <div id="projectSongsSlot"></div>
 
       <section class="meters" aria-label="Pool meters">
         <div class="m"><label>Kept tracks</label><div class="v warn-t" id="mKeep">–</div><div class="h" id="mKeepH">Loading…</div>
@@ -7159,7 +7208,9 @@ function renderProject(id) {
         <thead><tr><th>#</th><th>Track</th><th>Producer(s)</th><th>Feature</th><th>BPM</th><th>Key</th><th>Length</th><th>Status</th><th>Pick</th><th>Splits</th><th></th></tr></thead>
         <tbody id="rows"><tr><td colspan="11" class="empty">Loading tracklist…</td></tr></tbody>
       </table></div>
-      <p class="note">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
+      <p class="note coltip">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
+
+      <div id="projectSongsSlot"></div>
 
       <section class="lower">
         <div class="card flush"><h2><span id="checkTitle">${esc(checklistTitleFor(p))}</span> <small id="checkScope"></small></h2><!-- v30.9.28: card sections are H2 under the project-name H1 --><div id="checklist"></div>
@@ -7182,8 +7233,8 @@ function renderProject(id) {
   paintTeam(id);
   paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray(); paintProjectSongs(); paintProjectCover(); wireTarget(p, r);
 }
-const COL_DEFAULTS = [44, 220, 180, 120, 70, 90, 86, 190, 150, 190, 64];
-const COL_KEY = "sp-track-cols-v5";
+const COL_DEFAULTS = [40, 200, 150, 96, 58, 72, 68, 150, 190, 130, 42];
+const COL_KEY = "sp-track-cols-v6"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
 function loadColWidths() {
   try { const v = JSON.parse(localStorage.getItem(COL_KEY) || "null"); return Array.isArray(v) && v.length === COL_DEFAULTS.length ? v : COL_DEFAULTS.slice(); }
   catch (_) { return COL_DEFAULTS.slice(); }
@@ -7221,15 +7272,15 @@ function wireProject(p) {
   routeSubs.push(onSnapshot(query(collection(db, "projects", id, "tracks"), orderBy("order")), snap => {
     pj.tracks = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => (a.order ?? 999) - (b.order ?? 999));
     maybeSeed(id);
-    paintTracks(); paintStats();
+    afterPress("tracks", () => { paintTracks(); paintStats(); });
   }, e => { $("#rows").innerHTML = `<tr><td colspan="11" class="empty">${esc(errText(e))}<br>Publish the new firestore.rules, then reload.</td></tr>`; }));
   routeSubs.push(onSnapshot(query(collection(db, "projects", id, "proposals"), where("status", "==", "pending")), snap => {
     pj.proposals = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => tsOf(a) - tsOf(b));
-    paintTray(); paintTracks();
+    afterPress("tray", paintTray); afterPress("tracks", () => { paintTracks(); paintStats(); });
   }, () => {}));
   routeSubs.push(onSnapshot(query(collection(db, "projects", id, "songs"), orderBy("createdAt", "asc")), snap => {
     pj.songs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-    paintProjectSongs(); paintTracks();
+    afterPress("songs", paintProjectSongs); afterPress("tracks", () => { paintTracks(); paintStats(); });
   }, () => {}));
   $("#filters").onclick = ev => {
     const b = ev.target.closest("button[data-f]"); if (!b) return;
@@ -7237,6 +7288,11 @@ function wireProject(p) {
     document.querySelectorAll("#filters button").forEach(x => x.classList.toggle("on", x.dataset.f === pj.filter));
     paintTracks();
   };
+  /* v31: Play starts the first track that has a file; Upload opens the same picker as the Song files card. */
+  const playBtn = $("#pjPlay");
+  if (playBtn) playBtn.onclick = () => { const b = $("#rows [data-playbtn]") || $("#songList [data-playbtn]"); if (b) b.click(); };
+  const heroUp = $("#pjUpload");
+  if (heroUp) heroUp.onclick = () => { const f = $("#songUploadFile"); if (f) f.click(); };
   const addBtn = $("#addSong");
   if (addBtn) addBtn.onclick = e => run(e.currentTarget, async () => { await addSongFlow(id); });
   $("#expCsv").onclick = () => downloadText(p.name.replace(/[^\w-]+/g,"-") + " song pool.csv", "text/csv", tracksTable().map(r => r.map(c => '"' + String(c).replace(/"/g,'""') + '"').join(",")).join("\n"));
@@ -7393,6 +7449,7 @@ function paintProjectSongs() {
          pj.songPick (trackId | "__none" | "all") and survives re-renders,
          so a snapshot repaint never resets your pick back to song #1. */
   if (pj.songPick === undefined) pj.songPick = "all";
+  const playBtn = $("#pjPlay"); if (playBtn) playBtn.disabled = !pj.songs.some(s => audioSrcOf(s));
   const attachedList = pj.songs.filter(s => s.trackId && trackById(s.trackId));
   const pick = pj.songPick;
   const trackOpts = pj.tracks.map(t => `<option value="${esc(t.id)}"${t.id === pick ? " selected" : ""}>${esc(t.t || "Untitled track")}</option>`).join("");
@@ -7405,9 +7462,9 @@ function paintProjectSongs() {
       <label style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink);display:flex;gap:8px;align-items:center">Show files for
         <select id="songAttachTrack" style="min-width:190px" aria-label="Show files for track">${pj.tracks.length ? `<option value="all"${pick === "all" ? " selected" : ""}>All tracks + unlinked (${pj.songs.length})</option>${trackOpts}<option value="__none"${pick === "__none" ? " selected" : ""}>Unlinked only (${orphans.length})</option>` : '<option value="all">(no tracks yet)</option>'}</select>
       </label>
-      ${canEdit ? `<button type="button" id="songUploadBtn" class="hot">♪ Upload song file</button>
-      <input type="file" id="songUploadFile" accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
-      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} · uploads attach to the track picked above (or stay unlinked).</span>` : ""}
+      ${canEdit ? `<button type="button" id="songUploadBtn" class="hot">Upload MP3s</button>
+      <input type="file" id="songUploadFile" multiple accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
+      <span class="note" style="margin:0">MP3 only, up to ${esc(fmtSize(SONG_MAX))} each. Pick several, or drop them anywhere on this page. ${r === "owner" ? "Files match tracks by name, and new names become new tracks." : "Files match tracks by name; the rest stay unlinked."}</span>` : ""}
     </div>
     <div id="songList" data-songlist>${visibleSongs.length ? visibleSongs.map(s => audioStripHTML(s, canEdit, s.id === focusId)).join("") : `<div class="empty">${canEdit ? "No song file for this pick yet — upload one above." : "No song files."}</div>`}</div>
   </div>`;
@@ -7416,37 +7473,80 @@ function paintProjectSongs() {
   const upBtn = slot.querySelector("#songUploadBtn"), upFile = slot.querySelector("#songUploadFile");
   if (upBtn && upFile) upBtn.onclick = () => upFile.click();
   if (upFile) upFile.onchange = async () => {
-    const f = upFile.files && upFile.files[0]; upFile.value = ""; if (!f) return;
-    const sel = slot.querySelector("#songAttachTrack");
-    const trackId = (sel && sel.value && sel.value !== "all" && sel.value !== "__none") ? sel.value : null;
-    const track = trackId ? trackById(trackId) : null;
-    await run(upBtn, async () => {
-      const prepared = await prepareSongFile(f, `projects/${p.id}/songs`, slot);
-      const title = (track && track.t) || prepared.fileName.replace(/\.[^.]+$/, "");
-      const { _file, ...cleanPrep } = prepared; const docData = { ...cleanPrep, title, trackId: trackId || null, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() };
-      /* v20: keep the picker exactly where the upload landed. */
-      pj.songPick = trackId || "__none";
-      if (hasEditRole(p)) {
-        await addDoc(collection(db, "projects", p.id, "songs"), docData);
-        toast(track ? `Attached to "${track.t}".` : "Song file added.");
-      } else {
-        await submitProposal(p, { type: "songfile", trackId: trackId || null, data: docData, summary: `Upload song file "${prepared.fileName}"${track ? ` to "${track.t}"` : ""}` });
-      }
-    });
+    const files = [...(upFile.files || [])]; upFile.value = "";
+    if (files.length) await run(upBtn, () => addSongFiles(p, files));
   };
   wireSongStripActions(slot, p, canEdit);
 }
+/* v31: one lane for the picker and drag-and-drop. With one track picked, a
+   single file goes on that track. Otherwise files match tracks by name, and
+   for the owner an unknown name becomes a new track with its length filled in. */
+const songKey = s => String(s || "").replace(/\.[^.]+$/, "").toLowerCase().replace(/[_\-\s]+/g, " ").replace(/^\d{1,2}[.)]? (?=\S)/, "").trim();
+function fileSeconds(file) {
+  return new Promise(res => {
+    const a = new Audio(), u = URL.createObjectURL(file);
+    const done = v => { clearTimeout(t); URL.revokeObjectURL(u); res(v); };
+    const t = setTimeout(() => done(0), 4000);
+    a.preload = "metadata"; a.onloadedmetadata = () => done(isFinite(a.duration) ? a.duration : 0); a.onerror = () => done(0); a.src = u;
+  });
+}
+let songUploadBusy = false;
+async function addSongFiles(p, files) {
+  if (songUploadBusy) { toast("Hold on — the last upload is still going.", true); return; }
+  songUploadBusy = true;
+  const owner = roleOf(p) === "owner", pick = pj.songPick, failed = []; let ok = 0;
+  const tracks = pj.id === p.id ? pj.tracks.slice() : [];
+  let order = tracks.reduce((m, t) => Math.max(m, t.order || 0), 0);
+  try {
+    for (const f of files) {
+      try {
+        const len = await fileSeconds(f);
+        const prepared = await prepareSongFile(f, `projects/${p.id}/songs`, null);
+        const name = prepared.fileName.replace(/\.[^.]+$/, "").replace(/_+/g, " ").trim();
+        let track = null;
+        if (pick && pick !== "all" && pick !== "__none" && files.length === 1) track = tracks.find(t => t.id === pick) || null;
+        else if (pick !== "__none") {
+          track = tracks.find(t => songKey(t.t) === songKey(name)) || null;
+          if (!track && owner) {
+            const fresh = { t: name.slice(0, 120), p: "", f: "", bpm: "", k: "", len: len ? fmt(len) : "", s: "Being made", pick: "Maybe", order: ++order };
+            const tRef = await addDoc(collection(db, "projects", p.id, "tracks"), { ...fresh, createdAt: serverTimestamp(), updatedBy: email });
+            track = { id: tRef.id, ...fresh }; tracks.push(track);
+          }
+        }
+        if (track && owner && len && !String(track.len || "").trim()) await updateDoc(doc(db, "projects", p.id, "tracks", track.id), { len: fmt(len), updatedBy: email, updatedAt: serverTimestamp() });
+        await addDoc(collection(db, "projects", p.id, "songs"), { ...prepared, title: (track && track.t) || name, trackId: track ? track.id : null, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
+        ok++;
+      } catch (e) { console.error(e); failed.push(errText(e)); }
+    }
+  } finally { songUploadBusy = false; }
+  if (failed.length) toast(`${ok} of ${files.length} uploaded. ${failed[0]}`, true);
+  else toast(ok === 1 ? "Song uploaded." : `${ok} songs uploaded.`);
+}
+/* Drop MP3s anywhere on a project page. */
+const dropProject = ev => {
+  if (![...((ev.dataTransfer && ev.dataTransfer.types) || [])].includes("Files")) return null;
+  const v = $("#view"), p = v && v.dataset.pid && parts()[0] === "p" ? curProject() : null;
+  return p && hasEditRole(p) ? p : null;
+};
+document.addEventListener("dragover", ev => { if (dropProject(ev)) { ev.preventDefault(); document.body.classList.add("dropping"); } });
+document.addEventListener("dragleave", ev => { if (!ev.relatedTarget) document.body.classList.remove("dropping"); });
+document.addEventListener("drop", ev => {
+  document.body.classList.remove("dropping");
+  const p = dropProject(ev); if (!p) return;
+  ev.preventDefault();
+  const files = [...ev.dataTransfer.files]; if (files.length) void addSongFiles(p, files);
+});
 function paintProjectCover() {
   const slot = $("#projCoverSlot"); if (!slot) return;
   const p = curProject(); if (!p) return;
   const canEdit = hasEditRole(p);
   slot.innerHTML = `<div class="projcover-edit">${coverHTML(p)}
-    <div class="grow" style="min-width:200px"><b>Project cover</b><div class="note" style="margin:2px 0 0">One cover for the whole project — shown here and in your project list.</div></div>
-    ${canEdit ? `<input type="text" id="projCoverUrl" placeholder="Cover image URL…" value="${esc(p.coverURL || "")}" style="flex:1;min-width:180px" aria-label="Project cover URL">
-      <input type="file" id="projCoverFile" accept="image/*" style="display:none" aria-label="Project cover file">
-      <button type="button" class="small" id="projCoverUpload">Upload image</button>
-      <button type="button" class="small hot" id="projCoverSave">Save cover</button>
-      ${p.coverURL ? `<button type="button" class="small danger" id="projCoverRemove">Remove cover</button>` : ""}` : ""}
+    ${canEdit ? `<input type="file" id="projCoverFile" accept="image/*" style="display:none" aria-label="Project cover file">
+      <button type="button" class="small" id="projCoverUpload">${p.coverURL ? "Change cover" : "Add cover"}</button>
+      <details class="cover-more"><summary>Use a link${p.coverURL ? " or remove" : ""}</summary>
+        <input type="text" id="projCoverUrl" placeholder="https://…" value="${esc(p.coverURL || "")}" aria-label="Project cover URL">
+        <button type="button" class="small hot" id="projCoverSave">Save cover</button>
+        ${p.coverURL ? `<button type="button" class="small danger" id="projCoverRemove">Remove cover</button>` : ""}</details>` : ""}
   </div>`;
   const up = slot.querySelector("#projCoverUpload"), fi = slot.querySelector("#projCoverFile");
   if (up && fi) up.onclick = () => fi.click();
@@ -7516,7 +7616,7 @@ function paintProjectCover() {
 function curProject() { return projects.find(x => x.id === pj.id); }
 function tracksTable() {
   const R = splitRulesFor(curProject());
-  const head = ['#','Track','Producer(s)','Feature','BPM','Key','Length','Status','Pick','mdnight %','Splits'];
+  const head = ['#','Track','Producer(s)','Feature','BPM','Key','Length','Status','Pick',R.artist + ' %','Splits'];
   return [head].concat(pj.tracks.map((r,i) => { const sp = splitsFor(r, R); return [i+1, r.t||"", r.p||"", r.f||"", r.bpm||"", r.k||"", r.len||"", r.s||"", r.pick||"", sp[R.artist] ?? "", Object.entries(sp).map(([n,v]) => n + " " + (+v.toFixed(1)) + "%").join("; ")]; }));
 }
 function downloadText(name, type, text) {
@@ -7527,6 +7627,10 @@ function paintTracks() {
   const tb = $("#rows"); if (!tb) return;
   const p = curProject(); if (!p) return;
   const r = roleOf(p), canEdit = r === "owner" || r === "admin" || r === "editor";
+  /* v31: a repaint keeps the cell you're typing in, with its text and cursor. */
+  const cell = document.activeElement && tb.contains(document.activeElement) && document.activeElement.matches("input[data-k]") ? document.activeElement : null;
+  const keep = cell && { id: cell.closest("tr").dataset.tid, k: cell.dataset.k, v: cell.value, dirty: !!cell.dataset.dirty || cell.value !== cell.defaultValue, a: cell.selectionStart, b: cell.selectionEnd };
+  const keepRow = keep && pj.tracks.find(t => t.id === keep.id);
   const pendingIds = new Set(pj.proposals.filter(x => x.trackId).map(x => x.trackId));
   if (!pj.tracks.length) {
     tb.innerHTML = `<tr><td colspan="11"><div class="empty">${"Pool is empty." /* v30.9.14: the PEREGRINE seed is gone, so there is no "loading the original pool" state anymore */}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
@@ -7535,6 +7639,7 @@ function paintTracks() {
     pj.tracks.forEach((row, i) => {
       if (pj.filter !== "all" && row.pick !== pj.filter) return;
       const tr = document.createElement("tr");
+      tr.dataset.tid = row.id;
       tr.className = (row.pick || "Maybe").toLowerCase() === "cut" ? "cutrow cut" : (row.pick || "").toLowerCase();
       if (pendingIds.has(row.id)) tr.classList.add("pendingprop");
       const rules = splitRulesFor(p);
@@ -7555,11 +7660,11 @@ function paintTracks() {
         <td style="width:76px"><input data-k="len" value="${esc(row.len)}" placeholder="m:ss" ${locked ? "disabled" : ""} aria-label="Length"></td>
         <td style="width:190px"><select data-k="s" ${locked ? "disabled" : ""} aria-label="Status">${STATUSES.map(s => `<option${s === row.s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></td>
         <td><div class="pick">${['Keep','Maybe','Cut'].map(pk => `<button class="${pk[0].toLowerCase()}${row.pick === pk ? " on" : ""}" data-pick="${pk}" ${locked ? "disabled" : ""}>${pk}</button>`).join("")}</div></td>
-        <td class="split" data-split>${Object.entries(sp).map(([n,v]) => n === 'mdnight' ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · ")}</td>
+        <td class="split" data-split>${Object.entries(sp).map(([n,v]) => n === rules.artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · ")}</td>
         <td>${pendingIds.has(row.id) ? '<span class="prowtag">approval</span>' : ""}${canEdit ? '<button class="del" title="Remove track">✕</button>' : ""}</td>`;
       tr.querySelectorAll("[data-k]").forEach(el => {
         el.addEventListener("input", () => { row[el.dataset.k] = el.value; paintStats(); const cell = tr.querySelector("[data-split]"); if (cell) { const s2 = splitsFor(row, splitRulesFor(p)); cell.innerHTML = Object.entries(s2).map(([n,v]) => n === splitRulesFor(p).artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · "); } });
-        el.addEventListener("change", () => saveTrackField(p, row, el.dataset.k, el.value));
+        el.addEventListener("change", () => { if (el.matches("input")) { el.defaultValue = el.value; delete el.dataset.dirty; } saveTrackField(p, row, el.dataset.k, el.value); });
       });
       tr.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => saveTrackField(p, row, "pick", b.dataset.pick));
       const delBtn = tr.querySelector(".del");
@@ -7567,6 +7672,14 @@ function paintTracks() {
       tb.appendChild(tr);
     });
     if (!tb.children.length) tb.innerHTML = `<tr><td colspan="11"><div class="empty">No ${esc(pj.filter)} tracks.</div></td></tr>`;
+  }
+  if (keepRow) {
+    const again = tb.querySelector(`tr[data-tid="${CSS.escape(keep.id)}"] [data-k="${keep.k}"]`);
+    if (again) {
+      again.focus({ preventScroll: true });
+      if (keep.dirty) { again.dataset.dirty = "1"; again.value = keep.v; keepRow[keep.k] = keep.v; again.addEventListener("blur", () => { if (again.isConnected && again.dataset.dirty && again.value === keep.v) saveTrackField(p, keepRow, keep.k, keep.v); }, { once: true }); }
+      try { again.setSelectionRange(keep.a, keep.b); } catch (_) {}
+    }
   }
   wirePlayer(tb); /* v19: wire the in-title play buttons to the bottom bar */
   const st = $("#pjStamp"); if (st) st.textContent = "SAVED " + pj.tracks.length + "/" + pj.tracks.length;
@@ -7685,7 +7798,8 @@ function paintStats() {
   const mk = $("#mKeep"); if (mk) mk.className = "v " + (n >= tLo && n <= tHi ? "ok-t" : n > tHi ? "bad-t" : "warn-t");
   set("mKeep", n);
   set("mKeepH", n < tLo ? `Need ${tLo-n}–${tHi-n} more to hit ${tLo}–${tHi}` : n > tHi ? `${n-tHi} over the max of ${tHi}` : `In the ${tLo}–${tHi} sweet spot`);
-  const bar = $("#mKeepBar"); if (bar) bar.style.width = Math.min(100, n/14*100) + "%";
+  const bar = $("#mKeepBar"); if (bar) bar.style.width = Math.min(100, n / (tHi + 2) * 100) + "%"; /* v31: scales to this project's target */
+  document.querySelectorAll("#mKeepBar ~ b").forEach((b, i) => { b.style.left = ((i ? tHi : tLo) / (tHi + 2) * 100) + "%"; });
   let known = 0, est = 0; kept.forEach(r => { const s = secs(r.len); if (s == null) est++; else known += s; });
   set("mLen", (est ? "~" : "") + fmt(known + est*AVG));
   set("mLenH", est ? `${est} without a length yet, estimated at 2:39 each` : "All lengths entered");
@@ -7897,6 +8011,7 @@ async function decideProposal(p, propId, approve) {
   const pr = pj.proposals.find(x => x.id === propId); if (!pr) return;
   try {
     if (approve) {
+      const d = pr.data || {}; /* v31: lyric approvals read d, which didn't exist */
       if (pr.type === "add") await addDoc(collection(db, "projects", p.id, "tracks"), { ...pr.data, createdAt: serverTimestamp(), updatedBy: pr.by });
       else if (pr.type === "edit" && pr.trackId) await updateDoc(doc(db, "projects", p.id, "tracks", pr.trackId), { ...pr.data, updatedBy: pr.by, updatedAt: serverTimestamp() });
       else if (pr.type === "delete" && pr.trackId) await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId));
@@ -7948,7 +8063,7 @@ function paintTeam(id) {
     const canTouch = canManage && m !== p.owner && !(mr === "admin" && r !== "owner");
     const roleCtl = canTouch
       ? `<select class="team-role-sel" data-rolesel="${esc(m)}" aria-label="Role for ${esc(nm)}">
-          <option value="admin"${mr === "admin" ? " selected" : ""}>Admin</option>
+          ${r === "owner" ? `<option value="admin"${mr === "admin" ? " selected" : ""}>Admin</option>` : ""}
           <option value="editor"${mr === "editor" ? " selected" : ""}>Editor</option>
           <option value="viewer"${mr === "viewer" ? " selected" : ""}>Viewer</option>
         </select>`
@@ -7965,7 +8080,7 @@ function paintTeam(id) {
   card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
     ${canManage ? `<form id="inviteF" class="inline" style="position:relative">
       <span class="invite-pick"><input id="inviteHandle" type="text" placeholder="Teammate’s @handle…" aria-label="Invite by @handle" autocomplete="off" spellcheck="false"><span id="inviteSug" class="suggest invite-sug" style="display:none"></span></span>
-      <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role"><option value="admin">Admin — editor + team + send in Messages</option><option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
+      <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role">${r === "owner" ? '<option value="admin">Admin — editor + team + send in Messages</option>' : ""}<option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
       <button class="hot">Invite</button></form>
       <p class="note">Invite by <b>@handle</b> — start typing theirs (e.g. <b>@henny</b>) and pick them from the list. Emails stay private and are never shown on the team. Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
     : `<p class="note">Only the owner or an admin can manage this team. Message them from Messages to ask for access.</p>`}`;
@@ -7979,7 +8094,7 @@ function paintTeam(id) {
     admins.delete(m); editors.delete(m);
     if (want === "admin") { admins.add(m); editors.add(m); }
     else if (want === "editor") { editors.add(m); }
-    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${nm || m} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
+    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${displayLabel(m, teamProfiles)} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
     catch (err) { toast(errText(err), true); }
   }));
   /* v30.8.13: Leave — a non-owner member removes ONLY themselves from
@@ -8212,7 +8327,7 @@ function renderMyProfilePage() {
       </div>
       <section class="meters pf-meters" aria-label="Profile stats">
         ${(!p.profileCompleteDismissed && comp.pct < 100) ? `<div class="m"><label>Profile complete</label><div class="v">${comp.pct}<span style="font-size:18px;color:var(--mute)">%</span></div><div class="h">${comp.done} of 6 fields filled</div><div class="bar"><i style="width:${comp.pct}%"></i></div></div>` : ""}
-        <div class="m"><label>Projects</label><div class="v">${myProjects}</div><div class="h">on your list</div></div>
+        <div class="m"><label>Projects</label><div class="v" data-myprojects>${projectsLoaded ? myProjects : "…"}</div><div class="h">on your list</div></div>
         <div class="m"><label>Singles</label><div class="v" id="pfSingleCount">—</div><div class="h">published by you</div></div>
         <div class="m"><label>Notes</label><div class="v" id="pfNoteCount">—</div><div class="h">owned by you</div></div>
         <div class="m"><label>Messages</label><div class="v" id="pfDmCount">—</div><div class="h">open conversations</div></div>
@@ -8457,7 +8572,7 @@ function wireProfileSections(target, opts = {}) {
     const sCi = document.querySelector("[data-single-coverimg]");
     const showC = u => { if (sCi) { sCi.src = u || ""; sCi.style.display = u ? "" : "none"; } };
     if (sFile) sFile.onchange = async () => { const f = sFile.files && sFile.files[0]; if (!f) return;
-      try { sData = await prepareSongFile(f, `users/${email.replace(/[^a-z0-9@.]/gi, "_")}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${prevPlayerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
+      try { sData = await prepareSongFile(f, `users/${myPathSeg()}/singles`, document.querySelector("[data-singlebox]") || document.body); if (sPrev) { sPrev.innerHTML = `${prevPlayerHTML(sData, { src: audioSrcOf(sData) || URL.createObjectURL(f), title: sData.fileName })}<div class="note">${esc(sData.fileName)} · ${esc(fmtSize(sData.fileSize))}</div>`; wirePlayer(sPrev); } }
       catch (err) { toast(err.message || String(err), true); sFile.value = ""; sData = null; } };
     if (sCf) sCf.onchange = async () => { const f = sCf.files && sCf.files[0]; if (!f) return;
       try { sCover = await prepareCover(f); if (sCu) sCu.value = ""; showC(coverPreviewUrl(sCover)); } catch (err) { toast(err.message || String(err), true); } };
@@ -8468,7 +8583,7 @@ function wireProfileSections(target, opts = {}) {
         if (!sData) throw new Error("Choose an audio file first.");
         const title = ((sTitle && sTitle.value) || "").trim().slice(0, 120) || sData.fileName.replace(/\.[^.]+$/, "");
         const cover = sCover || safeUrl(sCu ? sCu.value.trim() : "");
-        const coverUrl = (sCover && typeof sCover === "object") ? await uploadCover(sCover, `covers/singles/${email.replace(/[^a-z0-9@.]/gi, "_")}`) : cover;
+        const coverUrl = (sCover && typeof sCover === "object") ? await uploadCover(sCover, `covers/singles/${myPathSeg()}`) : cover;
         /* v26: single + post written as ONE linked pair (singleId/postId), so
            deleting either removes both — and the Storage file with them. */
         const sRef = await addDoc(collection(db, "users", email, "singles"), {
@@ -8634,9 +8749,11 @@ function renderMessages(openWith = null) {
       </div>
       <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
     </div>`;
+  let chatFor = null; /* v31: who the open chat box was built for */
   let threads = [], active = openWith && !isSelfDm(openWith) ? String(openWith).toLowerCase() : null, profiles = {};
   loadProfiles().then(m => { profiles = m; paintThreads(); if (active) paintChat(); });
   const paintThreads = () => {
+    repaintThreads = paintThreads;
     const el = $("#threads"); if (!el) return;
     el.innerHTML = threads.length ? threads.map(t => {
       const parts = t.participants || [];
@@ -8663,15 +8780,11 @@ function renderMessages(openWith = null) {
     threads = snap.docs.map(d => d.data()).filter(t => { const ps = t.participants || []; const o = ps.find(x => dmKey(x) !== dmKey(email)) || ps[0]; return o && !dmIsHidden(o, t); }).sort((a, b) => ((b.updatedAt && b.updatedAt.toMillis ? b.updatedAt.toMillis() : 0) - (a.updatedAt && a.updatedAt.toMillis ? a.updatedAt.toMillis() : 0)) || (tsOf(b) - tsOf(a)));
     paintThreads();
     recountDmBadge();
-    /* v30.9.29 typing-focus fix: a threads refresh must NOT rebuild the open
-       chat while I'm typing in it. My own typing stamps flip the DM doc, the
-       snapshot fires, and the old code repainted — destroying #chatTxt mid-
-       keystroke ("starts typing, glitches out, nothing typed"). The thread
-       rows (with the typing label) still repaint; only the chat body is
-       held back. Typing-bubble expiry runs on its own interval. */
-    const chatTxt30929 = $("#chatTxt");
-    const iAmTyping30929 = !!(chatTxt30929 && document.activeElement === chatTxt30929 && chatTxt30929.value.length);
-    if (active && !iAmTyping30929) paintChat(false);
+    /* v31: a thread refresh never rebuilds the chat that is already open.
+       Messages, typing and presence have their own listeners. Rebuilding
+       here is what swallowed clicks on Send: leaving the text box wrote a
+       typing stamp, which came straight back and replaced the button. */
+    if (active && chatFor !== active) paintChat();
   }, err => { const el = $("#threads"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; }));
   /* v30.8 Batch 1: message people by @handle (email no longer the lookup).
      Suggestions come from the loaded directory and exclude yourself. */
@@ -8716,6 +8829,8 @@ function renderMessages(openWith = null) {
     if (isSelfDm(active)) { box.innerHTML = '<div class="empty" style="padding:24px">You can\'t message yourself.</div>'; return; }
     markDmRead(active, dmUpdatedMs((threads || []).find(t => (t.participants || []).includes(active))));
     const id = dmId(email, active);
+    const keepText = chatFor === active && $("#chatTxt") ? $("#chatTxt").value : "";
+    chatFor = active;
     /* Batch 1: only projects you own or admin can be sent in DMs. */
     const mine = projects.filter(p => canShareInDm(p));
     const otherName = displayLabel(active, profiles);
@@ -8735,8 +8850,9 @@ function renderMessages(openWith = null) {
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
         <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)">📎</button>
         <span id="attachName" class="attach-name"></span>
-        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(handleOf(active, profiles))}…" aria-label="Message" autocomplete="off"><button class="hot">Send</button>
+        <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(handleOf(active, profiles))}…" aria-label="Message" autocomplete="off"><button type="submit" class="hot">Send</button>
       </form>`;
+    if (keepText) $("#chatTxt").value = keepText;
     if (chatUnsub) { chatUnsub(); chatUnsub = null; }
     chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
       const el = $("#msgs"); if (!el) return;
@@ -8867,7 +8983,8 @@ function renderMessages(openWith = null) {
           /* Sending a note flips it to shared-with-them (the DM card links to
              #/notes/<id>, which only opens for owner/public/sharedWith) —
              drafts get published as shared, matching the Notes share panel. */
-          if (!(n.visibility === "shared" && n.sharedWith === active)) {
+          /* v31: a public note is already readable; flipping it to shared un-published it for everyone else. */
+          if (n.visibility !== "public" && !(n.visibility === "shared" && n.sharedWith === active)) {
             await updateDoc(doc(db, "notes", n.id), { visibility: "shared", sharedWith: active, updatedAt: serverTimestamp() });
             n.visibility = "shared"; n.sharedWith = active;
           }
@@ -8916,8 +9033,10 @@ function renderMessages(openWith = null) {
           });
         } else {
           try { pushTyping30928(false); } catch (_) {}
-          await sendDm(id, { type: "text", text: txt });
+          /* v31: clear first so a fast second message isn't wiped; put it back if sending fails. */
           const ct = $("#chatTxt"); if (ct) ct.value = "";
+          try { await sendDm(id, { type: "text", text: txt }); }
+          catch (e) { if (ct && !ct.value) ct.value = txt; throw e; }
         }
       } catch (err) { toast(err.message || errText(err), true); }
     }); };
@@ -8955,7 +9074,7 @@ function renderMessages(openWith = null) {
     const savedThread = threads.find(x => (x.participants || []).some(p => dmKey(p) === dmKey(t))) || null;
     threads = threads.filter(x => !(x.participants || []).some(p => dmKey(p) === dmKey(t)));
     if (active === t) {
-      active = null;
+      active = null; chatFor = null;
       if (chatUnsub) { try { chatUnsub(); } catch (_) {} chatUnsub = null; }
       const box = $("#chatbox");
       if (box) box.innerHTML = '<div class="empty" style="padding:24px">Conversation deleted.<br>Pick another conversation on the left.</div>';
@@ -9297,7 +9416,7 @@ function renderNotes(openId = null) {
     panel.innerHTML = `
       <div class="sharepanel">
         <div class="sharepanel-h">SHARE THIS NOTE</div>
-        ${shared ? `<div class="share-now">${avatarFor(n.sharedWith, noteProfiles)}<div class="grow"><b>${esc((who && who.displayName) || n.sharedWith)}${verifiedTick(who)}</b><small>${esc(n.sharedWith)}</small></div>
+        ${shared ? `<div class="share-now">${avatarFor(n.sharedWith, noteProfiles)}<div class="grow"><b>${esc((who && who.displayName) || handleOf(n.sharedWith, noteProfiles))}${verifiedTick(who)}</b><small>${esc(handleOf(n.sharedWith, noteProfiles))}</small></div>
           <button type="button" class="small danger" data-unshare>Unshare</button></div>
           <p class="note" style="margin-top:8px">Shared only with them. To change who sees it, unshare first, then share with someone else.</p>`
           : n.visibility === "public" ? `<p class="note" style="margin-top:0">This note is <b>public</b> \u2014 every approved member can see it. Sharing with one person makes it private to just them.</p>`
@@ -9326,7 +9445,7 @@ function renderNotes(openId = null) {
       if (!/^\S+@\S+\.\S+$/.test(target)) return setMsg("That doesn't look like an email yet \u2014 pick a person or type a full email.");
       if (target === email) return setMsg("That's you \u2014 this note is already yours.");
       setMsg("");
-      const ok = await setNoteSharing(n.id, { visibility: "shared", sharedWith: target }, `Shared with ${target}. They'll see it under "Shared with me".`);
+      const ok = await setNoteSharing(n.id, { visibility: "shared", sharedWith: target }, `Shared with ${handleOf(target, noteProfiles)}. They'll see it under "Shared with me".`);
       if (!ok) setMsg("Couldn't save the share. Check your connection and try again.");
       closeSharePanel(n.id);
     };

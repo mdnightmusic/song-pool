@@ -82,6 +82,7 @@ service cloud.firestore {
         && newMembers.hasAll(oldAdmins)
         && newMembers.hasAll(newEditors)
         && newMembers.hasAll(newAdmins)
+        && newMembers.hasAll([proj(pid).owner]) // v31.0.0: nobody can remove the owner
         && request.resource.data.owner == proj(pid).owner;
     }
 
@@ -399,7 +400,7 @@ service cloud.firestore {
         && request.resource.data.authorEmail.lower() == me().lower()
         && request.resource.data.kind in ["thought", "project", "song", "reshare"]
         && request.resource.data.get("likes", []).size() == 0;
-      // v31: three tight update lanes instead of one open one.
+      // v31: four tight update lanes instead of one open one.
       allow update: if approved() && (
         // Like / unlike: likes changes by exactly your own email.
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["likes"])
@@ -420,6 +421,11 @@ service cloud.firestore {
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["createdAt"])
           && resource.data.authorEmail.lower() == me().lower()
           && resource.data.get("createdAt", null) == null)
+        // v31.0.0: the author can save timed lyrics on their own song post.
+        || (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["lyrics", "lyricsText", "lyricsUpdatedAt", "lyricsUpdatedBy"])
+          && resource.data.authorEmail.lower() == me().lower()
+          && resource.data.kind == "song")
       );
       allow delete: if approved()
         && (resource.data.authorEmail.lower() == me().lower()

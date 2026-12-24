@@ -1,3 +1,16 @@
+# SONG POOL v31.0.0 - setup & update
+
+**What to do, in this order:**
+1. Firebase console -> Firestore Database -> Rules: paste all of `firestore.rules`, Publish.
+2. Firebase console -> Storage -> Rules: paste all of `storage.rules`, Publish.
+3. Upload all 7 files to `mdnightmusic/song-pool`, then hard-refresh with Ctrl+Shift+R.
+
+**Rule changes:** authors can upload photos/videos to `posts/{author}/thought-media` (50 MB) and save timed lyrics on their own song posts; nobody can remove a project's owner from its team. Until the rules are published, video posts and those lyric saves are still refused.
+
+**What changed:** batch and drag-and-drop MP3 upload, new project header, phone layout, and the bug fixes listed in What's New inside the app.
+
+**Test:** drop two MP3s on a project; type in a chat and click Send straight away; mute someone and reload; attach a video to a thought; open a project on your phone.
+
 # SONG POOL v30.9.29 - setup & update
 
 **What's new in v30.9.29 (friends count tells the truth, DM confirm on top, Ember replies fast):**
