@@ -164,14 +164,14 @@ service cloud.firestore {
     // Bounds what a non-owner team update may do (set algebra).
     function roleSetsBounded(pid) {
       let newAdmins = request.resource.data.get("admins", []);
-      let oldAdmins = proj(pid).get("admins", []);
+      let oldAdmins = resource.data.get("admins", []);
       let newMembers = request.resource.data.get("members", []);
       let newEditors = request.resource.data.get("editors", []);
       return newAdmins.hasAll(oldAdmins)
         && newMembers.hasAll(oldAdmins)
         && newMembers.hasAll(newEditors)
         && newMembers.hasAll(newAdmins)
-        && newMembers.hasAll([proj(pid).owner]) // v31.0.0: nobody can remove the owner
+        && newMembers.hasAll([resource.data.owner]) // v31.0.0: nobody can remove the owner
         && request.resource.data.owner == proj(pid).owner;
     }
 
@@ -198,6 +198,23 @@ service cloud.firestore {
       allow delete: if isAdmin();
       // Deleting your account takes you off the list. A ban stays on it.
       allow delete: if approved() && em == mail();
+    }
+
+    // ---- splitInvites/{token}: a link that lets one person see and agree to their
+    // share of one song. Knowing the long random token is what lets you open it.
+    match /splitInvites/{tok} {
+      allow get: if approved();
+      allow list: if approved() && resource.data.by == me();
+      allow create: if isProjectOwner(request.resource.data.pid)
+        && tok.matches("[a-z0-9]{24,80}")
+        && request.resource.data.keys().hasOnly(["by", "pid", "tid", "key", "name", "title", "from", "v", "claimedBy", "at"])
+        && request.resource.data.by == me() && request.resource.data.claimedBy == ""
+        && request.resource.data.name.size() <= 80 && request.resource.data.title.size() <= 120 && request.resource.data.from.size() <= 100;
+      allow update: if approved() && (
+        (resource.data.by == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["v"]))
+        || (resource.data.by != me() && resource.data.claimedBy == "" && request.resource.data.claimedBy == me()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["claimedBy"])));
+      allow delete: if approved() && resource.data.by == me();
     }
 
     // ---- access_requests/{email} -------------------------------------------
@@ -482,43 +499,122 @@ service cloud.firestore {
       allow create: if approved()
         && request.resource.data.owner == me()
         && request.resource.data.members == [me()]; // v31.2.1: start alone, then invite
-      allow update: if (isProjectOwner(pid)
+      // v31.8.0: who I am is worked out once and handed round. Doing it afresh in
+      // every line came close to the most steps Firebase allows for one request.
+      allow update: if approved() && projectChange(pid, me());
+      function projectChange(pid, m) {
+        let touched = request.resource.data.diff(resource.data).affectedKeys();
+        return (resource.data.owner == m && nobodyAdded() && !touched.hasAny(["owner"]))
+          || (!(m in resource.data.members) && (joining(pid) || declining()))
+          || (m in resource.data.get("admins", []) && resource.data.owner != m
             && nobodyAdded()
-            && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
-          || (approved() && !(me() in resource.data.members) && (joining(pid) || declining()))
-          || (isProjectAdmin(pid)
-            && !isProjectOwner(pid)
-            && nobodyAdded()
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(["members", "editors", "admins", "invited"])
-            && proj(pid).get("admins", []).hasAll(request.resource.data.get("admins", []))
+            && touched.hasOnly(["members", "editors", "admins", "invited"])
+            && resource.data.get("admins", []).hasAll(request.resource.data.get("admins", []))
             && roleSetsBounded(pid))
-          || (isProjectMember(pid)
-            && proj(pid).owner != me()
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(["members", "editors", "admins"])
-            && proj(pid).members.hasAll(request.resource.data.get("members", []))
-            && !(me() in request.resource.data.get("members", []))
-            && request.resource.data.get("members", []).size() == proj(pid).members.size() - 1
-            && proj(pid).get("editors", []).hasAll(request.resource.data.get("editors", []))
-            && !(me() in request.resource.data.get("editors", []))
-            && request.resource.data.get("editors", []).size()
-                 == proj(pid).get("editors", []).size()
-                    - ((me() in proj(pid).get("editors", [])) ? 1 : 0)
-            && proj(pid).get("admins", []).hasAll(request.resource.data.get("admins", []))
-            && !(me() in request.resource.data.get("admins", []))
-            && request.resource.data.get("admins", []).size()
-                 == proj(pid).get("admins", []).size()
-                    - ((me() in proj(pid).get("admins", [])) ? 1 : 0)
+          || (m in resource.data.members && resource.data.owner != m
+            && touched.hasOnly(["members", "editors", "admins"])
+            && lessMe(resource.data.members, request.resource.data.get("members", []), m)
+            && lessMe(resource.data.get("editors", []), request.resource.data.get("editors", []), m)
+            && lessMe(resource.data.get("admins", []), request.resource.data.get("admins", []), m)
             && request.resource.data.get("members", []).hasAll(request.resource.data.get("editors", []))
             && request.resource.data.get("members", []).hasAll(request.resource.data.get("admins", []))
             && request.resource.data.get("editors", []).hasAll(request.resource.data.get("admins", [])));
+      }
+      // Leaving: the same list with my name taken off, and nothing else different.
+      function lessMe(before, after, m) {
+        return before.hasAll(after) && !(m in after)
+          && after.size() == before.size() - ((m in before) ? 1 : 0);
+      }
       allow delete: if isProjectOwner(pid);
 
       // Live tracklist — only the owner writes directly.
       match /tracks/{tid} {
         allow read: if isProjectMember(pid);
         allow create, update, delete: if isProjectOwner(pid);
+
+        // ---- v31.8.0: the song page ----
+        // One vote each. Only you and the owner can read it; everyone else on the
+        // project sees totals, which have to move with the vote in the same write.
+        function was(p) { return exists(p) ? get(p).data.v : ""; }
+        function willBe(p) { return existsAfter(p) ? getAfter(p).data.v : ""; }
+        function step(a, b, k) { return (b == k ? 1 : 0) - (a == k ? 1 : 0); }
+        function count(p, k) { return exists(p) ? get(p).data[k] : 0; }
+        function tallyFits(a, b, t) {
+          return getAfter(t).data.Keep == count(t, "Keep") + step(a, b, "Keep")
+            && getAfter(t).data.Maybe == count(t, "Maybe") + step(a, b, "Maybe")
+            && getAfter(t).data.Cut == count(t, "Cut") + step(a, b, "Cut");
+        }
+        function voteMoves() {
+          let mine = /databases/$(database)/documents/projects/$(pid)/tracks/$(tid)/votes/$(me());
+          return tallyFits(was(mine), willBe(mine), /databases/$(database)/documents/projects/$(pid)/tracks/$(tid)/tally/now);
+        }
+        match /votes/{who} {
+          allow read: if isProjectMember(pid) && (who == me() || isProjectOwner(pid));
+          allow create, update: if isProjectMember(pid) && who == me()
+            && request.resource.data.keys().hasOnly(["v", "at"])
+            && request.resource.data.v in ["Keep", "Maybe", "Cut"]
+            && request.resource.data.at == request.time
+            && voteMoves();
+          allow delete: if isProjectOwner(pid) || (isProjectMember(pid) && who == me() && voteMoves());
+        }
+        match /tally/now {
+          allow read: if isProjectMember(pid);
+          allow create, update: if isProjectMember(pid)
+            && request.resource.data.keys().hasOnly(["Keep", "Maybe", "Cut"])
+            && voteMoves();
+          allow delete: if isProjectOwner(pid);
+        }
+        // Someone credited who isn't on the project: only through a link the owner sent them.
+        function writerKey() {
+          return get(/databases/$(database)/documents/projects/$(pid)/tracks/$(tid)/writers/$(me())).data.key;
+        }
+        function isCredited(people) {
+          return exists(/databases/$(database)/documents/projects/$(pid)/tracks/$(tid)/writers/$(me())) && writerKey() in people;
+        }
+        match /writers/{who} {
+          allow read: if approved() && (who == me() || isProjectOwner(pid));
+          allow create: if approved() && who == me()
+            && request.resource.data.keys().hasOnly(["key", "tok", "at"])
+            && getAfter(/databases/$(database)/documents/splitInvites/$(request.resource.data.tok)).data.claimedBy == me()
+            && get(/databases/$(database)/documents/splitInvites/$(request.resource.data.tok)).data.pid == pid
+            && get(/databases/$(database)/documents/splitInvites/$(request.resource.data.tok)).data.tid == tid
+            && get(/databases/$(database)/documents/splitInvites/$(request.resource.data.tok)).data.key == request.resource.data.key;
+          allow delete: if isProjectOwner(pid);
+        }
+        // Split sheets are never edited. A change is the next number, with no agreements on it.
+        match /splits/{n} {
+          allow get: if isProjectMember(pid) || (approved() && isCredited(resource.data.people));
+          allow list: if isProjectMember(pid);
+          allow create: if isProjectOwner(pid)
+            && request.resource.data.keys().hasOnly(["n", "people", "total", "by", "at"])
+            && request.resource.data.n is int && n == string(request.resource.data.n)
+            && request.resource.data.n == get(/databases/$(database)/documents/projects/$(pid)/tracks/$(tid)).data.get("splitV", 0) + 1
+            && getAfter(/databases/$(database)/documents/projects/$(pid)/tracks/$(tid)).data.splitV == request.resource.data.n
+            && request.resource.data.people is map && request.resource.data.total == 100
+            && request.resource.data.by == me() && request.resource.data.at == request.time;
+          allow delete: if isProjectOwner(pid);
+          function sheet() { return get(/databases/$(database)/documents/projects/$(pid)/tracks/$(tid)/splits/$(n)).data; }
+          match /agreed/{key} {
+            allow read: if isProjectMember(pid) || (approved() && isCredited(sheet().people));
+            allow create: if approved()
+              && request.resource.data.keys().hasOnly(["by", "share", "at"])
+              && request.resource.data.by == me() && request.resource.data.at == request.time
+              && request.resource.data.share == sheet().people[key].share
+              && get(/databases/$(database)/documents/projects/$(pid)/tracks/$(tid)).data.splitV == sheet().n
+              && ((sheet().people[key].who == me() && isProjectMember(pid))
+                || (sheet().people[key].who == "" && isCredited(sheet().people) && writerKey() == key));
+            allow delete: if isProjectOwner(pid);
+          }
+        }
+        // What happened. Nobody edits it.
+        match /log/{lid} {
+          allow read: if isProjectMember(pid);
+          allow create: if isProjectMember(pid)
+            && request.resource.data.keys().hasOnly(["by", "text", "at"])
+            && request.resource.data.by == me() && request.resource.data.at == request.time
+            && request.resource.data.text is string && request.resource.data.text.size() <= 200;
+          allow delete: if isProjectOwner(pid);
+        }
       }
 
       // Editor suggestions waiting for the owner's approval.

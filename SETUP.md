@@ -1,3 +1,7 @@
+# SONG POOL v31.8.0 - A page for every song
+
+**Rules:** publish `firestore.rules` BEFORE uploading the site. `storage.rules` has not changed.
+
 # SONG POOL v31.7.0 - Emails stay private
 
 New accounts get a private ID. Existing accounts keep working exactly as they are.

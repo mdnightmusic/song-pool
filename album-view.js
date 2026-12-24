@@ -14,7 +14,7 @@ const longTime = s => { const h = Math.floor(s / 3600), m = Math.round(s % 3600 
    Gives back the running order of what can be played: [{ id: songId, n: number on the record }]. */
 export function paintAlbum(box, ctx) {
   const { project: p, esc } = ctx, list = albumTracks(ctx.tracks);
-  const rows = list.map(t => { const song = ctx.songs.find(s => s.trackId === t.id && ctx.srcOf(s)); return { id: t.id, title: t.t || "Untitled", feat: String(t.f || "").trim(), by: String(t.p || "").trim(), len: secs(t.len) ? String(t.len).trim() : "", song }; });
+  const rows = list.map(t => { const own = ctx.songs.filter(s => s.trackId === t.id && ctx.srcOf(s)), song = own.find(s => s.id === t.cur) || own.at(-1); return { id: t.id, title: t.t || "Untitled", feat: String(t.f || "").trim(), by: String(t.p || "").trim(), len: secs(t.len) ? String(t.len).trim() : "", song }; });
   if (!ctx.tracks.length) ctx.songs.forEach(s => { if (ctx.srcOf(s)) rows.push({ id: s.id, title: ctx.titleOf(s), feat: "", by: "", len: "", song: s }); });
   const total = rows.reduce((n, r) => n + secs(r.len), 0), ready = rows.filter(r => r.song).length;
   const year = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().getFullYear() : "";
@@ -23,7 +23,7 @@ export function paintAlbum(box, ctx) {
       <div class="al-info"><h1>${esc(p.name)}</h1><p class="al-by">${esc(ctx.artist)}</p><p class="al-facts">${esc(facts)}</p>
         <div class="al-acts"><button type="button" class="hot" data-alplay ${ready ? "" : "disabled"}>${ctx.icons.play}Play</button><button type="button" data-alshuffle ${ready ? "" : "disabled"}>${ctx.icons.shuffle}Shuffle</button></div></div></div>
     ${rows.length ? `<ol class="al-list">${rows.map((r, i) => `<li class="al-row${r.song ? "" : " off"}" data-id="${esc(r.id)}"><span class="al-n"><span>${i + 1}</span>${r.song ? ctx.playButton(r.song, r.title) : ""}</span>
-      <span class="al-t"><b>${esc(r.title)}</b>${r.feat || r.by ? `<small>${esc([r.by, r.feat && "feat. " + r.feat].filter(Boolean).join(" · "))}</small>` : ""}</span><span class="al-len">${r.song ? esc(r.len) : "No audio yet"}</span></li>`).join("")}</ol>`
+      <span class="al-t">${ctx.pageOf && ctx.tracks.length ? `<b><a href="${esc(ctx.pageOf(r.id))}">${esc(r.title)}</a></b>` : `<b>${esc(r.title)}</b>`}${r.feat || r.by ? `<small>${esc([r.by, r.feat && "feat. " + r.feat].filter(Boolean).join(" · "))}</small>` : ""}</span><span class="al-len">${r.song ? esc(r.len) : "No audio yet"}</span></li>`).join("")}</ol>`
       : `<p class="al-none">${ctx.canEdit ? "No tracks yet. Switch to Details to add some." : "No tracks yet."}</p>`}`;
   const order = rows.map((r, i) => r.song && { id: r.song.id, n: i + 1 }).filter(Boolean);
   if (box.dataset.html === html) return order; /* nothing changed: leave the page, focus and playing state alone */
@@ -32,7 +32,7 @@ export function paintAlbum(box, ctx) {
   box.querySelector("[data-alplay]").onclick = () => { const b = buttons(); ctx.play(b.find(x => x.closest(".al-row").classList.contains("now")) || b[0]); };
   box.querySelector("[data-alshuffle]").onclick = () => ctx.shuffle(buttons());
   const ol = box.querySelector(".al-list");
-  if (ol) ol.onclick = e => { if (e.target.closest("button") || String(getSelection() || "")) return; const row = e.target.closest(".al-row"), b = row && row.querySelector("[data-playbtn]"); if (b) b.click(); };
+  if (ol) ol.onclick = e => { if (e.target.closest("button,a") || String(getSelection() || "")) return; const row = e.target.closest(".al-row"), b = row && row.querySelector("[data-playbtn]"); if (b) b.click(); };
   ctx.wire(box);
   return order;
 }
