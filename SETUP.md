@@ -1,3 +1,9 @@
+# SONG POOL v31.7.0 - Emails stay private
+
+New accounts get a private ID. Existing accounts keep working exactly as they are.
+
+**Rules:** publish `firestore.rules` AND `storage.rules` BEFORE uploading the site.
+
 # SONG POOL v31.6.0 - Safer Song Pool
 
 Report, reserved handles, account deletion.

@@ -39,15 +39,23 @@ service cloud.firestore {
     function signedIn() {
       return request.auth != null && request.auth.token.email != null;
     }
+    // My sign-in address. Only used for the allowlist and access requests.
+    function mail() {
+      return request.auth.token.email.lower();
+    }
+    // Who I am everywhere else. v31.7.0: a private id from my allowlist entry,
+    // so nobody has to see an email. No id there yet: my address, as before.
     function me() {
-      return request.auth.token.email.lower(); // the app files everyone under a lower-case email
+      return exists(/databases/$(database)/documents/allowlist/$(mail()))
+        ? get(/databases/$(database)/documents/allowlist/$(mail())).data.get("id", mail())
+        : mail();
     }
     function isSiteOwner() {
-      return signedIn() && me() == "mdnightmusic@gmail.com";
+      return signedIn() && mail() == "mdnightmusic@gmail.com";
     }
     function allowEntry() {
-      return exists(/databases/$(database)/documents/allowlist/$(me()))
-        && get(/databases/$(database)/documents/allowlist/$(me())).data.get("banned", false) != true;
+      return exists(/databases/$(database)/documents/allowlist/$(mail()))
+        && get(/databases/$(database)/documents/allowlist/$(mail())).data.get("banned", false) != true;
     }
     function approved() {
       return signedIn() && (isSiteOwner() || allowEntry());
@@ -55,21 +63,28 @@ service cloud.firestore {
     function isAdmin() {
       return isSiteOwner()
         || (allowEntry()
-            && get(/databases/$(database)/documents/allowlist/$(me())).data.role == "admin");
+            && get(/databases/$(database)/documents/allowlist/$(mail())).data.role == "admin");
     }
 
     // ---- helpers for two people --------------------------------------------
-    // True unless that person's profile lists me in their blocks map.
-    function notBlockedBy(other) {
-      return !exists(/databases/$(database)/documents/users/$(other))
-        || get(/databases/$(database)/documents/users/$(other)).data.get("blocks", {}).get(me(), false) != true;
+    // Someone's blocks, mutes and alert settings. v31.7.0: in their own private
+    // spot, where only they can read them. Older profiles still carry them.
+    function listsOf(other) {
+      return exists(/databases/$(database)/documents/users/$(other)/private/lists)
+        ? get(/databases/$(database)/documents/users/$(other)/private/lists).data
+        : exists(/databases/$(database)/documents/users/$(other))
+          ? get(/databases/$(database)/documents/users/$(other)).data : {};
     }
-    // True if that person wants this kind of alert from me. All four lists are
-    // on their own profile: blocks, notifyMuted, notifyPrefs (kinds switched
+    // True unless that person has blocked me.
+    function notBlockedBy(other) {
+      return listsOf(other).get("blocks", {}).get(me(), false) != true;
+    }
+    // True if that person wants this kind of alert from me. Four lists: blocks, notifyMuted, notifyPrefs (kinds switched
     // off) and notifyOff (people whose posts they don't want alerts for).
     function wantsAlert(other, type) {
-      let p = get(/databases/$(database)/documents/users/$(other)).data;
-      return p.get("blocks", {}).get(me(), false) != true
+      let p = listsOf(other);
+      return exists(/databases/$(database)/documents/users/$(other))
+        && p.get("blocks", {}).get(me(), false) != true
         && p.get("notifyMuted", {}).get(me(), false) != true
         && p.get("notifyPrefs", {}).get(type, true) != false
         && (type != "posts" || p.get("notifyOff", {}).get(me(), false) != true);
@@ -85,7 +100,7 @@ service cloud.firestore {
     }
     // Ember, the built-in AI account, is friends with everyone automatically.
     function isEmber(em) {
-      return em == "testwebdesigner2026@gmail.com";
+      return em in ["testwebdesigner2026@gmail.com", "u-ember"];
     }
 
     // ---- helpers for a project -------------------------------------------
@@ -162,26 +177,35 @@ service cloud.firestore {
 
     // ---- allowlist/{email} -------------------------------------------------
     match /allowlist/{em} {
-      // v30.9.19: approved viewers may READ the allowlist so profile ADMIN tags
-      // render correctly on other people's screens (writes stay admin-only).
-      allow read: if approved();
-      allow get: if signedIn() && em == me();
-      allow list: if isAdmin();
-      allow create: if (isAdmin() && request.resource.data.email == em)
-        || (isSiteOwner() && em == me()
-            && request.resource.data.email == me()
-            && request.resource.data.role == "admin");
-      allow update, delete: if isAdmin();
+      // v31.7.0: it holds emails, so only admins see it all. You see your own entry.
+      allow get: if signedIn() && em == mail();
+      allow read: if isAdmin();
+      // An id has to be new: giving someone another person's id would make them that person.
+      function freshId() {
+        return request.resource.data.id is string
+          && request.resource.data.id.matches("u-[a-z0-9]{20}")
+          && !exists(/databases/$(database)/documents/users/$(request.resource.data.id));
+      }
+      allow create: if (isAdmin() && request.resource.data.email == em
+            && (!("id" in request.resource.data) || freshId()))
+        || (isSiteOwner() && em == mail()
+            && request.resource.data.email == mail()
+            && request.resource.data.role == "admin"
+            && !("id" in request.resource.data));
+      allow update: if isAdmin()
+        && request.resource.data.get("id", "") == resource.data.get("id", "")
+        && request.resource.data.email == resource.data.email;
+      allow delete: if isAdmin();
       // Deleting your account takes you off the list. A ban stays on it.
-      allow delete: if approved() && em == me();
+      allow delete: if approved() && em == mail();
     }
 
     // ---- access_requests/{email} -------------------------------------------
     match /access_requests/{em} {
-      allow get: if (signedIn() && em == me()) || isAdmin();
+      allow get: if (signedIn() && em == mail()) || isAdmin();
       allow list: if isAdmin();
-      allow create: if signedIn() && em == me()
-        && request.resource.data.email == me()
+      allow create: if signedIn() && em == mail()
+        && request.resource.data.email == mail()
         && request.resource.data.keys().hasOnly(["email", "name", "handle", "requestedAt"])
         && request.resource.data.get("name", "").size() <= 100
         && request.resource.data.get("handle", "").matches("[a-z0-9_.]{0,30}");
@@ -286,8 +310,11 @@ service cloud.firestore {
 
     // v31.2.1: the OWNER tag. Only the site owner's own profile can carry it,
     // so no member or admin can give it to themselves or to anyone else.
+    // v31.7.0: `admin` on a profile shows the ADMIN tag. It gives no powers, and
+    // only someone who is an admin can say it about themselves.
     function ownerTagOk() {
-      return request.resource.data.get("owner", false) == false || isSiteOwner();
+      return (request.resource.data.get("owner", false) == false || isSiteOwner())
+        && (request.resource.data.get("admin", false) == false || isAdmin());
     }
 
     match /users/{em} {
@@ -317,8 +344,13 @@ service cloud.firestore {
       allow update: if isAdmin() && approved()
         && request.resource.data.email == em
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(["verified", "verifiedBy", "verifiedAt", "tag", "updatedAt"]);
+             .hasOnly(["verified", "verifiedBy", "verifiedAt", "tag", "admin", "updatedAt"]);
       allow delete: if isSiteOwner() || (approved() && em == me());
+
+      // v31.7.0: my blocks, mutes and alert settings. Nobody else, admins included.
+      match /private/{doc} {
+        allow read, write: if approved() && em == me();
+      }
 
       // Friends: readable for the friends count. An entry needs an accepted
       // request between the two people; either one can remove it.

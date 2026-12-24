@@ -70,7 +70,7 @@ export function openDeleteAccount(x) {
   const d = dialog(x, "Delete your account", `<form class="sf-form">
     <p>This removes your profile, posts, singles, notes, comments, friends and ${mine.length ? `<b>${mine.length} project${mine.length === 1 ? "" : "s"}</b> you own` : "alerts"}, with their files. It can't be undone.</p>
     ${shared.length ? `<p class="sf-warn">Other people are in ${shared.slice(0, 4).map(p => `<b>${x.esc(p.name || "Untitled")}</b>`).join(", ")}${shared.length > 4 ? ` and ${shared.length - 4} more` : ""}. They'll lose ${shared.length === 1 ? "it" : "them"} too.</p>` : ""}
-    <p class="note">Messages you've sent stay with the people you sent them to. Download anything you want to keep first.</p>
+    <p class="note">Messages you've sent, and songs you added to other people's projects, stay with them. Download anything you want to keep first.</p>
     <label>Type DELETE to confirm<input id="sfWord" autocomplete="off" autocapitalize="characters" spellcheck="false" required pattern="\\s*[Dd][Ee][Ll][Ee][Tt][Ee]\\s*"></label>
     ${pw ? '<label>Your password<input id="sfPw" type="password" autocomplete="current-password" required></label>' : '<p class="note">You\'ll be asked to sign in with Google once more.</p>'}
     <p class="msg" role="status"></p><button class="danger big">Delete my account</button></form>`);
@@ -115,7 +115,7 @@ export async function eraseAccount(x, say) {
   for (const [list, back] of [["friends", "friends"], ["following", "followers"], ["followers", "following"]]) for (const s of await all(col("users", me, list))) { await wipe([at("users", s.id, back, me)]); await wipe([s.ref]); }
   await wipe((await all(x.query(col("friendRequests"), x.where("participants", "array-contains", me)))).map(s => s.ref));
   for (const s of await all(col("users", me, "invites"))) await x.decline(s.id).catch(() => {});
-  await wipeUnder(["users", me], ["notifications", "dmReads", "invites"]);
+  await wipeUnder(["users", me], ["notifications", "dmReads", "invites", "private"]);
   say("Removing your files and profile…");
   const prof = await x.getDoc(at("users", me)); if (prof.exists()) note([prof]);
   for (const p of files) await x.deleteStored(p);
@@ -123,6 +123,6 @@ export async function eraseAccount(x, say) {
   if (h) await x.deleteDoc(at("handles", h)).catch(() => {});
   await wipe([at("users", me)]);
   say("Closing your sign-in…");
-  await wipe([at("allowlist", me)]).catch(e => { if (e.code !== "permission-denied") throw e; });
+  await wipe([at("allowlist", x.mail)]).catch(e => { if (e.code !== "permission-denied") throw e; });
   await x.deleteUser(x.user);
 }
