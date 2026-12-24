@@ -1,3 +1,11 @@
+# SONG POOL v31.4.0 - new player and album view
+
+**What's new:** the player is rebuilt (the strip, the full screen, queue, lyrics and feedback), and every project has an Album view next to the Details table. Which view someone picked is kept in their browser.
+
+**New files:** `player.css` and `album-view.js`. Upload them with the rest. Without `player.css` the player has no styling; without `album-view.js` projects show Details only.
+
+**Rules:** no changes.
+
 # SONG POOL v31.3.1 - the For you feed
 
 **What's new:** the Feed has three tabs. For you is ranked for each person, Following is your people, and Newest is everyone in time order. Suggestions say why they're there and have a Follow button. *Not interested* on posts, and a Clear button in Settings.
