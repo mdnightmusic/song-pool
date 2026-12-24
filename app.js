@@ -17,7 +17,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
-  query, where, orderBy, limit, onSnapshot, serverTimestamp, writeBatch
+  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, getCountFromServer
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
@@ -53,6 +53,38 @@ function toastUndo(msg, opts = {}) {
   t.className = "show" + (opts.bad ? " bad" : "");
   clearTimeout(toastTimer); toastTimer = setTimeout(hide, ms);
 }
+/* v31.1.0: one drawn icon set in place of emoji, so they match on every phone. */
+const ICONS = {
+  heart: "M12 20.5S3.5 15.6 3.5 9.4A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1z",
+  comment: "M20.5 11.6a8 8 0 0 1-11.8 7L4 20l1.4-4.6a8 8 0 1 1 15.1-3.8z",
+  reshare: "M17 3l3.5 3.5L17 10M3.5 12V9.5a3 3 0 0 1 3-3h14M7 21l-3.5-3.5L7 14M20.5 12v2.5a3 3 0 0 1-3 3h-14",
+  home: "M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20.5v-6h5v6",
+  disc: "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0",
+  people: "M5.5 8a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0 -7 0M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M15.5 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .8 3.2 2.5 3.6 5.2",
+  user: "M8 8a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M4.5 20.5c.8-4 3.7-6 7.5-6s6.7 2 7.5 6",
+  note: "M6 3.5h8.5L19 8v12.5H6zM14.5 3.5V8H19M9 12.5h6.5M9 16.5h4.5",
+  music: "M4 18a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M15 16a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0M9 18V6l11-2.5V16",
+  pin: "M12 16.5V21M8 3.5h8M9 3.5v6L6.5 13v3.5h11V13L15 9.5v-6",
+  globe: "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0M3.5 12h17M12 3.5c4.5 5 4.5 12 0 17M12 3.5c-4.5 5-4.5 12 0 17",
+  lock: "M6 10.5h12v10H6zM8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5",
+  edit: "M4 20l1-4.5L16 4.5 19.5 8l-11 11z",
+  image: "M4 4.5h16v15H4zM4 16l4.5-4.5 4 4 2.5-2.5 5 4.5M15.5 8.5h.01",
+  clip: "M20 11.5l-8 8a5 5 0 0 1-7-7L13.500 4a3.300 3.300 0 0 1 4.700 4.700L9.800 17a1.700 1.700 0 0 1-2.400-2.400L15 7",
+  bell: "M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0",
+  belloff: "M8 4.600A6 6 0 0 1 18 9c0 6 2.500 7 2.500 7h-9M6.200 8C6 15 3.500 16 3.500 16H14M10 20a2.200 2.200 0 0 0 4 0M4 3l16 18",
+  back: "M15 5l-7 7 7 7",
+  down: "M6 9.5l6 6 6-6",
+  share: "M12 15V4M8 7.5l4-4 4 4M5 12.5V20h14v-7.5",
+  place: "M12 21s7-6.200 7-11.500a7 7 0 0 0-14 0C5 14.800 12 21 12 21zM9.5 9.5a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0",
+  sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+  shield: "M12 3.500l7.500 3V12c0 4.500-3 7.500-7.500 9-4.500-1.500-7.500-4.500-7.500-9V6.500z",
+  spark: "M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z",
+  out: "M14 4.500H5.500v15H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500",
+  mail: "M3.500 5.500h17v13h-17zM4 6.500l8 6.500 8-6.500"
+};
+function ico(name, on) { return `<svg class="ic ic-${name}${on ? " ic-on" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; }
+/* v31.1.0: keeps a copy of the app itself so it opens straight away from the home screen. Your data is never stored by it. */
+if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
 function brand() {
   const [first, ...rest] = APP_NAME.split(" ");
   return rest.length ? `${esc(first)}<span>${esc(rest.join(" "))}</span>` : esc(APP_NAME);
@@ -862,6 +894,10 @@ async function spResolveItem(btn) {
   const meta = spParseMeta(btn);
   const title = (btn.dataset.title || "song");
     const base = { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" };
+  if (feed && btn.closest && btn.closest("#feedList")) { /* v31.1.0: play on through the feed */
+    const fq = feedSongQueue(), fhit = fq.find(x => x.src === src);
+    if (fhit) { spSetQueue(fq, src); return fhit; }
+  }
   if (meta && meta.q === "project") {
     let pid = meta.pid || "";
     if (!pid && typeof curProject === "function") { try { const cp = curProject(); if (cp && cp.id) pid = cp.id; } catch (_) {} }
@@ -916,6 +952,19 @@ async function spResolveItem(btn) {
   return base;
 }
 function spItemFromBtn(btn) { return spResolveItem(btn); }
+/* v31.1.0: title, cover and controls on the phone's lock screen, headphones and car. */
+function spLockScreen(item, bar, au) {
+  const ms = navigator.mediaSession;
+  if (!ms || typeof MediaMetadata === "undefined") return;
+  try {
+    const cover = safeUrl(item.cover);
+    ms.metadata = new MediaMetadata({ title: item.title || "song", artist: item.label || "Song Pool", album: "Song Pool", artwork: cover ? [{ src: cover }] : [{ src: new URL("icon-512.png", document.baseURI).href, sizes: "512x512", type: "image/png" }] });
+    const act = (name, fn) => { try { ms.setActionHandler(name, fn); } catch (_) {} };
+    act("play", () => { au.play().catch(() => {}); }); act("pause", () => au.pause());
+    act("previoustrack", () => bar.querySelector("#spPrev").click()); act("nexttrack", () => bar.querySelector("#spNext").click());
+    act("seekto", d => { if (isFinite(d.seekTime)) au.currentTime = d.seekTime; });
+  } catch (_) {}
+}
 function spLoadItem(item, autoplay) {
   if (!item || !item.src) return;
   const bar = ensureSpBar();
@@ -959,6 +1008,7 @@ function spLoadItem(item, autoplay) {
     spLoadFeedback(parts[0], parts[1]);
   } else { paintSpLyrics(); paintSpFeedback(); } /* v30.9.2: single lanes branch inside spLoadLyrics/spLoadFeedback */
   paintSpBar(); paintSpQueue();
+  spLockScreen(item, bar, au);
   if (autoplay !== false) {
     au.play().then(() => { spState.playing = true; paintSpBar(); }).catch(() => { spState.playing = false; paintSpBar(); });
   }
@@ -2783,7 +2833,7 @@ async function resolveLegacyOriginalId(snapshot, boxEl) {
   if (found && boxEl) { boxEl.dataset.rstarget = found; boxEl.setAttribute("data-rstarget", found); }
   return found;
 }
-function reshareTargetHTML(post, profiles = {}) {
+function reshareTargetHTML(post, profiles = {}, opts = {}) {
   const t = post.reshareOf;
   if (!t || !t.authorEmail) return "";
   const handle = handleOf(t.authorEmail, profiles);
@@ -2809,8 +2859,8 @@ function reshareTargetHTML(post, profiles = {}) {
      innerHTML to a bare icon svg, and .rsplay svg had no size rule —
      an un-sized svg glyph. CSS sizes it now, and paintSpBar preserves
      the .rsplay-label text. */
-    const playBtn = src ? `<button type="button" class="rsplay" data-playbtn data-src="${esc(src)}" data-title="${esc(effTitle || "song")}" data-cover="${esc(coverOf(eff) || "")}" aria-label="Play reshared song"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: eff.authorEmail || t.authorEmail || "", pidDoc: origId || "", sid: eff.singleId || t.singleId || "" }))}"></span>${spIco(SP_PLAY)}<span class="rsplay-label">Play</span></button>` : "";
-  const projBtn = t.kind === "project" && t.projectId ? `<a class="button" href="#/p/${esc(t.projectId)}"><button class="small hot">Open project${t.projectName ? " — " + esc(t.projectName) : ""}</button></a>` : "";
+  const playBtn = src ? spPlayBtnHTML(src, effTitle || "song", JSON.stringify({ q: "single", owner: t.authorEmail || "", pidDoc: origId, sid: (eff && eff.singleId) || "" }), coverOf(eff)) : "";
+  const projBtn = t.kind === "project" ? postProjectHTML(t) : "";
   /* v30.5: avatar + display name open the ORIGINAL post popup too.
      They used to be <a> profile links — the reason "clicking into a
      reshare just goes to the author's page". Legacy reshares (no
@@ -2825,10 +2875,10 @@ function reshareTargetHTML(post, profiles = {}) {
   const avHTML = `<span class="rsav-open" data-rsopenorig="1" role="button" tabindex="0" title="Open the original ${esc(kindWord)}" aria-label="Open the original ${esc(kindWord)}">${avatarFor(t.authorEmail, profiles)}</span>`;
   const nameHTML = `<span class="rsname-open" data-rsopenorig="1" role="button" tabindex="0" title="Open the original ${esc(kindWord)}">${displayNameHTML(t.authorEmail, profiles)}</span>`;
   const socials = origId
-    ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Like the original post">${likedOrig ? "♥" : "♡"} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
-          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Comments on the original post">💬 <span data-rscomcount="${esc(origId)}">${commentCount}</span></button>`
-    : `<button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">♡ <span data-rsccount="${esc(post.id)}">${likeCount}</span></button>
-          <button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">💬 <span data-rscomcount="${esc(post.id)}">${commentCount}</span></button>`;
+    ? `<button type="button" class="small ${likedOrig ? "on" : ""}" data-rslike="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Like the original post">${ico("heart", likedOrig)} <span data-rsccount="${esc(origId)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rscomments="${esc(origId)}" data-rsfor="${esc(post.id)}" aria-label="Comments on the original post">${ico("comment")} <span data-rscomcount="${esc(origId)}">${commentCount}</span></button>`
+    : `<button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">${ico("heart")} <span data-rsccount="${esc(post.id)}">${likeCount}</span></button>
+          <button type="button" class="small" data-rsopenorigbtn="${esc(post.id)}" aria-label="Open the original post">${ico("comment")} <span data-rscomcount="${esc(post.id)}">${commentCount}</span></button>`;
   /* v30.6: the snapshot is stashed on the box (base64 of its JSON) so
      wireReshareBoxes can resolve legacy reshares on tap and hydrate
      their counts — no extra render pass needed. */
@@ -2837,11 +2887,11 @@ function reshareTargetHTML(post, profiles = {}) {
     <div class="post-reshareof-main">${avHTML}
       <div class="grow">
         <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
-        ${effTitle ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
-        ${t.text ? `<div class="rsbody">${esc(String(t.text).slice(0, 220))}</div>` : ""}
+        ${t.kind === "song" || t.kind === "project" ? `<div class="post-song">${coverHTML(eff)}<div class="grow"><b>${esc(effTitle || "Untitled")}</b><small>${t.kind === "song" ? "Song" : "Project"}</small></div>${playBtn}${projBtn}</div>` : effTitle ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
+        ${postBodyText({ kind: t.kind, title: t.title, text: (live || t).text }) ? `<div class="rsbody">${postTextHTML(postBodyText({ kind: t.kind, title: t.title, text: (live || t).text }).slice(0, 600))}</div>` : ""}
+        ${postMediaHTML(eff)}
         <div class="rsrow" data-rsrow="${esc(post.id)}">
-          ${playBtn}${projBtn}
-          ${socials}
+          ${socials}${opts.feed && origId ? reshareBtnHTML(live || { id: origId, reshareCount: t.reshareCount || 0 }) : ""}
         </div>
         <div class="rscomments" data-rscommentslist="${esc(post.id)}" style="display:none"></div>
       </div>
@@ -2870,7 +2920,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
       openPostPopup(live.id);
     };
     box.addEventListener("click", e => {
-      if (e.target.closest("button,a,input,textarea,select,[data-playbtn]")) return;
+      if (e.target.closest("button,a,input,textarea,select,video,form,.rscomments,[data-playbtn]") || String(window.getSelection() || "")) return;
       go();
     });
     box.addEventListener("keydown", e => {
@@ -2893,7 +2943,7 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
     box.querySelectorAll("[data-rsopenorigbtn]").forEach(b => {
       b.addEventListener("click", async e => {
         e.stopPropagation();
-        const isLike = b.hasAttribute("data-rsopenorigbtn") && /♡|♥/.test(b.textContent || "");
+        const isLike = b.hasAttribute("data-rsopenorigbtn") && !!b.querySelector(".ic-heart");
         let origId = box.dataset.rstarget || "";
         if (!origId) origId = await resolveLegacyOriginalId(snapOf(), box);
         if (!origId) { location.hash = profileHref(box.dataset.rsauthor); return; }
@@ -2906,9 +2956,9 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
             if (!snap2.exists()) { toast("That original post was deleted.", true); return; }
             const cur = Array.isArray(snap2.data().likes) ? snap2.data().likes : [];
             const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
-            await updateDoc(doc(db, "posts", origId), { likes: next });
+            await updateDoc(doc(db, "posts", origId), { likes: next.includes(email) ? arrayUnion(email) : arrayRemove(email) });
             const ref = postRefs.get(origId); if (ref) ref.likes = next;
-            b.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(origId)}">${next.length}</span>`;
+            b.innerHTML = `${ico("heart", next.includes(email))} <span data-rsccount="${CSS.escape(origId)}">${next.length}</span>`;
             b.classList.toggle("on", next.includes(email));
             const author = snap2.data().authorEmail;
             if (!cur.includes(email) && author && author !== email) {
@@ -2956,11 +3006,13 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
         const liked = likes.includes(email);
         document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
           x.classList.toggle("on", liked);
-          x.innerHTML = `${liked ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${likes.length}</span>`;
+          x.innerHTML = `${ico("heart", liked)} <span data-rsccount="${CSS.escape(id)}">${likes.length}</span>`;
           x.setAttribute("aria-label", "Like the original post");
         });
         document.querySelectorAll(`[data-rsccount="${CSS.escape(id)}"]`).forEach(x => { x.textContent = likes.length; });
         document.querySelectorAll(`[data-rscomcount="${CSS.escape(id)}"]`).forEach(x => { x.textContent = d.commentCount || 0; });
+        /* older reshares didn't carry the photo or video along */
+        if (safeUrl(d.mediaURL)) document.querySelectorAll(`[data-rsbox][data-rstarget="${CSS.escape(id)}"]`).forEach(b => { if (!b.querySelector(".post-media")) b.querySelector(".rsrow").insertAdjacentHTML("beforebegin", postMediaHTML(d)); });
         const src = audioSrcOf(d);
         document.querySelectorAll(`[data-rsbox][data-rstarget="${CSS.escape(id)}"] [data-playbtn]`).forEach(pb => {
           if (src) pb.dataset.src = src;
@@ -2982,15 +3034,15 @@ function wireReshareBoxes(rootEl, profiles = {}, repaint = null) {
       if (!snap.exists()) { toast("That original post was deleted.", true); return; }
       const cur = Array.isArray(snap.data().likes) ? snap.data().likes : [];
       const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
-      await updateDoc(doc(db, "posts", id), { likes: next });
+      await updateDoc(doc(db, "posts", id), { likes: next.includes(email) ? arrayUnion(email) : arrayRemove(email) });
       const ref = postRefs.get(id); if (ref) ref.likes = next;
       document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
         x.classList.toggle("on", next.includes(email));
-        x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
+        x.innerHTML = `${ico("heart", next.includes(email))} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
       });
       document.querySelectorAll(`[data-like="${CSS.escape(id)}"]`).forEach(x => {
         x.classList.toggle("on", next.includes(email));
-        x.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
+        x.innerHTML = `${ico("heart", next.includes(email))} ${next.length}`;
       });
       const author = snap.data().authorEmail;
       if (!cur.includes(email) && author && author !== email) {
@@ -3028,8 +3080,9 @@ async function hydrateCommentCount(postId) {
   if (_ccHydrating.has(postId)) return;
   _ccHydrating.add(postId);
   try {
-    const snap = await getDocs(collection(db, "posts", postId, "comments"));
-    syncCommentCountDom(postId, snap.size);
+    const thread = collection(db, "posts", postId, "comments");
+    const n = await getCountFromServer(thread).then(r => r.data().count, async () => (await getDocs(thread)).size);
+    syncCommentCountDom(postId, n);
   } catch (_) { /* leave the stored number; panel open still updates it */ }
   finally { setTimeout(() => _ccHydrating.delete(postId), 4000); }
 }
@@ -3064,8 +3117,7 @@ function ensureCommentsFresh(wrap, postId) {
   wrap.addEventListener("click", e => {
     const b = e.target.closest && e.target.closest("button");
     if (!b) return;
-    const t = (b.textContent || "").trim().toLowerCase();
-    if (t.startsWith("💬")) { delete wrap.dataset.ccLoaded; }
+    if (b.querySelector(".ic-comment")) { delete wrap.dataset.ccLoaded; }
   }, true);
 }
 function toggleReshareComments(origId, reshareId, profiles = {}, scopeRoot = null) {
@@ -3169,8 +3221,8 @@ async function openPostPopup(postId, opts = {}) {
     const orig = await liveOriginalOf(post.reshareOf.postId, post.reshareOf);
     if (orig) post = orig;
   }
-  let profiles = {};
-  try { profiles = await loadProfiles(); } catch (_) {}
+  let profiles = feed && feed.ready ? feed.profiles : {};
+  if (!Object.keys(profiles).length) { try { profiles = await loadProfiles(); } catch (_) {} }
   const wrap = document.createElement("div");
   wrap.id = "postPop"; wrap.className = "exp open postpop"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Post");
   wrap.innerHTML = `<div class="expbox postbox" role="document">
@@ -3200,11 +3252,11 @@ async function openPostPopup(postId, opts = {}) {
   const repaintPopup = () => {
     const cur = postRefs.get(post.id) || post;
     body.innerHTML = postCardHTML(cur, profiles, { popup: true });
-    wirePostCards(body, profiles, repaintPopup);
-    postPopupWireExtras(wrap, cur);
+    wirePostCards(body, profiles, null);
+    postPopupWireExtras(wrap, cur, profiles);
   };
-  wirePostCards(body, profiles, repaintPopup);
-  postPopupWireExtras(wrap, post);
+  wirePostCards(body, profiles, null);
+  postPopupWireExtras(wrap, post, profiles);
   const closeBtn = wrap.querySelector("#postPopClose");
   if (closeBtn) closeBtn.onclick = close;
   /* Live: keep the popup's like count + player honest if the post changes
@@ -3214,14 +3266,16 @@ async function openPostPopup(postId, opts = {}) {
     /* v30.9.22: if the project/single behind this post was deleted while the
        popup sat open, close it instead of repainting a dead card. */
     { const d0 = { id: snap.id, ...snap.data() }; if (!postLooksAlive30922(d0)) { close(); toast("That project or single was deleted, so this post is gone too.", true); return; } }
-    const d = { id: snap.id, ...snap.data() }; postRefs.set(d.id, d); post = d;
-    if (document.body.contains(wrap)) repaintPopup();
+    const d = { id: snap.id, ...snap.data() }, same = postSig(d) === postSig(post);
+    if (post.commentCount) d.commentCount = post.commentCount;
+    postRefs.set(d.id, d); post = d;
+    if (document.body.contains(wrap)) { if (same) paintPostCounts(d); else repaintPopup(); }
   }, () => {});
   routeSubs.push(unsubPost);
   const prevClose = postPopupCleanup;
   postPopupCleanup = () => { try { unsubPost(); } catch (_) {} if (prevClose) prevClose(); };
 }
-function postPopupWireExtras(wrap, post) {
+function postPopupWireExtras(wrap, post, profiles = {}) {
   const body = wrap.querySelector("#postPopBody"); if (!body) return;
   if (!wrap.querySelector("[data-postpop-jump]")) {
     const bar = document.createElement("div");
@@ -3240,7 +3294,7 @@ function postPopupWireExtras(wrap, post) {
   /* Auto-open the thread inside the popup so the post page reads as one
      page: post on top, comments straight underneath — no extra tap. */
   const cwrap = body.querySelector(`[data-comments="${CSS.escape(post.id)}"]`);
-  if (cwrap && !cwrap.dataset.open) togglePostComments(post.id, {}, null);
+  if (cwrap && !cwrap.dataset.open) togglePostComments(post.id, profiles, null, body);
 }
 /* v30.9.22: deleted things must stop showing up as live feed cards.
    A project post only points at its project (projectId); when the project is
@@ -3342,7 +3396,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   const a = authorOf(post.authorEmail, profiles);
   const likes = Array.isArray(post.likes) ? post.likes : [];
   const liked = likes.includes(email);
-  const kindLabel = post.kind === "song" ? "♪ Song" : post.kind === "project" ? "▣ Project" : post.kind === "reshare" ? "↻ Reshare" : "Thought";
+  const kindLabel = post.kind === "song" ? "Song" : post.kind === "project" ? "Project" : post.kind === "reshare" ? "Reshare" : "Thought";
   /* v30.9.23: pinned state. The pin lives on the AUTHOR's profile doc
      (pinnedPostId) — one pin per profile by construction, and only the
      owner can move it under the existing profile-update rules, so pinning
@@ -3355,38 +3409,46 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   if (!postLooksAlive30922(post)) {
     return `<article class="postcard postgone" data-postgone="${esc(post.id)}">
       <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(postWhen(post))}</small></div>
-        ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
+        ${pinned30923 ? '<span class="post-pinned">Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
       <div class="post-text" style="color:var(--mute)">This ${post.kind === "project" ? "project" : "single"} was deleted, so its post was removed too.</div>
     </article>`;
   }
-  const canDelete = post.authorEmail === email;
-  const pinBtnHTML = canDelete ? `<button type="button" class="small${pinned30923 ? " on" : ""}" data-pinpost="${esc(post.id)}" title="${pinned30923 ? "Unpin from your profile" : "Pin to the top of your profile"}">📌 ${pinned30923 ? "Pinned" : "Pin"}</button>` : "";
-  let body = "";
-  if (post.coverURL || post.kind === "song") body += `<div style="margin-top:10px;display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap">${coverHTML(post)}</div>`;
-  if (post.title && post.kind !== "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:17px;margin-top:8px">${esc(post.title)}</div>`;
-  if (post.kind === "song") body += `<div style="font-weight:800;font-family:var(--display);font-size:16px;margin-top:8px">${esc(post.title || post.fileName || "Untitled song")}</div>${post.fileName ? `<div style="color:var(--mute);font-size:12px;font-family:var(--mono)">${esc(post.fileName)} · ${esc(fmtSize(post.fileSize || 0))}</div>` : ""}`;
-  if (post.text) body += `<div class="post-text">${esc(post.text)}</div>`;
-  body += postMediaHTML(post);
-  if (post.kind === "song" && audioSrcOf(post)) body += `<div style="margin-top:9px">${playerHTML(post, { title: post.title || post.fileName || "" })}</div>`;
-  if (post.kind === "project" && post.projectId) body += `<div style="margin-top:9px"><a class="button" href="#/p/${esc(post.projectId)}"><button class="small hot">Open project${post.projectName ? " — " + esc(post.projectName) : ""}</button></a></div>`;
-  if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
+  const when = `<span data-when="${postCreatedMs(post)}">${esc(postWhen(post))}</span>${post.editedAt ? " · edited" : ""}`;
+  const menu = postMenuHTML(post, opts, pinned30923);
   /* v30.3: in the feed/list the whole card body opens the post popup
      (controls excluded in wirePostCards); inside the popup itself the
      card is static — no nested popup. */
-  const clickable = opts.popup ? "" : " is-clickable";
-  return `<article class="postcard${clickable}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(handleOf(post.authorEmail, profiles)) + " · "}${esc(postWhen(post))}</small></div>
-      ${pinned30923 ? '<span class="post-pinned">📌 Pinned</span>' : ""}<span class="post-kind">${kindLabel}</span></div>
+  const open = `<article class="postcard${opts.popup ? "" : " is-clickable"}${opts.feed ? " in-feed" : ""}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>`;
+  /* v31.1.0: a reshare in the feed is the original with one line saying who passed it on. */
+  if (opts.feed && post.kind === "reshare") return `${open}<div class="rs-head"><span class="grow">${ico("reshare")} ${nameLink(post.authorEmail, profiles)} reshared · ${when}</span>${menu}</div>${reshareTargetHTML(post, profiles, { feed: true })}</article>`;
+  const text = postBodyText(post);
+  let body = "";
+  if (post.kind === "song") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.fileName || "Untitled song")}</b><small>${esc(displayLabel(post.authorEmail, profiles))}</small></div>${audioSrcOf(post) ? playerHTML(post, { title: post.title || post.fileName || "" }) : ""}</div>`;
+  if (post.kind === "project") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.projectName || "Project")}</b><small>Project</small></div>${postProjectHTML(post)}</div>`;
+  if (text) body += `<div class="post-text">${postTextHTML(text)}</div>`;
+  body += postMediaHTML(post);
+  if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
+  return `${open}
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(handleOf(post.authorEmail, profiles))} · ${when}</small></div>
+      ${pinned30923 && !opts.feed ? '<span class="post-pinned">Pinned</span>' : ""}${opts.feed ? "" : `<span class="post-kind">${kindLabel}</span>`}${menu}</div>
     ${body}
     <div class="post-actions">
-      <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}">${liked ? "♥" : "♡"} ${likes.length}</button>
-      <button type="button" class="small" data-comments-btn="${esc(post.id)}">💬 <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
-      <button type="button" class="small${resharedByMe(post.id) ? " on" : ""}" data-reshare="${esc(post.id)}">↻ <span data-rslbl>${resharedByMe(post.id) ? "Reshared" : "Reshare"}</span> · <span data-rscount="${esc(post.id)}">${displayReshareCount(post)}</span></button>
-      ${pinBtnHTML}
-      ${canDelete ? `<button type="button" class="small danger" data-delpost="${esc(post.id)}">Delete</button>` : ""}
+      <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}" aria-label="Like">${ico("heart", liked)} ${likes.length}</button>
+      <button type="button" class="small" data-comments-btn="${esc(post.id)}" aria-label="Comments">${ico("comment")} <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
+      ${reshareBtnHTML(post)}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
   </article>`;
+}
+function reshareBtnHTML(post) {
+  const on = resharedByMe(post.id), id = esc(post.id);
+  return `<button type="button" class="small${on ? " on" : ""}" data-reshare="${id}">${ico("reshare")} <span data-rslbl class="sr-only">${on ? "Reshared" : "Reshare"}</span> <span data-rscount="${id}">${displayReshareCount(post)}</span></button>`;
+}
+/* Projects are private to their team, so only members get an Open button. */
+function postProjectHTML(p) {
+  if (!p.projectId) return "";
+  if (projectsLoaded && !projects.some(x => x.id === p.projectId)) return '<span class="note" style="margin:0">Team only</span>';
+  return `<a class="button" href="#/p/${esc(p.projectId)}"><button type="button" class="small hot">Open</button></a>`;
 }
 /* Wire like/comment/reshare/delete on a rendered list of post cards. */
 /* v30.9.20: the reshare count is DERIVED from the actual reshare docs —
@@ -3500,6 +3562,7 @@ function wirePostCards(rootEl, profiles, repaint) {
   hydrateCommentCountsIn(rootEl); /* v30.6.1: true counts without opening comments */
   hydrateReshareCountsIn(rootEl); /* v30.9.18: reshare counts */
   wirePlayer(rootEl); /* v14: dark custom players inside song posts */
+  wirePostMenus(rootEl); /* v31.1.0: copy link, edit */
   wireReshareBoxes(rootEl, profiles, repaint); /* v30: tap-through + live original likes/comments */
   /* v30.3: click a post card's body (not its buttons/links/inputs) → its
      own popup page. Reshare boxes handle themselves in wireReshareBoxes
@@ -3508,28 +3571,30 @@ function wirePostCards(rootEl, profiles, repaint) {
   rootEl.querySelectorAll("[data-openpost]").forEach(card => {
     if (card.dataset.wiredopen) return; card.dataset.wiredopen = "1";
     card.addEventListener("click", e => {
-      if (e.target.closest("button,a,input,textarea,select,[data-rsbox]")) return;
+      if (e.target.closest("button,a,input,textarea,select,video,details,form,.post-comments,[data-rsbox]")) return;
+      if (String(window.getSelection() || "")) return; /* selecting text isn't a click */
       openPostPopup(card.dataset.openpost);
     });
   });
   rootEl.querySelectorAll("[data-like]").forEach(b => b.onclick = async () => {
     const id = b.dataset.like;
-    const ref = postRefs.get(id); if (!ref) return;
+    const ref = postRefs.get(id); if (!ref || b.dataset.busy) return;
+    b.dataset.busy = "1"; setTimeout(() => { delete b.dataset.busy; }, 400);
     const cur = Array.isArray(ref.likes) ? ref.likes : [];
     const next = cur.includes(email) ? cur.filter(x => x !== email) : [...cur, email];
-    try { await updateDoc(doc(db, "posts", id), { likes: next }); ref.likes = next; }
+    try { await updateDoc(doc(db, "posts", id), { likes: next.includes(email) ? arrayUnion(email) : arrayRemove(email) }); ref.likes = next; }
     catch (err) { toast(errText(err), true); }
     /* v30.5: keep reshare boxes of this post in step (they show the
        original's live like state). */
     document.querySelectorAll(`[data-rslike="${CSS.escape(id)}"]`).forEach(x => {
       x.classList.toggle("on", next.includes(email));
-      x.innerHTML = `${next.includes(email) ? "♥" : "♡"} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
+      x.innerHTML = `${ico("heart", next.includes(email))} <span data-rsccount="${CSS.escape(id)}">${next.length}</span>`;
     });
     /* v14: notify the post author on a NEW like (never on unlike). */
     if (!cur.includes(email) && ref.authorEmail && ref.authorEmail !== email) {
       pushNotification(ref.authorEmail, "likes", { postId: id, postKind: ref.kind || "", postTitle: ref.title || ref.fileName || "", link: "#/profile/" + encodeURIComponent(ref.authorEmail) });
     }
-    if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${next.includes(email) ? "♥" : "♡"} ${next.length}`;
+    if (repaint) repaint(); else b.className = "small " + (next.includes(email) ? "on" : ""), b.innerHTML = `${ico("heart", next.includes(email))} ${next.length}`;
   });
   /* v30.9.19: reshare is a TOGGLE again (v30.9.18 broke the off-switch — every
      click added a duplicate doc and bumped the count). Clicking Reshare when
@@ -3630,6 +3695,7 @@ function wirePostCards(rootEl, profiles, repaint) {
       likeCount: Array.isArray(src.likes) ? src.likes.length : 0, likes: Array.isArray(src.likes) ? src.likes : [], commentCount: src.commentCount || 0,
       fileName: src.fileName || "", fileType: src.fileType || "", fileSize: src.fileSize || 0, dataUrl: src.dataUrl || "", audioUrl: src.audioUrl || "", storagePath: src.storagePath || "",
             coverURL: src.coverURL || "", projectId: src.projectId || "", projectName: src.projectName || "", singleId: src.singleId || "",
+      mediaURL: src.mediaURL || "", mediaKind: src.mediaKind || "", mediaName: src.mediaName || "",
       createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
     };
     try {
@@ -3689,6 +3755,7 @@ function wirePostCards(rootEl, profiles, repaint) {
         }
       });
       toast(nextPin30923 ? "Pinned to your profile." : "Unpinned.");
+      document.querySelectorAll("[data-pinpost]").forEach(x => { x.textContent = x.dataset.pinpost === nextPin30923 ? "Unpin from profile" : "Pin to profile"; });
       if (repaint) repaint();
     } catch (err) { toast(errText(err), true); }
   });
@@ -3799,27 +3866,29 @@ function togglePostComments(postId, profiles = {}, repaint = null, scopeRoot = n
     }
   }, e => { clearTimeout(slowTimer); if (loadEl) loadEl.style.display = "none"; listEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
   routeSubs.push(unsub);
+  if (wrap._stop) wrap._stop();
+  wrap._stop = unsub;
 }
 /* Composer: thought / project / song. `onPosted` refreshes the host section. */
 function composerHTML(opts = {}) {
   const kinds = opts.kinds || ["thought", "project", "song"];
   const projOpts = (projects || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.owner === email ? "" : " (shared)"}</option>`).join("");
-  return `<div class="composer" data-composer>
-    <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "✎ Thought" : k === "project" ? "▣ Project" : "♪ Song post"}</button>`).join("")}</div>
-    <textarea data-ctext rows="3" maxlength="600" placeholder="What's the thought? (600 chars)"></textarea>
+  return `<div class="composer${opts.feed ? " feed-composer" : ""}" data-composer>
+    <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "Thought" : k === "project" ? "Project" : "Song"}</button>`).join("")}</div>
+    <textarea data-ctext rows="3" maxlength="600" placeholder="${opts.feed ? "Share a thought, a song or a project…" : "What's on your mind?"}" aria-label="Write a post"></textarea>
     <div class="c-row" data-cmediarow style="display:none;flex-direction:column;align-items:stretch;gap:6px">
-      <div class="filepick"><span class="filepick-label">🖼 Photo or video (optional)</span><input type="file" data-cmediafile accept="image/*,video/*" aria-label="Photo or video for this thought"></div>
+      <div class="filepick"><span class="filepick-label">Photo or video (optional)</span><input type="file" data-cmediafile accept="image/*,video/*" aria-label="Photo or video for this thought"></div>
       <div data-cmediaprev></div>
     </div>
     <div class="c-row" data-cprojrow style="display:none">
       <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
     </div>
     <div class="c-row" data-csongrow style="display:none;flex-direction:column;align-items:stretch">
-      <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
-      <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
+      <div class="filepick"><span class="filepick-label">Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
+      <div class="filepick"><span class="filepick-label">Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
       <div data-csongprev></div>
     </div>
-    <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">Posts show on your profile to other members.</span></div>
+    <div class="c-row"><button type="button" class="hot" data-cpost>Post</button><span class="note" style="margin:0">${opts.feed ? "Everyone in Song Pool can see this." : "Posts show in the feed and on your profile."}</span></div>
   </div>`;
 }
 function wireComposer(box, onPosted) {
@@ -3830,6 +3899,8 @@ function wireComposer(box, onPosted) {
     kind = k;
     box.querySelectorAll("[data-ckind]").forEach(b => b.classList.toggle("on", b.dataset.ckind === k));
     box.querySelector("[data-cprojrow]").style.display = k === "project" ? "" : "none";
+    const sel = box.querySelector("[data-cproj]"); /* projects can arrive after this box was drawn */
+    if (k === "project" && sel && !sel.value && (projects || []).length) sel.innerHTML = projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
     box.querySelector("[data-csongrow]").style.display = k === "song" ? "" : "none";
     const mr = box.querySelector("[data-cmediarow]"); if (mr) mr.style.display = k === "thought" ? "" : "none";
   };
@@ -3903,11 +3974,13 @@ function wireComposer(box, onPosted) {
           post.singleId = sRef.id;
         } catch (_) {}
       }
+      let postId = "";
       await addDoc(collection(db, "posts"), post).then(async ref => {
+        postId = ref.id;
         if (post.singleId) { try { await updateDoc(doc(db, "users", email, "singles", post.singleId), { postId: ref.id }); } catch (_) {} }
       });
       /* v14: everyone who follows me gets a "new post" bell alert. */
-      notifyFollowers();
+      notifyFollowers({ postId, postKind: kind, postTitle: post.title || "" });
       toast("Posted.");
       txt.value = ""; songData = null; coverData = ""; thoughtMedia = null; paintThoughtMediaPrev();
       if (sf) sf.value = ""; if (cf) cf.value = ""; if (cu) cu.value = ""; showCover("");
@@ -4059,9 +4132,9 @@ function notifyPrefsOf(p) {
    Applied instantly via <html> classes + a localStorage mirror per email;
    Firestore stays the source of truth, same fields on the user doc. */
 const FONTS = [
+  { key: "inter", label: "Inter", stack: '"Inter",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "grotesk", label: "Space Grotesk", stack: '"Space Grotesk",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "system", label: "System", stack: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', mono: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
-  { key: "inter", label: "Inter", stack: '"Inter",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "mono", label: "JetBrains Mono", stack: 'ui-monospace,"Cascadia Mono",Consolas,monospace', mono: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
   { key: "archivo", label: "Archivo", stack: '"Archivo",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "sora", label: "Sora", stack: '"Sora",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
@@ -4069,7 +4142,7 @@ const FONTS = [
   { key: "syne", label: "Syne", stack: '"Syne",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' }
 ];
 const fontOf = k => FONTS.find(f => f.key === k) || FONTS[0];
-const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, confirmDeletes: true, defaultTab: "posts", font: "grotesk" };
+const DEFAULT_SPREFS = { reduceMotion: false, compactPosts: false, confirmDeletes: true, defaultTab: "posts", font: "inter", look: 2 };
 function sprefsOf(p) {
   const src = (p && (p.sprefs || p)) || {};
   return {
@@ -4079,7 +4152,9 @@ function sprefsOf(p) {
        stored value (if a doc still carries it) is ignored, never read. */
     confirmDeletes: src.confirmDeletes !== false,
     defaultTab: ["posts", "singles", "notes"].includes(src.defaultTab) ? src.defaultTab : "posts",
-    font: FONTS.some(f => f.key === src.font) ? src.font : "grotesk"
+    /* v31.1.0: Inter is the default. Space Grotesk saved before "look 2" was the old default, not a pick. */
+    font: FONTS.some(f => f.key === src.font) && (src.font !== "grotesk" || src.look === 2) ? src.font : "inter",
+    look: 2
   };
 }
 function cachedSprefs() {
@@ -4161,8 +4236,8 @@ async function setNotifyMuted(target, muted) {
 }
 function mutedBtnHTML(target, muted) {
   return muted
-    ? `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="true">🔕 Muted</button>`
-    : `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="false">🔔 Notify me</button>`;
+    ? `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="true">${ico("belloff")} Muted</button>`
+    : `<button type="button" class="small" data-mute-btn="${esc(target)}" aria-pressed="false">${ico("bell")} Notify me</button>`;
 }
 function wireMuteButtons(rootEl) {
   if (!rootEl) return;
@@ -4225,8 +4300,8 @@ async function setBlocked(target, on) {
 }
 function blockedBtnHTML(target, blocked) {
   return blocked
-    ? `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="true">🚫 Blocked — tap to unblock</button>`
-    : `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="false">🚫 Block</button>`;
+    ? `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="true">Blocked — tap to unblock</button>`
+    : `<button type="button" class="small danger" data-block-btn="${esc(target)}" aria-pressed="false">Block</button>`;
 }
 function wireBlockButtons(rootEl) {
   if (!rootEl) return;
@@ -4446,11 +4521,11 @@ async function repairEmberFriends30928() {
     if (fixed) console.info("Ember friends repaired:", fixed);
   } catch (_) {}
 }
-async function notifyFollowers() {
+async function notifyFollowers(about = {}) {
   try {
     const snap = await getDocs(collection(db, "users", email, "followers"));
     const people = snap.docs.map(d => d.id).filter(p => !myMuted.has(p)); /* v18: skip people I've muted */
-    return Promise.all(people.map(p => pushNotification(p, "posts", { postKind: "", postTitle: "", link: "#/profile/" + encodeURIComponent(email) })));
+    return Promise.all(people.map(p => pushNotification(p, "posts", { postId: about.postId || "", postKind: about.postKind || "", postTitle: about.postTitle || "", link: "#/profile/" + encodeURIComponent(email) })));
   } catch (_) {}
 }
 function followEdgePath(a, b) { return doc(db, "users", a, "following", b); }
@@ -4459,22 +4534,22 @@ async function isFollowingMe(theirEmail) {
   try { return (await getDoc(followingEdgeMe(theirEmail))).exists(); } catch (_) { return false; }
 }
 function followingEdgeMe(theirEmail) { return doc(db, "users", email, "following", theirEmail); }
-async function followPerson(target) {
+async function followPerson(target, name = displayLabel(target, spProfiles || {})) {
   if (!target || target === email) return;
   const batch = writeBatch(db);
   batch.set(followEdgePath(email, target), { email: target, since: serverTimestamp() });
   batch.set(followerEdgePath(target, email), { email, since: serverTimestamp() });
   await batch.commit();
   pushNotification(target, "follows", { link: "#/profile/" + encodeURIComponent(email) });
-  toast(`Following ${target}.`);
+  toast(`Following ${name}.`);
 }
-async function unfollowPerson(target) {
+async function unfollowPerson(target, name = displayLabel(target, spProfiles || {})) {
   if (!target || target === email) return;
   const batch = writeBatch(db);
   batch.delete(followEdgePath(email, target));
   batch.delete(followerEdgePath(target, email));
   await batch.commit();
-  toast(`Unfollowed ${target}.`);
+  toast(`Unfollowed ${name}.`);
 }
 function followBtnHTML(following, target) {
   return following
@@ -5102,7 +5177,7 @@ function colourPickerHTML(kind, current) {
   const cur = (isHex6(current) ? current : "#c8ff16").toLowerCase();
   const wheel = Array.from({ length: 36 }, (_, i) => hsvToHex(i * 10, 1, 1));
   const cells = PALETTE144.map(c => `<button type="button" class="cp-cell${c === cur ? " cur" : ""}" data-cpcell="${kind}:${c}" style="background:${c}" title="${c}" aria-label="Colour ${c}"></button>`).join("");
-  return `<div class="cpick" data-cpicker="${kind}">
+  return `<details class="cpick-more"><summary>Custom colour</summary><div class="cpick" data-cpicker="${kind}">
     <div class="cpick-top">
       <span class="cpick-now" style="background:${cur}"></span>
       <span class="cpick-hexwrap"><span class="cpick-hash">#</span><input class="cpick-hex" data-cphex="${kind}" maxlength="7" value="${esc(cur.slice(1))}" spellcheck="false" aria-label="Hex colour"></span>
@@ -5111,7 +5186,7 @@ function colourPickerHTML(kind, current) {
     <div class="cpick-wheel">${wheel.map((c, i) => `<button type="button" class="cp-wheel" data-cpwheel="${kind}:${c}" style="background:${c}" title="Hue ${i * 10}°" aria-label="Hue ${i * 10}"></button>`).join("")}</div>
     <div class="cpick-grid">${cells}</div>
     <p class="cpick-hint">Tap a cell, spin the hue ring, paste a hex, or hit <b>More colours…</b> for the full spectrum picker.</p>
-  </div>`;
+  </div></details>`;
 }
 /* Wire one picker instance. onPick(hex) fires live as colours are chosen.
    v30.3 FIX (why the 144 cells + hue ring did nothing while the top-6 and
@@ -5378,7 +5453,7 @@ function syncAccentRing(rootEl, kind, value, locked) {
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">▾</span>`;
+  el.innerHTML = `${avatarHTMLSwatch(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">${ico("down")}</span>`;
 }
 /* ---------- v9.1: verified tick (v30.8: display names no longer unique) ---------- */
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
@@ -5900,7 +5975,7 @@ function openProfileEditor() {
     const muted = [...myMuted];
     el.innerHTML = muted.length
       ? muted.sort((a, b) => a.localeCompare(b)).map(em => { const mp = mutedProfilesMap[em]; const hd = handleOf(em, mutedProfilesMap); return `<div class="row">${avatarFor(em, mutedProfilesMap)}<div class="grow"><b>${esc((mp && mp.displayName) || (myProfile && myProfile._mutedNames && myProfile._mutedNames[em]) || hd || em.split("@")[0])}</b>${hd ? `<small>${esc(hd)}</small>` : ""}</div>${mutedBtnHTML(em, true)}</div>`; }).join("")
-      : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>🔕 Muted</b> to stop their post alerts here.</p>`;
+      : `<p class="note" style="margin-top:4px">No one muted. Open someone's profile and hit <b>Notify me</b> to stop their post alerts here.</p>`;
     wireMuteButtons(el);
   };
   paintMutedList();
@@ -5981,15 +6056,13 @@ function openProfileMenu() {
       <small class="pm-email">${esc(headSubline(email, myProfile))}</small>
       ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
       <div class="bar" style="max-width:170px;margin-top:4px"><i style="width:${comp.pct}%"></i></div>` : ""}</div></div>
-    <button type="button" class="p-row" id="pmSettings">⚙<span>Settings<small>accents, notifications, display</small></span></button>
-    <button type="button" class="p-row" id="pmEdit">✎<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
-    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">◎<span>View public profile<small>what members see</small></span></a>
-    ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${myProfile.verified ? "✓" : "☆"}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
-    <button type="button" class="p-row" id="pmWhatsNew">✦<span>What's New<small>latest updates &amp; fixes</small></span></button>
-    <a class="p-row" href="#/friends" style="text-decoration:none">⚙<span>Friends<small>search, add, message</small></span></a>
-    <a class="p-row" href="#/messages" style="text-decoration:none">✉<span>Messages<small>conversations</small></span></a>
-    <a class="p-row" href="#/notes" style="text-decoration:none">☰<span>Notes<small>mine, shared, drafts</small></span></a>
-    <button type="button" class="p-row danger-item" id="pmOut">→<span>Sign out<small>${esc(email)}</small></span></button>`;
+    <button type="button" class="p-row" id="pmSettings">${ico("sliders")}<span>Settings<small>accents, notifications, display</small></span></button>
+    <button type="button" class="p-row" id="pmEdit">${ico("edit")}<span>Edit profile<small>picture, banner, bio, socials</small></span></button>
+    <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">${ico("user")}<span>View public profile<small>what members see</small></span></a>
+    ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${ico("shield")}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
+    <button type="button" class="p-row" id="pmWhatsNew">${ico("spark")}<span>What's New<small>latest updates &amp; fixes</small></span></button>
+    ${access === "admin" ? `<a class="p-row" href="#/admin" style="text-decoration:none">${ico("shield")}<span>Admin<small>members, approvals</small></span></a>` : ""}
+    <button type="button" class="p-row danger-item" id="pmOut">${ico("out")}<span>Sign out<small>${esc(email)}</small></span></button>`;
   document.body.appendChild(pop);
   const cleanup = () => { pop.remove(); document.removeEventListener("click", onDoc); document.removeEventListener("keydown", onKey); if (profilePopCleanup === cleanup) profilePopCleanup = null; const p2 = $("#whoPill"); if (p2) p2.setAttribute("aria-expanded", "false"); };
   const onDoc = e => { if (!pop.contains(e.target) && !pill.contains(e.target)) cleanup(); };
@@ -6059,7 +6132,7 @@ function openSettingsPop() {
     <div class="setpop-body">
       <div class="setsec">Appearance</div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours the whole site — nav, buttons, players, everything acid. Saves as you pick.</div></div>
+        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours the whole site — nav, buttons, players, everything lime. Saves as you pick.</div></div>
         <div data-setkind="app">${swatchRowHTML("app", appCur, false)}</div>
         <div class="setnote" data-setnote="app">Now <b>${esc(appCur)}</b></div>
       </div>
@@ -6302,8 +6375,24 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.0.1";
+const APP_VERSION = "v31.1.0";
 const WHATS_NEW = [
+{
+  "version": "v31.1.0 - The feed, and a cleaner look",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>A cleaner look, everywhere.</b> Bigger covers, fewer boxes, one typeface and proper icons. Your accent colour now marks only the main thing on a page. Prefer the old lettering? It's in Settings, under Font.",
+    "<b>Song Pool has a feed.</b> It's the first thing you see now: everyone's thoughts, songs and projects in one place, newest first. Your projects are one tab over.",
+    "<b>Everyone or Following.</b> See the whole pool, or just the people you follow and your friends. You can also show only thoughts, songs or projects.",
+    "<b>It keeps itself up to date.</b> Likes, edits and deletes appear as they happen. New posts wait behind a button at the top, so the page never jumps while you're reading.",
+    "<b>Songs keep playing.</b> Press play on a song in the feed and the next one follows. Pick <b>Songs</b> to play the lot.",
+    "<b>Fix a typo.</b> The ⋯ on your own posts has Edit, Pin and Delete. On anyone's post you can copy a link to it.",
+    "<b>Made for your phone.</b> Add Song Pool to your home screen and it opens full screen with its own icon. Tracks fold up, chats fill the screen, the player is one slim bar, and your lock screen shows what's playing.",
+    "<b>Links and @handles in posts are tappable.</b>",
+    "<b>The ✕ on a tracklist stays in view</b> however far you scroll sideways.",
+    "<b>Also fixed:</b> comments in a post's pop-up opened behind it, liking at the same moment as someone else could fail, a new-post alert now opens that post, and follow messages show a name instead of an email address."
+  ]
+},
 {
   "version": "v31.0.1 - Faster uploads, a proper phone layout, and a big bug sweep",
   "date": "25 Dec 2026",
@@ -6899,14 +6988,15 @@ function openWhatsNew(markSeen = true) {
 function renderLayout() {
   root.innerHTML = `<div class="wrap">
     <header class="top">
-      <button type="button" class="backbtn" id="topBackBtn" aria-label="Go back" title="Go back">←</button>
+      <button type="button" class="backbtn" id="topBackBtn" aria-label="Go back" title="Go back">${ico("back")}</button>
       <a class="brand" href="#/">${brand()}</a>
       <nav>
-        <a href="#/" data-nav="home">Projects</a>
-        <a href="#/friends" data-nav="friends">Friends<span class="navcount" id="navFriends" style="display:none">0</span></a>
-        <a href="#/messages" data-nav="messages">Messages<span class="navcount" id="navMessages" style="display:none">0</span></a>
-        <a href="#/notes" data-nav="notes">Notes</a>
-        ${access === "admin" ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}
+        <a href="#/" data-nav="feed">${ico("home")}<span>Feed</span><span class="navcount" id="navFeed" style="display:none">0</span></a>
+        <a href="#/projects" data-nav="projects">${ico("disc")}<span>Projects</span></a>
+        <a href="#/friends" data-nav="friends">${ico("people")}<span>Friends</span><span class="navcount" id="navFriends" style="display:none">0</span></a>
+        <a href="#/messages" data-nav="messages">${ico("comment")}<span>Messages</span><span class="navcount" id="navMessages" style="display:none">0</span></a>
+        <a href="#/notes" data-nav="notes">${ico("note")}<span>Notes</span></a>
+        ${access === "admin" ? `<a href="#/admin" data-nav="admin">${ico("shield")}<span>Admin</span></a>` : ""}
       </nav>
       <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
@@ -6916,7 +7006,7 @@ function renderLayout() {
   armCommentsCloseObserver(); /* v30.6.1: closed panels forget loaded state */
   /* v30.9.28: top-left back button — real history back (in-app pages are
      hash routes, so this unwinds the nav stack the Commander walked);
-     at the very first page it falls back to Projects. */
+     at the very first page it falls back to the feed. */
   const backBtn = $("#topBackBtn");
   if (backBtn) backBtn.onclick = () => {
     try {
@@ -6937,8 +7027,10 @@ function renderLayout() {
     if (!wasOpen) openProfileMenu();
     pill.setAttribute("aria-expanded", wasOpen ? "false" : "true");
   };
+  document.querySelectorAll('nav a[data-nav="feed"],.top .brand').forEach(a => { a.onclick = () => { feedMemory = null; if (feed) feedShowNew(); }; });
   wireBellBadge();
   wireDmBadge();
+  wireFeedBadge();
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
     el.style.display = snap.empty ? "none" : ""; el.textContent = snap.size;
@@ -7048,7 +7140,7 @@ function wireDmBadge() {
     if (repaintThreads) { try { afterPress("threads", repaintThreads); } catch (_) {} }
   }, () => {}));
 }
-const NOTIF_ICONS = { posts: "✎", likes: "♥", comments: "💬", reshares: "↻", follows: "👤" };
+const NOTIF_ICONS = { posts: ico("edit"), likes: ico("heart", true), comments: ico("comment"), reshares: ico("reshare"), follows: ico("user") };
 /* v30.6.1: a notification opens WHAT IT'S ABOUT, not just a profile.
      likes/comments/reshares carry postId -> the post popup (reshares:
      the reshare itself, so you land on THEIR reshare of your post).
@@ -7081,8 +7173,8 @@ async function openNotifTarget(n) {
     }
     if (type === "posts" && n.fromEmail) {
       try {
-        const snap = await getDocs(query(collection(db, "posts"), where("authorEmail", "==", n.fromEmail), orderBy("createdAt", "desc"), limit(5)));
-        const first = snap.docs[0];
+        const snap = await getDocs(query(collection(db, "posts"), where("authorEmail", "==", n.fromEmail)));
+        const first = snap.docs.slice().sort((a, b) => postCreatedMs(b.data()) - postCreatedMs(a.data()))[0];
         if (first) {
           const d = { id: first.id, ...first.data() }; postRefs.set(d.id, d);
           openPostPopup(d.id); return;
@@ -7156,12 +7248,20 @@ function route() {
      opening. The #/settings deep-link branch below opens the popup over
      the current view instead of replacing it. */
   if (parts()[0] !== "settings") closeSettingsPop();
+  leaveFeed();
   clearRouteSubs();
   const p = parts();
+  const here = p.slice(0, 2).join("/"); /* v31.1.0: a new page opens at its top; the feed puts its own spot back */
+  if (route.at !== undefined && route.at !== here) window.scrollTo({ top: 0, behavior: "instant" });
+  route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = seg === "admin" ? "admin" : seg === "friends" ? "friends" : seg === "messages" ? "messages" : seg === "settings" ? "settings" : seg === "notes" ? "notes" : seg === "profile" ? "profile" : "home";
+  const key = ["admin", "friends", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "projects" || seg === "p" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
+  if (p[0] === "projects") return renderHome();
+  if (p[0] === "post" && p[1]) { /* a copied link: the post, with the feed behind it */
+    history.replaceState(null, "", "#/"); renderFeed(); openPostPopup(p[1]); return;
+  }
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
   if (p[0] === "profile") {
     if (p[1]) renderPublicProfile(p[1]); else renderMyProfilePage();
@@ -7169,12 +7269,14 @@ function route() {
     return;
   }
   /* v30.6: #/settings deep-link (old bookmark) — open the centred popup
-     over the home view; never replace the page underneath. */
-  if (p[0] === "settings") { renderHome(); openSettingsPop(); return; }
+     over the feed; never replace the page underneath. */
+  if (p[0] === "settings") { renderFeed(); openSettingsPop(); return; }
   if (p[0] === "messages") return renderMessages(p[1] || null);
   if (p[0] === "notes") return renderNotes(p[1] || null);
   if (p[0] === "admin") { if (access !== "admin") { location.hash = "#/"; return; } return renderAdmin(); }
-  renderHome();
+  /* v31.1.0: the feed is the main page. Projects live at #/projects. */
+  if (location.hash !== "#/") history.replaceState(null, "", "#/");
+  renderFeed();
 }
 function onProjects(mode = "full") {
   if (!user || !access || !$("#view")) return;
@@ -7186,6 +7288,7 @@ function onProjects(mode = "full") {
     } else renderProject(p[1]);
   }
   else if (p[0] !== "admin") paintProjectList();
+  if (feed) paintFeed(); /* project cards learn whether they're mine to open */
   const cnt = document.querySelector("[data-myprojects]"); if (cnt) cnt.textContent = projects.length; /* v31: profile opened before projects loaded */
 }
 /* v30.8 Batch 1: roles are owner > admin > editor > viewer.
@@ -7200,21 +7303,12 @@ const hasEditRole = (p, em = email) => ["owner", "admin", "editor"].includes(rol
 const hasManageRole = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
 /* DM-share rights: only projects you own or admin may be sent as a card. */
 const canShareInDm = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
-/* v30.8.14: land on the projects dashboard (home) after leaving a project.
-   renderHome() paints it immediately; the hash is forced to "#/" (the
-   dashboard route — "#/projects" is not a route, it falls through to home).
-   If we are somehow already on "#/", route() is called explicitly so the
-   repaint still happens. Leaving can no longer strand you on a dead page. */
-function goProjectsDashboard() {
-  try { renderHome(); } catch (_) {}
-  try { history.replaceState(null, "", "#/"); } catch (_) {}
-  if (location.hash === "#/" || location.hash === "") { try { route(); } catch (_) {} }
-  else location.hash = "#/";
-}
+/* Land on your projects after leaving or deleting one. */
+function goProjectsDashboard() { location.hash = "#/projects"; }
 /* Notes you may send in a DM: only your own notes. */
 const canShareNoteInDm = (n, em = email) => !!n && String(n.ownerEmail || "").toLowerCase() === String(em || "").toLowerCase();
 
-/* ---------- home ---------- */
+/* ---------- projects list ---------- */
 function renderHome() {
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
@@ -7263,7 +7357,7 @@ function renderProject(id) {
   const view = $("#view");
   if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const p = projects.find(x => x.id === id);
-  if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/">← All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
+  if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/projects">← All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
   if (view.dataset.pid !== id || !$("#rows")) {
     pj = { id, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
     view.dataset.pid = id;
@@ -7273,7 +7367,7 @@ function renderProject(id) {
     var r = roleOf(p);
     const canEdit = r === "owner" || r === "admin" || r === "editor";
     view.innerHTML = `
-      <a class="back" href="#/">← All projects</a>
+      <a class="back" href="#/projects">← All projects</a>
       <div class="pj-head">
         <div id="projCoverSlot"></div>
         <div class="pj-info"><div class="pj-kick"><span class="badge ${r}">${r}</span> ${esc(p.owner === email ? "Your project" : "Shared with you")}</div>
@@ -7287,18 +7381,16 @@ function renderProject(id) {
       <div id="traySlot"></div>
 
       <section class="meters" aria-label="Pool meters">
-        <div class="m"><label>Kept tracks</label><div class="v warn-t" id="mKeep">–</div><div class="h" id="mKeepH">Loading…</div>
+        <div class="m"><label>Kept</label><div class="v warn-t" id="mKeep">–</div><div class="h" id="mKeepH">Loading…</div>
           <div class="bar"><i id="mKeepBar" style="width:0%"></i><b style="left:71.4%"></b><b style="left:85.7%"></b></div></div>
-        <div class="m"><label>Album length (kept)</label><div class="v" id="mLen">–</div><div class="h" id="mLenH">—</div></div>
-        <div class="m"><label>Pool size</label><div class="v" id="mPool">–</div><div class="h" id="mPoolH">—</div></div>
-        <div class="m"><label>Still to do</label><div class="v" id="mTodo">–</div><div class="h">tracks not made or not uploaded</div></div>
+        <div class="m"><label>Length</label><div class="v" id="mLen">–</div><div class="h" id="mLenH">—</div></div>
+        <div class="m"><label>In the pool</label><div class="v" id="mPool">–</div><div class="h" id="mPoolH">—</div></div>
+        <div class="m"><label>To do</label><div class="v" id="mTodo">–</div><div class="h">tracks not made or not uploaded</div></div>
       </section>
 
       <div class="tools">
-        ${canEdit ? '<button id="addSong" class="hot">+ Add song</button>' : '<span class="badge">viewer — ask the owner for editor access to suggest songs</span>'}
-        <button id="expCsv">Download for Sheets (.csv)</button>
-        <button id="expCopy">Copy table</button>
-        <button id="expPrint">Print</button>
+        ${canEdit ? '<button id="addSong">+ Add song</button>' : '<span class="badge">viewer — ask the owner for editor access to suggest songs</span>'}
+        <details class="post-more toolmenu"><summary>Export ${ico("down")}</summary><div class="post-menu"><button type="button" id="expCsv">Download for Sheets (.csv)</button><button type="button" id="expCopy">Copy table</button><button type="button" id="expPrint">Print</button></div></details>
         <span class="filter" id="filters">
           <button data-f="all" class="on">All</button><button data-f="Keep">Keep</button><button data-f="Maybe">Maybe</button><button data-f="Cut">Cut</button>
         </span>
@@ -7307,7 +7399,7 @@ function renderProject(id) {
 
       <div class="tablewrap"><table id="trackTable">
         <colgroup id="trackCols"></colgroup>
-        <thead><tr><th>#</th><th>Track</th><th>Producer(s)</th><th>Feature</th><th>BPM</th><th>Key</th><th>Length</th><th>Status</th><th>Pick</th><th>Splits</th><th></th></tr></thead>
+        <thead><tr><th>#</th><th>Track</th><th>Producer(s)</th><th>Feature</th><th>BPM</th><th>Key</th><th>Length</th><th>Status</th><th>Pick</th><th>Splits</th><th${canEdit ? ' class="delcell" aria-label="Remove"' : ""}></th></tr></thead>
         <tbody id="rows"><tr><td colspan="11" class="empty">Loading tracklist…</td></tr></tbody>
       </table></div>
       <p class="note coltip">Drag a column’s right edge to resize it. Widths save in this browser; double-click an edge resets that column.</p>
@@ -7335,8 +7427,8 @@ function renderProject(id) {
   paintTeam(id);
   paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray(); paintProjectSongs(); paintProjectCover(); wireTarget(p, r);
 }
-const COL_DEFAULTS = [40, 200, 150, 96, 58, 72, 68, 150, 190, 130, 42];
-const COL_KEY = "sp-track-cols-v6"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
+const COL_DEFAULTS = [40, 200, 150, 96, 58, 72, 68, 150, 190, 130, 56];
+const COL_KEY = "sp-track-cols-v7"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
 function loadColWidths() {
   try { const v = JSON.parse(localStorage.getItem(COL_KEY) || "null"); return Array.isArray(v) && v.length === COL_DEFAULTS.length ? v : COL_DEFAULTS.slice(); }
   catch (_) { return COL_DEFAULTS.slice(); }
@@ -7431,7 +7523,7 @@ function wireProject(p) {
       }
       await deleteDoc(doc(db, "projects", id));
       try { knownProjectIds30922 && knownProjectIds30922.delete(String(id)); } catch (_) {}
-      location.hash = "#/"; toast("Project deleted.");
+      goProjectsDashboard(); toast("Project deleted.");
     }
     catch (err) { toast(errText(err), true); }
   };
@@ -7736,6 +7828,7 @@ function paintTracks() {
   const keep = cell && { id: cell.closest("tr").dataset.tid, k: cell.dataset.k, v: cell.value, dirty: !!cell.dataset.dirty || cell.value !== cell.defaultValue, a: cell.selectionStart, b: cell.selectionEnd };
   const keepRow = keep && pj.tracks.find(t => t.id === keep.id);
   const pendingIds = new Set(pj.proposals.filter(x => x.trackId).map(x => x.trackId));
+  const openRows = pj.openRows || (pj.openRows = new Set()); /* v31.1.0: rows unfolded on a phone */
   if (!pj.tracks.length) {
     tb.innerHTML = `<tr><td colspan="11"><div class="empty">${"Pool is empty." /* v30.9.14: the PEREGRINE seed is gone, so there is no "loading the original pool" state anymore */}${canEdit ? ' Press <b>+ Add song</b> to start.' : ""}</div></td></tr>`;
   } else {
@@ -7746,6 +7839,7 @@ function paintTracks() {
       tr.dataset.tid = row.id;
       tr.className = (row.pick || "Maybe").toLowerCase() === "cut" ? "cutrow cut" : (row.pick || "").toLowerCase();
       if (pendingIds.has(row.id)) tr.classList.add("pendingprop");
+      if (openRows.has(row.id)) tr.classList.add("open");
       const rules = splitRulesFor(p);
       const sp = splitsFor(row, rules);
       const locked = !canEdit;
@@ -7756,7 +7850,7 @@ function paintTracks() {
       const rowSongs = pj.songs.filter(s => s.trackId === row.id);
       const rowPlay = rowSongs.map(s => { const src = audioSrcOf(s); return src ? spPlayBtnHTML(src, songLabel(s), JSON.stringify({ q: "project", pid: p.id, sid: s.id })) : ""; }).join("");
       tr.innerHTML = `<td class="num">${i+1}</td>
-        <td class="title"><span class="titlecell"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title">${rowPlay}</span></td>
+        <td class="title"><span class="titlecell"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title">${rowPlay}<button type="button" class="trkmore" aria-expanded="${openRows.has(row.id)}" aria-label="Details for ${esc(row.t || "track")}">${ico("down")}</button></span></td>
         <td><input data-k="p" value="${esc(row.p)}" ${locked ? "disabled" : ""} aria-label="Producers"></td>
         <td><input data-k="f" value="${esc(row.f)}" placeholder="none" ${locked ? "disabled" : ""} aria-label="Feature"></td>
         <td style="width:64px"><input data-k="bpm" value="${esc(row.bpm)}" ${locked ? "disabled" : ""} aria-label="BPM"></td>
@@ -7765,12 +7859,14 @@ function paintTracks() {
         <td style="width:190px"><select data-k="s" ${locked ? "disabled" : ""} aria-label="Status">${STATUSES.map(s => `<option${s === row.s ? " selected" : ""}>${esc(s)}</option>`).join("")}</select></td>
         <td><div class="pick">${['Keep','Maybe','Cut'].map(pk => `<button class="${pk[0].toLowerCase()}${row.pick === pk ? " on" : ""}" data-pick="${pk}" ${locked ? "disabled" : ""}>${pk}</button>`).join("")}</div></td>
         <td class="split" data-split>${Object.entries(sp).map(([n,v]) => n === rules.artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · ")}</td>
-        <td>${pendingIds.has(row.id) ? '<span class="prowtag">approval</span>' : ""}${canEdit ? '<button class="del" title="Remove track">✕</button>' : ""}</td>`;
+        <td${canEdit ? ' class="delcell"' : ""}>${pendingIds.has(row.id) ? '<span class="prowtag">approval</span>' : ""}${canEdit ? `<button class="del" title="Remove track" aria-label="Remove ${esc(row.t || "track")}">✕</button>` : ""}</td>`;
       tr.querySelectorAll("[data-k]").forEach(el => {
         el.addEventListener("input", () => { row[el.dataset.k] = el.value; paintStats(); const cell = tr.querySelector("[data-split]"); if (cell) { const s2 = splitsFor(row, splitRulesFor(p)); cell.innerHTML = Object.entries(s2).map(([n,v]) => n === splitRulesFor(p).artist ? `<em>${esc(n)} ${+v.toFixed(1)}</em>` : `${esc(n)} ${+v.toFixed(1)}`).join(" · "); } });
         el.addEventListener("change", () => { if (el.matches("input")) { el.defaultValue = el.value; delete el.dataset.dirty; } saveTrackField(p, row, el.dataset.k, el.value); });
       });
       tr.querySelectorAll("[data-pick]").forEach(b => b.onclick = () => saveTrackField(p, row, "pick", b.dataset.pick));
+      const more = tr.querySelector(".trkmore");
+      more.onclick = () => { const on = tr.classList.toggle("open"); more.setAttribute("aria-expanded", String(on)); if (on) openRows.add(row.id); else openRows.delete(row.id); };
       const delBtn = tr.querySelector(".del");
       if (delBtn) delBtn.onclick = () => deleteTrackFlow(p, row, delBtn);
       tb.appendChild(tr);
@@ -7842,8 +7938,8 @@ function targetHTML(p, role) {
      class sets display:flex, so after the first paint the inline style and the
      computed style disagreed and the toggle could set "none" forever: edit
      looked clickable, nothing opened. Class toggle can never desync. */
-  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">✎ edit</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
-  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">✎ suggest</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  if (role === "owner") return `<b id="targetLabel">${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Change the track target">Edit</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Save target</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
+  if (role === "editor") return `<b>${esc(label)}</b> <button type="button" class="link" id="targetEditBtn" title="Suggest a different target to the owner">Suggest</button><form id="targetForm" class="inline target-form" style="margin:6px 0 0"><label style="margin:0">Min tracks<input id="targetMin" type="number" min="1" max="99" value="${lo}" style="width:80px"></label><label style="margin:0">Max tracks<input id="targetMax" type="number" min="1" max="99" value="${hi}" style="width:80px"></label><button type="submit" class="small hot">Suggest</button><button type="button" class="small" id="targetCancel">Cancel</button></form>`;
   return `<b>${esc(label)}</b>`;
 }
 function wireTarget(p, role) {
@@ -8306,20 +8402,18 @@ async function loadProfiles() {
 }
 function renderFriends() {
   $("#view").innerHTML = `
-    <h1>Friends</h1><p class="sub">Find people by name or @handle, then message them or share a project.</p>
+    <h1>Friends</h1>
     <div class="grid2">
       <div class="card flush"><h3>Search people</h3>
         <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Name or @handle" aria-label="Search people by name or handle" autocomplete="off"><button>Search</button></form>
         <div id="suggest" class="suggest" style="display:none"></div>
-        <div id="results"><div class="empty">Start typing — matches appear as you type, or press Search.</div></div>
-        <p class="note">Profile settings live in the pill at the top-right, not here. <button type="button" class="link" id="editProfFromFriends">Edit your profile</button></p>
+        <div id="results"></div>
       </div>
       <div>
         <div class="card flush"><h3>Friend requests <small id="reqCount"></small></h3><div id="incoming"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Your friends</h3><div id="friends"><div class="empty">Loading…</div></div></div>
       </div>
     </div>`;
-  $("#editProfFromFriends").onclick = openProfileEditor;
   let myFriends = new Set(), reqs = [];
   const profiles = {};
   let profilesReady = loadProfiles().then(m => Object.assign(profiles, m));
@@ -8328,7 +8422,7 @@ function renderFriends() {
     el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
       <div class="grow"><b>${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a><button type="button" class="small danger" data-unfriend="${esc(em)}">Unfriend</button></div>`).join("")
-      : '<div class="empty">No friends yet. Search on the left and send a request.</div>';
+      : '<div class="empty">No friends yet. Search for someone and send a request.</div>';
   el.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = () => run(b, async () => {
   const other = b.dataset.unfriend;
   if (!confirmClick(b, other === EMBER_EMAIL ? "Unfriend Ember? She won't be auto-added back." : "Unfriend this person?")) return;
@@ -8426,14 +8520,14 @@ function renderMyProfilePage() {
   const myNotes = null; /* live count painted post-load below */
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
-    <h1>Profile</h1><p class="sub">What other members see when they find you</p>
+    <h1 class="sr-only">Profile</h1>
     <div class="card flush rise" style="padding:0;overflow:hidden">
       ${bannerHTML(p)}
       <div class="pf-head">${avatarHTMLSwatch(myProfile || p, myName || email, "lg")}<div class="pf-meta"><span class="pf-nameblock"><b>${esc(myName || email)}${verifiedTick(p)}</b><span class="pf-email">${esc(headSubline(email, p))}</span></span>${socialsHTML(p, true)}
-        <div class="pf-roleline">${tagBadgeHTML(p, email)}<span class="pf-helper">signed in</span></div></div></div>
+        <div class="pf-roleline">${tagBadgeHTML(p, email)}</div></div></div>
       ${p.bio ? `<div class="pf-bio">${esc(p.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet — add one line about what you make. <button type="button" class="link" id="bioEditLink">Edit profile</button></div>`}
       <div class="pf-facts">
-        ${p.location ? `<span>◎ ${esc(p.location)}</span>` : ""}
+        ${p.location ? `<span>${ico("place")} ${esc(p.location)}</span>` : ""}
         ${mainLinkHTML(p)}
         <span>member · ${esc(tagTextOf(p, email).toLowerCase())}</span>
       </div>
@@ -8447,10 +8541,7 @@ function renderMyProfilePage() {
       <!-- v27: own class, not .exp-pad (which only pads inside popups, so this
            row sat flush against the card border). -->
       <div class="pf-actions">
-        <button class="hot" id="viewEditBtn">Edit profile</button>
-        <a class="button" href="#/friends"><button>Find friends</button></a>
-        <a class="button" href="#/messages"><button>Messages</button></a>
-        <a class="button" href="#/notes"><button>Notes</button></a>
+        <button id="viewEditBtn">Edit profile</button>
       </div>
       <div class="pf-followline">
         <span class="followcounts"><button type="button" class="link" id="fcFollowersMine">— followers</button><span class="dotsep">·</span><button type="button" class="link" id="fcFollowingMine">— following</button><span class="dotsep">·</span><span id="fcFriendsMine">— friends</span></span>
@@ -8498,6 +8589,311 @@ function renderMyProfilePage() {
   } catch (_) {}
 }
 
+/* ---------- v31.1.0: the feed ----------
+   Everyone's posts, newest first, in one place. Each page of posts is a live
+   query, so likes, edits and deletes show up as they happen. Cards are kept
+   and reused between paints: an open comment thread, a half-typed reply or a
+   playing video survives someone else liking a post. New posts from other
+   people wait behind a button instead of pushing the page around. */
+const FEED_PAGE = 12;
+const FEED_KINDS = [["all", "Everything"], ["thought", "Thoughts"], ["song", "Songs"], ["project", "Projects"]];
+let feed = null;        // state while the Feed page is open
+let feedMemory = null;  // where you were, so Back returns you there
+const lowerEm = em => String(em || "").toLowerCase();
+const feedMs = p => Math.min(postCreatedMs(p), Date.now());
+const feedKindOf = p => p.kind === "reshare" ? ((p.reshareOf && p.reshareOf.kind) || "thought") : p.kind;
+function feedAllows(f, p) {
+  if (!postLooksAlive30922(p) || (p.kind === "reshare" && !(p.reshareOf && p.reshareOf.authorEmail))) return false;
+  const who = lowerEm(p.authorEmail);
+  if (isHiddenAuthor(who) || (p.kind === "reshare" && isHiddenAuthor(p.reshareOf.authorEmail))) return false;
+  if (f.scope === "following" && who !== email && !f.following.has(who) && !f.friends.has(who)) return false;
+  return f.kind === "all" || feedKindOf(p) === f.kind;
+}
+function feedVisible(f, withWaiting = false) {
+  const spread = new Set();
+  return [...f.items.values()]
+    .filter(p => (withWaiting || !f.waiting.has(p.id)) && feedAllows(f, p))
+    .sort((a, b) => feedMs(b) - feedMs(a))
+    /* five people resharing one song is one card, not five */
+    .filter(p => { const t = reshareTargetIdOf(p); if (!t) return true; if (spread.has(t)) return false; spread.add(t); return true; });
+}
+/* What a card shows apart from its counts. Same signature = keep the card. */
+const postSig = p => JSON.stringify([p.kind, p.text || "", p.title || "", p.coverURL || "", p.mediaURL || "", p.audioUrl || "", !!p.editedAt,
+  p.kind === "project" || (p.reshareOf && p.reshareOf.kind === "project") ? projectsLoaded && projects.some(x => x.id === (p.projectId || p.reshareOf.projectId)) : 0]);
+/* Repaint like and reshare numbers everywhere this post is on screen. */
+function paintPostCounts(p) {
+  const likes = Array.isArray(p.likes) ? p.likes : [], on = likes.includes(email), id = CSS.escape(p.id);
+  document.querySelectorAll(`[data-like="${id}"]`).forEach(x => { x.classList.toggle("on", on); x.innerHTML = `${ico("heart", on)} ${likes.length}`; });
+  document.querySelectorAll(`[data-rslike="${id}"]`).forEach(x => { x.classList.toggle("on", on); x.innerHTML = `${ico("heart", on)} <span data-rsccount="${esc(p.id)}">${likes.length}</span>`; });
+  document.querySelectorAll(`[data-rscount="${id}"]`).forEach(x => { x.textContent = displayReshareCount(p); });
+}
+function renderFeed() {
+  const view = $("#view"); view.dataset.pid = "";
+  const back = feedMemory && Date.now() - feedMemory.at < 15 * 60000 ? feedMemory : null;
+  feedMemory = null;
+  let scope = "all"; try { scope = localStorage.getItem("sp_feed_scope_" + email) === "following" ? "following" : "all"; } catch (_) {}
+  const f = feed = { scope, kind: back ? back.kind : "all", profiles: {}, following: new Set(), friends: new Set(), items: new Map(), waiting: new Set(),
+    quiet: new Set(), nodes: new Map(), pages: [], loading: false, done: false, loaded: false, error: "", dry: 0, shown: 0, first: back ? back.size : FEED_PAGE, y: back ? back.y : 0 };
+  view.innerHTML = `<div class="feed-wrap"><div class="feed-main">
+      <h1>Feed</h1>
+      ${composerHTML({ feed: true })}
+      <div class="feed-bar">
+        <div class="feed-scope" role="group" aria-label="Whose posts">${[["all", "Everyone"], ["following", "Following"]].map(([k, l]) => `<button type="button" data-fscope="${k}">${l}</button>`).join("")}</div>
+        <div class="feed-kinds" role="group" aria-label="Kind of post">${FEED_KINDS.map(([k, l]) => `<button type="button" data-fkind="${k}">${l}</button>`).join("")}</div>
+      </div>
+      <button type="button" class="hot" id="feedPlay" hidden>▶ Play these songs</button>
+      <div class="feed-newwrap"><button type="button" class="hot" id="feedNew" hidden></button></div>
+      <div id="feedList"></div>
+      <div id="feedEnd" aria-live="polite"></div>
+    </div>
+    <aside class="feed-side" id="feedSide" hidden></aside></div>`;
+  const comp = view.querySelector("[data-composer]");
+  wireComposer(comp, () => comp.classList.remove("open"));
+  comp.addEventListener("focusin", () => comp.classList.add("open"));
+  const reset = () => { f.dry = 0; f.shown = 0; paintFeed(); feedMaybeMore(); };
+  view.querySelectorAll("[data-fscope]").forEach(b => b.onclick = () => { f.scope = b.dataset.fscope; try { localStorage.setItem("sp_feed_scope_" + email, f.scope); } catch (_) {} reset(); });
+  view.querySelectorAll("[data-fkind]").forEach(b => b.onclick = () => { f.kind = b.dataset.fkind; reset(); });
+  $("#feedNew").onclick = feedShowNew;
+  $("#feedPlay").onclick = () => { const q = feedSongQueue(); if (q.length) { spSetQueue(q, q[0].src); spLoadItem(q[0], true); } };
+  paintFeed();
+  const edge = (name, key) => routeSubs.push(onSnapshot(collection(db, "users", email, name), snap => {
+    if (feed !== f) return; f[key] = new Set(snap.docs.map(d => lowerEm(d.id))); if (f.loaded) { paintFeed(); feedMaybeMore(); }
+  }, () => {}));
+  edge("following", "following"); edge("friends", "friends");
+  loadProfiles().then(m => { if (feed !== f) return; f.profiles = m; f.ready = true; feedLoadMore(); });
+  const onScroll = () => { if (feed === f) feedMaybeMore(); };
+  window.addEventListener("scroll", onScroll, { passive: true }); window.addEventListener("resize", onScroll);
+  const clock = setInterval(() => document.querySelectorAll("#feedList [data-when]").forEach(x => { x.textContent = fmtWhen(Number(x.dataset.when)); }), 60000);
+  routeSubs.push(() => { window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll); clearInterval(clock); });
+}
+/* Called when leaving the page: remember the spot, start the next page at its top. */
+function leaveFeed() {
+  if (!feed) return;
+  feedMemory = { at: Date.now(), y: window.scrollY, kind: feed.kind, size: Math.min(60, Math.max(FEED_PAGE, feed.items.size)) };
+  feed = null;
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+function feedShowNew() {
+  if (!feed) return;
+  feed.waiting.clear(); paintFeed();
+  window.scrollTo({ top: 0, behavior: document.documentElement.classList.contains("sp-nomotion") ? "instant" : "smooth" });
+}
+function feedLoadMore() {
+  const f = feed; if (!f || !f.ready || f.loading || f.done) return;
+  f.loading = true; f.error = ""; paintFeedEnd();
+  const prev = f.pages[f.pages.length - 1];
+  const page = { ids: new Set(), last: null, live: false, newest: 0, size: prev ? FEED_PAGE : f.first };
+  f.pages.push(page);
+  const q = query(collection(db, "posts"), orderBy("createdAt", "desc"), ...(prev ? [startAfter(prev.last)] : []), limit(page.size));
+  /* includeMetadataChanges: the first answer can be a partial one from cache; only the server's counts as the page. */
+  routeSubs.push(onSnapshot(q, { includeMetadataChanges: true }, snap => { if (feed === f) feedTake(f, page, snap); }, e => {
+    if (feed !== f) return;
+    if (!page.live) f.pages = f.pages.filter(x => x !== page);
+    f.loading = false; f.error = errText(e); paintFeedEnd();
+  }));
+}
+function feedTake(f, page, snap) {
+  const cached = !!snap.metadata.fromCache;
+  const docs = snap.docs.map(d => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
+  const ids = new Set(docs.map(d => d.id)), any = feedVisible(f).length > 0;
+  docs.forEach(p => {
+    const old = postRefs.get(p.id);
+    if (old && old.commentCount) p.commentCount = old.commentCount; /* counted from the thread, the stored number is always 0 */
+    if (page.live && !f.items.has(p.id) && postCreatedMs(p) > page.newest) {
+      if (lowerEm(p.authorEmail) !== email) { if (any) f.waiting.add(p.id); }
+      else if (p.kind === "reshare") f.quiet.add(p.id); /* my own reshare: the button already says so */
+    }
+    postRefs.set(p.id, p);
+    if (f.quiet.has(p.id)) return;
+    if (f.items.has(p.id)) paintPostCounts(p);
+    f.items.set(p.id, p);
+  });
+  if (cached) { ids.forEach(id => page.ids.add(id)); if (f.items.size) paintFeed(); return; }
+  /* Gone from this page: deleted, unless newer posts just pushed it past the page's end. */
+  const tail = docs.length ? postCreatedMs(docs[docs.length - 1]) : 0;
+  page.ids.forEach(id => {
+    if (ids.has(id) || f.pages.some(o => o !== page && o.ids.has(id))) return;
+    const p = f.items.get(id);
+    if (p && docs.length >= page.size && postCreatedMs(p) <= tail) return;
+    f.items.delete(id); f.waiting.delete(id); f.nodes.delete(id); postRefs.delete(id);
+  });
+  page.ids = ids;
+  if (docs.length) page.last = snap.docs[docs.length - 1];
+  if (!page.live) {
+    page.live = true; page.newest = docs.reduce((m, p) => Math.max(m, postCreatedMs(p)), 0);
+    f.loading = false; f.loaded = true; f.done = docs.length < page.size;
+  }
+  paintFeed();
+  if (f.y) { const y = f.y; f.y = 0; window.scrollTo({ top: y, behavior: "instant" }); }
+  feedMaybeMore();
+}
+function feedMaybeMore() {
+  const f = feed, end = $("#feedEnd");
+  if (!f || !end || !f.loaded || f.loading || f.done || f.error || f.dry >= 6) return;
+  if (end.getBoundingClientRect().top > window.innerHeight + 900) return;
+  const n = feedVisible(f).length;
+  f.dry = n > f.shown ? 0 : f.dry + 1; f.shown = n; /* a filter that matches nothing stops after a few pages */
+  if (f.dry >= 6) return paintFeedEnd();
+  feedLoadMore();
+}
+function paintFeed() {
+  const f = feed, list = $("#feedList"); if (!f || !list) return;
+  document.querySelectorAll("[data-fscope]").forEach(b => { const on = b.dataset.fscope === f.scope; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  document.querySelectorAll("[data-fkind]").forEach(b => { const on = b.dataset.fkind === f.kind; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
+  const want = f.ready ? feedVisible(f) : [], fresh = document.createElement("div");
+  want.forEach(p => {
+    const sig = postSig(p), had = f.nodes.get(p.id);
+    if (had && had._sig === sig) return;
+    fresh.insertAdjacentHTML("beforeend", postCardHTML(p, f.profiles, { feed: true }));
+    const card = fresh.lastElementChild; card._sig = sig; f.nodes.set(p.id, card);
+  });
+  if (fresh.children.length) { wirePostCards(fresh, f.profiles, null); wireFeedMenus(fresh); }
+  const keep = new Set(want.map(p => f.nodes.get(p.id)));
+  [...list.children].forEach(n => { if (!keep.has(n)) n.remove(); });
+  let at = list.firstElementChild;
+  keep.forEach(n => { if (n === at) at = at.nextElementSibling; else list.insertBefore(n, at); });
+  paintSpBar();
+  const waiting = feedVisible(f, true).length - want.length, pill = $("#feedNew");
+  pill.hidden = waiting < 1; pill.textContent = `↑ ${waiting} new post${waiting === 1 ? "" : "s"}`;
+  $("#feedPlay").hidden = f.kind !== "song" || feedSongQueue().length < 2;
+  if (f.loaded) { markFeedSeen(want.reduce((m, p) => Math.max(m, feedMs(p)), 0)); paintFeedSide(); }
+  paintFeedEnd();
+}
+function paintFeedEnd() {
+  const f = feed, end = $("#feedEnd"); if (!f || !end) return;
+  const n = $("#feedList").children.length;
+  if (f.error) { end.innerHTML = `<div class="feed-note"><p class="msg bad">The feed didn't load. ${esc(f.error)}</p><button type="button" class="small" data-fretry>Try again</button></div>`; end.querySelector("[data-fretry]").onclick = () => { f.error = ""; feedLoadMore(); }; return; }
+  if (!f.loaded || f.loading) { end.innerHTML = n ? '<div class="feed-note">Loading more…</div>' : '<div class="feed-skel" aria-label="Loading posts"><i></i><b></b><b></b></div>'.repeat(3); return; }
+  if (!f.done && f.dry >= 6) { end.innerHTML = '<div class="feed-note"><p>Nothing else recent matches.</p><button type="button" class="small" data-fdeeper>Look further back</button></div>'; end.querySelector("[data-fdeeper]").onclick = () => { f.dry = 0; feedLoadMore(); }; return; }
+  if (!f.done) { end.innerHTML = ""; return; }
+  if (n) { end.innerHTML = '<div class="feed-note">You\'re all caught up.</div>'; return; }
+  const what = { all: "posts", thought: "thoughts", song: "songs", project: "projects" }[f.kind];
+  if (f.scope === "following") {
+    end.innerHTML = `<div class="feed-empty"><b>No ${what} from people you follow yet.</b><p>This shows posts from people you follow and your friends.</p>${feedPeopleHTML(f)}</div>`;
+    wireFeedPeople(end);
+  } else end.innerHTML = `<div class="feed-empty"><b>No ${what} yet.</b><p>${f.kind === "song" ? "Post an MP3 above and it plays right here for everyone." : f.kind === "project" ? "Share one of your projects above." : "Be the first. Write something above."}</p></div>`;
+}
+/* ---- people to follow ---- */
+function feedPeople(f) {
+  const known = Object.keys(allowlistRoles).length > 0, latest = {};
+  f.items.forEach(p => { const a = lowerEm(p.authorEmail); latest[a] = Math.max(latest[a] || 0, feedMs(p)); });
+  return Object.keys(f.profiles).map(lowerEm)
+    .filter(em => em !== email && !f.following.has(em) && !isHiddenAuthor(em) && (!known || allowlistRoles[em]))
+    .sort((a, b) => (latest[b] || 0) - (latest[a] || 0) || displayLabel(a, f.profiles).localeCompare(displayLabel(b, f.profiles))).slice(0, 5);
+}
+function feedPeopleHTML(f) {
+  return feedPeople(f).map(em => `<div class="row">${avatarLink(em, f.profiles)}<div class="grow"><b>${nameLink(em, f.profiles)}</b><small>${esc(handleOf(em, f.profiles))}</small></div><button type="button" class="small" data-ffollow="${esc(em)}">Follow</button></div>`).join("");
+}
+function wireFeedPeople(box) {
+  box.querySelectorAll("[data-ffollow]").forEach(b => b.onclick = () => run(b, () => followPerson(b.dataset.ffollow, displayLabel(b.dataset.ffollow, feed ? feed.profiles : {}))));
+}
+function paintFeedSide() {
+  const side = $("#feedSide"); if (!side || !feed) return;
+  const html = feedPeopleHTML(feed); if (side._html === html) return;
+  side._html = html; side.hidden = !html;
+  side.innerHTML = html ? `<div class="card flush"><h3>People to follow</h3>${html}<p class="note"><a href="#/friends">Find someone else</a></p></div>` : "";
+  wireFeedPeople(side);
+}
+/* ---- follow / mute inside a card's ⋯ menu ---- */
+function wireFeedMenus(box) {
+  box.querySelectorAll("details.post-more").forEach(d => d.addEventListener("toggle", () => {
+    const b = d.querySelector("[data-feedfollow]");
+    if (d.open && b && feed) b.textContent = (feed.following.has(b.dataset.feedfollow) ? "Unfollow " : "Follow ") + displayLabel(b.dataset.feedfollow, feed.profiles);
+  }));
+  box.querySelectorAll("[data-feedfollow]").forEach(b => b.onclick = () => run(b, async () => {
+    const em = b.dataset.feedfollow, name = displayLabel(em, feed ? feed.profiles : {});
+    if (feed && feed.following.has(em)) await unfollowPerson(em, name); else await followPerson(em, name);
+    const d = b.closest("details"); if (d) d.open = false;
+  }));
+  box.querySelectorAll("[data-feedmute]").forEach(b => b.onclick = () => run(b, async () => {
+    const em = b.dataset.feedmute, name = displayLabel(em, feed ? feed.profiles : {});
+    await setNotifyMuted(em, true); paintFeed();
+    toastUndo(`Muted ${name}. Their posts and alerts are hidden.`, { ms: 7000, onUndo: () => setNotifyMuted(em, false).then(paintFeed).catch(e => toast(errText(e), true)) });
+  }));
+}
+/* Songs in the feed play on into the next song in the feed. */
+function feedSongQueue() {
+  if (!feed) return [];
+  const seen = new Set(), out = [];
+  feedVisible(feed).forEach(p => {
+    const id = p.kind === "reshare" ? reshareTargetIdOf(p) : p.id;
+    const s = p.kind === "reshare" ? (postRefs.get(id) || p.reshareOf) : p;
+    const src = s && s.kind === "song" ? audioSrcOf(s) : "";
+    if (!src || seen.has(src)) return; seen.add(src);
+    out.push({ src, title: s.title || s.fileName || "song", storagePath: s.storagePath || "", cover: coverOf(s) || "", projectId: "", songId: "", trackId: null,
+      label: displayLabel(s.authorEmail, feed.profiles), singleOwner: lowerEm(s.authorEmail), singleId: s.singleId || "", postId: id || "" });
+  });
+  return out;
+}
+/* ---- unseen count on the Feed tab ---- */
+let feedLatest = [];
+const feedSeenAt = () => { try { return Number(localStorage.getItem("sp_feedseen_" + email)) || 0; } catch (_) { return 0; } };
+function markFeedSeen(ms) {
+  if (ms > feedSeenAt()) { try { localStorage.setItem("sp_feedseen_" + email, String(ms)); } catch (_) {} }
+  paintFeedBadge();
+}
+function paintFeedBadge() {
+  const el = $("#navFeed"); if (!el) return;
+  const seen = feedSeenAt(), n = feedLatest.filter(p => lowerEm(p.authorEmail) !== email && !isHiddenAuthor(p.authorEmail) && feedMs(p) > seen).length;
+  el.style.display = n ? "" : "none"; el.textContent = n > 9 ? "9+" : n;
+}
+function wireFeedBadge() {
+  navUnsub.push(onSnapshot(query(collection(db, "posts"), orderBy("createdAt", "desc"), limit(10)), snap => {
+    feedLatest = snap.docs.map(d => d.data({ serverTimestamps: "estimate" })); paintFeedBadge();
+  }, () => {}));
+}
+/* ---- shared by every post card: links, menu, edit ---- */
+function postTextHTML(text) {
+  return String(text || "").split(/(https?:\/\/[^\s<>"]+|@[a-z0-9_.]{3,30})/gi).map((bit, i, all) => {
+    if (i % 2 === 0 || (bit[0] === "@" && /[\w.@/]$/.test(all[i - 1]))) return esc(bit); /* "me@site.com" isn't a mention */
+    const tail = (bit.match(/[.,!?;:)'\]]+$/) || [""])[0], core = tail ? bit.slice(0, -tail.length) : bit;
+    return (core.startsWith("@") ? `<a href="#/profile/${encodeURIComponent(core.toLowerCase())}">${esc(core)}</a>` : `<a href="${esc(core)}" target="_blank" rel="noopener noreferrer">${esc(core)}</a>`) + esc(tail);
+  }).join("");
+}
+/* A song posted from the composer keeps its title as the first line of its text. */
+function postBodyText(p) {
+  const t = String(p.text || "");
+  if (p.kind !== "song" || !p.title) return t;
+  const nl = t.indexOf("\n"), first = (nl < 0 ? t : t.slice(0, nl)).trim();
+  return first.slice(0, 120) === String(p.title).trim() ? (nl < 0 ? "" : t.slice(nl + 1).trim()) : t;
+}
+function postMenuHTML(post, opts, pinned) {
+  const id = esc(post.id), mine = lowerEm(post.authorEmail) === email, who = esc(lowerEm(post.authorEmail));
+  return `<details class="post-more"><summary aria-label="More for this post" title="More">⋯</summary><div class="post-menu">
+    <button type="button" data-copypost="${esc(reshareTargetIdOf(post) || post.id)}">Copy link</button>
+    ${mine && post.kind !== "reshare" ? `<button type="button" data-editpost="${id}">Edit text</button>` : ""}
+    ${mine ? `<button type="button" data-pinpost="${id}">${pinned ? "Unpin from profile" : "Pin to profile"}</button><button type="button" class="danger" data-delpost="${id}">Delete</button>` : ""}
+    ${!mine && opts.feed ? `<button type="button" data-feedfollow="${who}">Follow</button><button type="button" data-feedmute="${who}">Mute</button>` : ""}
+  </div></details>`;
+}
+document.addEventListener("click", e => document.querySelectorAll("details.post-more[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.post-more[open]").forEach(d => { d.open = false; }); });
+function wirePostMenus(rootEl) {
+  rootEl.querySelectorAll("[data-copypost]").forEach(b => b.onclick = async () => {
+    const link = location.origin + location.pathname + "#/post/" + encodeURIComponent(b.dataset.copypost);
+    b.closest("details").open = false;
+    try { await navigator.clipboard.writeText(link); toast("Link copied. Members can open it."); } catch (_) { window.prompt("Copy this link", link); }
+  });
+  rootEl.querySelectorAll("[data-editpost]").forEach(b => b.onclick = () => {
+    const card = b.closest("[data-post]"), p = postRefs.get(b.dataset.editpost); if (!card || !p) return;
+    b.closest("details").open = false;
+    const open = card.querySelector(".post-edit"); if (open) { open.querySelector("textarea").focus(); return; }
+    const old = card.querySelector(".post-text"), form = document.createElement("form"); form.className = "post-edit";
+    form.innerHTML = `<textarea maxlength="600" rows="4" aria-label="Edit your post"></textarea><div class="c-row"><button class="hot small">Save</button><button type="button" class="small" data-canceledit>Cancel</button></div>`;
+    const box = form.querySelector("textarea"); box.value = postBodyText(p);
+    if (old) { old.hidden = true; old.after(form); } else card.querySelector(".p-author").after(form);
+    const shut = () => { form.remove(); if (old) old.hidden = false; };
+    form.querySelector("[data-canceledit]").onclick = shut;
+    form.onsubmit = ev => { ev.preventDefault(); run(form.querySelector(".hot"), async () => {
+      const text = box.value.trim();
+      if (!text && p.kind === "thought" && !p.mediaURL) throw new Error("A thought needs some text. Delete the post if you don't want it.");
+      if (text !== postBodyText(p)) { await updateDoc(doc(db, "posts", p.id), { text, editedAt: serverTimestamp() }); toast("Post updated."); }
+      shut();
+    }); };
+    box.focus(); box.setSelectionRange(box.value.length, box.value.length);
+  });
+}
+
 /* ---------- v11: profile feed sections ----------
    Shared by my profile and public profiles. Each section subscribes live:
    posts (where authorEmail==target), singles (users/{target}/singles),
@@ -8522,8 +8918,8 @@ function profileSectionsHTML(target, isMine) {
     <div class="pf-sec" data-psec="singles"${disp("singles")}>
       ${isMine ? `<div class="composer"><h3 style="margin-top:0">Publish a single</h3>
         <input type="text" data-single-title maxlength="120" placeholder="Single title (defaults to file name)" style="width:100%;margin-bottom:10px">
-        <div class="filepick"><span class="filepick-label">♪ Song file (MP3)</span><input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Song file (MP3)" style="width:100%"></div>
-        <div class="filepick"><span class="filepick-label">▣ Cover art (image, optional)</span><div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-single-coverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
+        <div class="filepick"><span class="filepick-label">Song file (MP3)</span><input type="file" data-single-file accept="audio/mpeg,.mp3" aria-label="Song file (MP3)" style="width:100%"></div>
+        <div class="filepick"><span class="filepick-label">Cover art (image, optional)</span><div class="coverpick"><img data-single-coverimg alt="" style="display:none"><input type="file" data-single-coverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-single-coverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
         <div data-single-prev></div>
         <div class="c-row" style="margin-top:11px"><button type="button" class="hot" data-single-post>Publish single</button><span class="note" style="margin:0">MP3 only · up to ${esc(fmtSize(SONG_MAX))} · cover optional.</span></div>
       </div>` : ""}
@@ -8544,7 +8940,7 @@ function singleTileHTML(s, isMine) {
 }
 function noteCardHTML(n, profiles = {}) {
   return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
-    <div class="meta">🌐 public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))} · ${esc(fmtWhen(n.createdAt))}</div>
+    <div class="meta">public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))} · ${esc(fmtWhen(n.createdAt))}</div>
     <h4>${esc(n.title || "Untitled")}</h4>
     <div class="prev">${esc(n.body || "")}</div></a>`;
 }
@@ -8735,7 +9131,7 @@ function wireProfileSections(target, opts = {}) {
     if (fl) {
       const row = (em, kind) => `<div class="followrow">${avatarLink(em, profiles)}<div class="grow"><b>${nameLink(em, profiles)}</b>${handleOf(em, profiles) ? `<small>${esc(handleOf(em, profiles))}</small>` : ""}</div><span class="badge">${kind}</span><a class="button" href="${esc(profileHref(em))}" style="text-decoration:none"><button class="small" type="button">View</button></a></div>`;
       const renderFollowList = (followers, following) => {
-        if (!followers.length && !following.length) { fl.innerHTML = `<div class="empty">No followers yet — share your profile so people can find and follow you. When someone follows you, it shows here (and in your 🔔 bell).</div>`; return; }
+        if (!followers.length && !following.length) { fl.innerHTML = `<div class="empty">No followers yet — share your profile so people can find and follow you. When someone follows you, it shows here (and in your notifications).</div>`; return; }
         fl.innerHTML =
           (followers.length ? `<h4 class="fl-h">Followers (${followers.length})</h4>` + followers.map(em => row(em, "follows you")).join("") : "")
           + (following.length ? `<h4 class="fl-h">Following (${following.length})</h4>` + following.map(em => row(em, "you follow")).join("") : "");
@@ -8802,7 +9198,7 @@ function renderPublicProfile(rawEmail) {
           <div class="pf-roleline">${tagBadgeHTML(pr, target)}</div></div></div>
         ${pr.bio ? `<div class="pf-bio">${esc(pr.bio)}</div>` : `<div class="pf-bio pf-bio-empty">No bio yet.</div>`}
         <div class="pf-facts">
-          ${pr.location ? `<span>◎ ${esc(pr.location)}</span>` : ""}
+          ${pr.location ? `<span>${ico("place")} ${esc(pr.location)}</span>` : ""}
           ${mainLinkHTML(pr)}
           <span>${esc(tagTextOf(pr, target).toLowerCase())}</span>
         </div>
@@ -8812,15 +9208,15 @@ function renderPublicProfile(rawEmail) {
         </div>
         <!-- v27: same fix as my profile — .pf-actions pads correctly in-page. -->
         <div class="pf-actions" style="align-items:center">
-          ${isBlockedFor(myProfile, target) ? `<span class="note" style="margin:0">🚫 Blocked — you can't message each other. Unblock any time below.</span>` : `<a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">✉ Message</button></a>`}
+          ${isBlockedFor(myProfile, target) ? `<span class="note" style="margin:0">Blocked — you can't message each other. Unblock any time below.</span>` : `<a class="button" href="#/messages/${encodeURIComponent(target)}"><button class="hot">Message</button></a>`}
           ${followBtnHTML(false, target)}
           ${mutedBtnHTML(target, isMutedFor(myProfile, target))}
           ${friendBtn}
-          <a class="button" href="#/friends"><button>All friends</button></a>
+          
           ${blockedBtnHTML(target, isBlockedFor(myProfile, target))}
           ${access === "admin" ? `<button class="small" id="ppVerify">${pr.verified ? "✓ Verified — tap to remove" : "Verify ✓ (admin)"}</button>` : ""}
         </div>
-        ${isHiddenAuthor(target) ? `<div class="note" style="margin:8px 0 0">🔕 ${isBlockedFor(myProfile, target) ? "Blocked" : "Muted"} — this person's posts, comments, singles and public notes are hidden from your feed. Their profile stays here so you can unmute / unblock.</div>` : ""}
+        ${isHiddenAuthor(target) ? `<div class="note" style="margin:8px 0 0">${isBlockedFor(myProfile, target) ? "Blocked" : "Muted"} — this person's posts, comments, singles and public notes are hidden from your feed. Their profile stays here so you can unmute / unblock.</div>` : ""}
         ${profileSectionsHTML(target, false)}
       </div>`;
     wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
@@ -8859,14 +9255,14 @@ function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
-    <h1>Messages</h1><p class="sub">Direct messages · use <b>Share</b> in a chat to send a project or a note</p>
+    <h1>Messages</h1>
     <div class="dmgrid">
       <div>
         <div class="card flush"><h3>Conversations <small id="dmUnreadTotal"></small></h3><div id="threads"><div class="empty">Loading…</div></div></div>
         <div class="card"><h3>Start a chat</h3>
           <form id="newDm" class="inline" style="margin-top:0"><input id="newHandle" type="text" required placeholder="@handle" aria-label="Handle to message" autocomplete="off" spellcheck="false"><button class="hot">Open</button></form>
           <div id="dmSuggest" class="suggest" style="display:none"></div>
-          <p class="note">Message by <b>@handle</b> — no email needed. Or add them as a friend in <a href="#/friends">Friends</a> first.</p></div>
+          </div>
       </div>
       <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
     </div>`;
@@ -8963,13 +9359,13 @@ function renderMessages(openWith = null) {
       <div id="dmConfirm" class="dm-confirm" style="display:none"></div>
       <div class="chatform chatbar-share">
         <div class="sharedd" id="shareDd">
-          <button type="button" class="sharedd-btn" id="shareDdBtn" aria-haspopup="listbox" aria-expanded="false"><span aria-hidden="true">⇪</span><span class="grow" id="shareDdLabel">Share a project or note…</span><span aria-hidden="true">▾</span></button>
+          <button type="button" class="sharedd-btn" id="shareDdBtn" aria-haspopup="listbox" aria-expanded="false">${ico("share")}<span class="grow" id="shareDdLabel">Share a project or note…</span>${ico("down")}</button>
           <div class="sharedd-menu" id="shareDdMenu" role="listbox" style="display:none"></div>
         </div>
       </div>
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
-        <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)">📎</button>
+        <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)" aria-label="Attach a file">${ico("clip")}</button>
         <span id="attachName" class="attach-name"></span>
         <input id="chatTxt" maxlength="1000" placeholder="Message ${esc(handleOf(active, profiles))}…" aria-label="Message" autocomplete="off"><button type="submit" class="hot">Send</button>
       </form>`;
@@ -8982,7 +9378,7 @@ function renderMessages(openWith = null) {
       el.innerHTML = msgs.length ? msgs.map(m => {
         const cls = `bubble ${m.from === email ? "me" : "them"}`;
         if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
-        if (m.type === "note") return `<div class="${cls}">📝 shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
+        if (m.type === "note") return `<div class="${cls}">shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
         if (m.type === "file" && fileSrcOf(m)) {
           const inner = m.isImage
             ? `<img class="chat-img" src="${esc(fileSrcOf(m))}" alt="${esc(m.fileName || "image")}">`
@@ -9038,7 +9434,7 @@ function renderMessages(openWith = null) {
       const note30928 = document.createElement("div");
       note30928.className = "note";
       note30928.style.cssText = "padding:12px 14px;text-align:center";
-      note30928.innerHTML = `🚫 You blocked ${esc(otherName)} — messaging is off.<br><a href="${esc(profileHref(active))}">Open their profile to unblock</a>`;
+      note30928.innerHTML = `You blocked ${esc(otherName)} — messaging is off.<br><a href="${esc(profileHref(active))}">Open their profile to unblock</a>`;
       const box30928 = $("#chatbox");
       if (box30928) box30928.appendChild(note30928);
     }
@@ -9051,10 +9447,10 @@ function renderMessages(openWith = null) {
        repainted underneath while it was open. */
     const shareDd = $("#shareDd"), shareMenu = $("#shareDdMenu"), shareBtn = $("#shareDdBtn");
     let shareNotes = null, shareOpen = false;
-    const noteVisLabel = n => n.visibility === "draft" ? "📝 draft — sharing publishes it"
-      : n.visibility === "public" ? "🌐 public"
-      : n.visibility === "shared" ? (n.sharedWith === active ? "✉ shared with them" : "✉ shared — re-sharing moves it")
-      : "🔒 private";
+    const noteVisLabel = n => n.visibility === "draft" ? "draft — sharing publishes it"
+      : n.visibility === "public" ? "public"
+      : n.visibility === "shared" ? (n.sharedWith === active ? "shared with them" : "shared — re-sharing moves it")
+      : "private";
     const renderShareMenu = () => {
       const parts = [];
       parts.push(`<div class="sharedd-group">📁 Projects</div>`);
@@ -9064,12 +9460,12 @@ function renderMessages(openWith = null) {
         parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>📁</span><span class="grow"><b>${esc(p.name)}</b><small>${mineRole === "owner" ? "yours — owner" : "yours — admin"}${member ? ` · ${handleOf(active, profiles)} already has access` : ` · sends as editor`}</small></span></button>`);
       });
       else parts.push(`<div class="sharedd-empty">No projects you own or admin yet — create one from Projects first.</div>`);
-      parts.push(`<div class="sharedd-group">📝 Notes</div>`);
+      parts.push(`<div class="sharedd-group">Notes</div>`);
       if (shareNotes === null) parts.push(`<div class="sharedd-empty">Loading your notes…</div>`);
       else if (!shareNotes.length) parts.push(`<div class="sharedd-empty">No notes yet — write one in Notes first.</div>`);
       else shareNotes.forEach(n => {
         const prev = String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 80);
-        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-note="${esc(n.id)}"><span>📝</span><span class="grow"><b>${esc(n.title || "Untitled note")}</b><small>${noteVisLabel(n)}${prev ? ` · ${esc(prev)}` : ""}</small></span></button>`);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-note="${esc(n.id)}">${ico("note")}<span class="grow"><b>${esc(n.title || "Untitled note")}</b><small>${noteVisLabel(n)}${prev ? ` · ${esc(prev)}` : ""}</small></span></button>`);
       });
       shareMenu.innerHTML = parts.join("");
     };
@@ -9100,7 +9496,7 @@ function renderMessages(openWith = null) {
         if (!canShareNoteInDm(n)) { toast("You can only send notes you own.", true); return; }
         const prevNote30928 = String(n.body || "").replace(/\s+/g, " ").trim().slice(0, 120);
         const visNote30928 = n.visibility === "draft" ? "this draft is still private — confirming shares it with them only." : n.visibility === "public" ? "already public — they'll get a card linking straight to it." : "they'll get a card linking straight to this note.";
-        askDmConfirm("📝 Share note", n.title || "Untitled note", `To ${otherName} (${handleOf(active, profiles)}) — ${visNote30928}${prevNote30928 ? `\n“${prevNote30928}”` : ""}`, async () => {
+        askDmConfirm("Share note", n.title || "Untitled note", `To ${otherName} (${handleOf(active, profiles)}) — ${visNote30928}${prevNote30928 ? `\n“${prevNote30928}”` : ""}`, async () => {
           /* Sending a note flips it to shared-with-them (the DM card links to
              #/notes/<id>, which only opens for owner/public/sharedWith) —
              drafts get published as shared, matching the Notes share panel. */
@@ -9145,7 +9541,7 @@ function renderMessages(openWith = null) {
       if (isBlockedChat) { toast("Messaging is off — you blocked this person. Unblock them on their profile first.", true); return; }
       try {
         if (f) {
-          askDmConfirm("📎 Send file", f.name, `To ${otherName} (${handleOf(active, profiles)}) · ${fmtSize(f.size)} · ${f.type || "file"}${txt ? `\nWith your message: “${txt.slice(0, 140)}”` : ""}`, async () => {
+          askDmConfirm("Send file", f.name, `To ${otherName} (${handleOf(active, profiles)}) · ${fmtSize(f.size)} · ${f.type || "file"}${txt ? `\nWith your message: “${txt.slice(0, 140)}”` : ""}`, async () => {
             const prep = await prepareDmFile(f, id, document.querySelector(".chatbox")); const { _file, ...dmClean } = prep;
             await sendDm(id, { type: "file", text: txt, ...dmClean });
             fileInp.value = ""; if (attachName) attachName.textContent = "";
@@ -9242,9 +9638,10 @@ function parseTags(s) {
 }
 function renderNotes(openId = null) {
   $("#view").innerHTML = `
-    <h1>Notes</h1><p class="sub">Private to you, public to everyone approved, or shared with one person · pin, tag and link notes to projects</p>
+    <h1>Notes</h1>
+    <button type="button" class="hot" id="noteNew">New note</button>
     <div class="grid2">
-      <div class="card flush"><h3 id="noteFormTitle">New note</h3>
+      <div class="card flush" id="noteFormCard"><h3 id="noteFormTitle">New note</h3>
         <form id="noteF">
           <input type="hidden" id="nId">
           <label>Title<input id="nTitle" maxlength="120" required placeholder="Give your note a title…"></label>
@@ -9269,17 +9666,19 @@ function renderNotes(openId = null) {
       </div>
       <div>
         <div class="inline" style="margin:0 0 6px">
-          <input id="noteSearch" type="search" placeholder="Search notes — title, body, tags…" aria-label="Search notes">
+          <input id="noteSearch" type="search" placeholder="Search notes" aria-label="Search notes">
           <select id="noteCatF" aria-label="Filter by category" style="flex:0 1 150px;min-width:120px">
             <option value="">All categories</option>${NOTE_CATEGORIES.map(c => `<option>${c}</option>`).join("")}
           </select>
         </div>
         <div class="tabs" id="noteTabs" style="margin-top:4px">
-          <button data-t="all" class="on">All I can see</button><button data-t="pinned">📌 Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button><button data-t="drafts">Drafts</button>
+          <button data-t="all" class="on">All I can see</button><button data-t="pinned">Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button><button data-t="drafts">Drafts</button>
         </div>
         <div id="noteList"><div class="empty">Loading notes…</div></div>
       </div>
     </div>`;
+  /* v31.1.0: on a phone the form stays folded until you ask for it. */
+  $("#noteNew").onclick = () => { if ($("#noteFormCard").classList.toggle("open")) $("#nTitle").focus(); };
   /* v8: public-note link helpers. A public note's link is this page URL with
      #/notes/<id> appended — anyone approved who opens it lands here with that
      note scrolled into view (and expanded). No unauthenticated access: the
@@ -9327,7 +9726,7 @@ function renderNotes(openId = null) {
     const h = $("#draftHint");
     if (h) h.textContent = $("#nVis").value === "draft" ? "Drafts are private to you and parked under the Drafts tab until you publish them." : "";
   };
-  const resetForm = () => {
+  const resetForm = () => { $("#noteFormCard").classList.remove("open");
     $("#nId").value = "";
     $("#noteF").reset();
     $("#nToWrap").style.display = "none";
@@ -9357,7 +9756,7 @@ function renderNotes(openId = null) {
     } catch (err) { toast(errText(err), true); }
     void card;
   };
-  const startEdit = n => {
+  const startEdit = n => { $("#noteFormCard").classList.add("open");
     $("#nId").value = n.id;
     $("#nTitle").value = n.title || "";
     $("#nBody").value = n.body || "";
@@ -9399,7 +9798,7 @@ function renderNotes(openId = null) {
     notes.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || tsOf(b) - tsOf(a));
     el.innerHTML = notes.length ? notes.map(n => `
       <article class="note-card ${n.pinned ? "pinned" : ""}" data-note="${esc(n.id)}">
-        <div class="meta">${n.pinned ? "📌 pinned · " : ""}${n.visibility === "public" ? "🌐 public" : n.visibility === "shared" ? "✉ shared with " + esc(n.sharedWith || "") : isDraft(n) ? "📝 draft" : "🔒 private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · 📁 <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerEmail === email ? "you" : (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(fmtWhen(n.updatedAt)) : n.createdAt && n.createdAt.toDate ? " · " + esc(fmtWhen(n.createdAt)) : ""}</div>
+        <div class="meta">${n.pinned ? "pinned · " : ""}${n.visibility === "public" ? "public" : n.visibility === "shared" ? "shared with " + esc(n.sharedWith || "") : isDraft(n) ? "draft" : "private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerEmail === email ? "you" : (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(fmtWhen(n.updatedAt)) : n.createdAt && n.createdAt.toDate ? " · " + esc(fmtWhen(n.createdAt)) : ""}</div>
         <h3>${esc(n.title)}</h3>
         <div class="note-body">${esc(n.body)}</div>
         ${tagsOf(n).length ? `<div class="note-tags">${tagsOf(n).map(t => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
@@ -9407,8 +9806,8 @@ function renderNotes(openId = null) {
         <div class="links" style="margin-top:10px">
           <button class="small" data-open="${esc(n.id)}">Comments</button>
           ${(() => { const oe = String(n.ownerEmail || "").toLowerCase(); return (oe && oe !== email) ? `<a class="button" href="${esc(profileHref(oe))}"><button class="small" type="button">View author</button></a>` : ""; })()}
-          ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "📌 Pin"}</button>
-          <button class="small ${n.visibility === "shared" ? "hot" : ""}" data-share="${esc(n.id)}">${n.visibility === "shared" ? "✉ Shared — manage" : "Share"}</button>
+          ${n.ownerEmail === email ? `<button class="small" data-pin="${esc(n.id)}">${n.pinned ? "Unpin" : "Pin"}</button>
+          <button class="small ${n.visibility === "shared" ? "hot" : ""}" data-share="${esc(n.id)}">${n.visibility === "shared" ? "Shared — manage" : "Share"}</button>
           <button class="small" data-edit="${esc(n.id)}">Edit</button>
           ${isDraft(n) ? `<button class="small ok" data-publish="${esc(n.id)}">Publish</button>` : ""}
           <button class="small danger" data-del="${esc(n.id)}">Delete</button>` : ""}
