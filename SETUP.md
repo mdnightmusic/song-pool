@@ -1,3 +1,7 @@
+# SONG POOL v32.1.0 - Calls, and ready for phones
+
+**Rules:** publish `firestore.rules` BEFORE uploading the site. See `phone/README.md` for building the phone apps.
+
 # SONG POOL v32.0.0 - Works offline
 
 **Rules:** no change.

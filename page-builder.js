@@ -12,7 +12,7 @@ export async function openBuilder(x, view) {
   } catch (e) { view.innerHTML = `<div class="empty">${esc(x.errText(e))}</div>`; return; }
   if (!here()) return;
   page.blocks.forEach(b => { b.id = b.id || x.uid().slice(0, 12); });
-  const url = () => new URL(`u/?${handle}`, location.href.split("#")[0]).href, text = () => JSON.stringify(V.clean({ ...page, socials: page.showSocials === false ? [] : x.starter().socials }));
+  const url = () => new URL(`u/?${handle}`, x.site()).href, text = () => JSON.stringify(V.clean({ ...page, socials: page.showSocials === false ? [] : x.starter().socials }));
   /* Older accounts have their email in the address of some files. Those can't go on a page anyone can open. */
   const leaks = u => { let d = u; try { d = decodeURIComponent(u); } catch (_) {} return !!u && [x.mail, x.seg].some(m => m.includes("@") && d.toLowerCase().includes(m.toLowerCase())); };
   if (leaks(page.photo)) page.photo = ""; if (leaks(page.cover)) page.cover = "";

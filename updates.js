@@ -2,6 +2,7 @@
    phone's home screen. It checks by itself and only ever offers: refreshing on its own could
    lose what someone is typing or uploading. Settings and the app's menu can check on demand. */
 const GAP = 10 * 60000, LATER = 4 * 3600000;
+const phone = window.songPoolPhone; /* only there inside the phone apps */
 const shell = window.songPoolApp || {}; /* only there inside the Windows app */
 const buildIn = html => (/app\.js\?v=([\w.-]+)/.exec(html) || [])[1] || "";
 const running = buildIn((document.querySelector('script[type="module"][src*="app.js"]') || {}).src || "");
@@ -9,7 +10,7 @@ let last = Date.now(), quietUntil = 0, busy = false;
 
 async function siteIsNewer() {
   last = Date.now();
-  const res = await fetch("index.html", { cache: "no-store" });
+  const res = await fetch((phone ? phone.site : "") + "index.html", { cache: "no-store" });
   if (!res.ok) throw new Error("couldn't check");
   const live = buildIn(await res.text());
   return !!live && !!running && live !== running;
@@ -41,7 +42,7 @@ function show(text, label, act) {
   document.body.append(bar);
   if (!act) setTimeout(() => bar.remove(), 6000);
 }
-const offerSite = () => show("A new version of Song Pool is ready.", "Refresh", () => location.reload());
+const offerSite = () => show("A new version of Song Pool is ready.", phone ? "Update" : "Refresh", async e => { if (!phone) return location.reload(); const b = e.currentTarget; b.disabled = true; b.textContent = "Updating…"; try { await phone.update(); } catch (err) { show(err.message); } });
 const offerApp = () => show("A new version of the Windows app is ready.", "Restart", () => shell.restart());
 
 document.addEventListener("visibilitychange", check);

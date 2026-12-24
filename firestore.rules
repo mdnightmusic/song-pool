@@ -706,6 +706,41 @@ service cloud.firestore {
       }
     }
 
+    // ---- calls/{caller}: introduces the two devices while a call is on, then deleted.
+    // One at a time per caller. Only people who already have a chat, and aren't blocked,
+    // can ring. Each side can only make its own move, and an ended call stays ended.
+    match /calls/{who} {
+      allow get: if approved() && (who == me() || (resource != null && resource.data.to == me()));
+      allow list: if approved() && resource.data.to == me();
+      allow create: if approved() && who == me() && newRing(request.resource.data);
+      allow update: if approved() && ((who == me() && newRing(request.resource.data)) || callStep());
+      allow delete: if approved() && (who == me() || resource.data.to == me());
+
+      function newRing(d) {
+        return d.keys().hasOnly(["from", "to", "cid", "kind", "state", "at", "offer", "n"])
+          && d.from == me() && d.to is string && d.to != me() && d.state == "ringing" && d.n == 0
+          && d.kind in ["voice", "video"] && d.at == request.time
+          && d.cid is string && d.cid.size() >= 8 && d.cid.size() <= 40
+          && d.offer is string && d.offer.size() < 30000
+          && (exists(/databases/$(database)/documents/dms/$(me() + "__" + d.to))
+              || exists(/databases/$(database)/documents/dms/$(d.to + "__" + me())))
+          && notBlockedBy(d.to);
+      }
+      function callStep() {
+        let d = request.resource.data;
+        let ch = d.diff(resource.data).affectedKeys();
+        return resource.data.state != "ended" && (
+          (resource.data.to == me() && resource.data.state == "ringing" && d.state == "live"
+            && ch.hasOnly(["state", "answer", "an"]) && d.answer is string && d.answer.size() < 30000 && d.an == 0)
+          || ((who == me() || resource.data.to == me()) && d.state == "ended" && d.by == me()
+            && ch.hasOnly(["state", "why", "by"]) && d.why is string && d.why.size() < 20)
+          || (who == me() && resource.data.state == "live" && d.state == "live"
+            && ch.hasOnly(["offer", "n"]) && d.n == resource.data.n + 1 && d.offer is string && d.offer.size() < 30000)
+          || (resource.data.to == me() && resource.data.state == "live" && d.state == "live"
+            && ch.hasOnly(["answer", "an"]) && d.an == resource.data.n && d.an > resource.data.an && d.answer is string && d.answer.size() < 30000));
+      }
+    }
+
     // ---- notes/{id} + comments ---------------------------------------------------
     function canReadNote(noteId) {
       let note = get(/databases/$(database)/documents/notes/$(noteId)).data;

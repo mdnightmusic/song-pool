@@ -1,8 +1,8 @@
 /* Song Pool: keeps a copy of the app's own files so it opens without a wait, or with no signal.
    Always asks the network first, so an update is never hidden. Songs, messages and
    account data go straight to Firebase and are never kept here. */
-const CACHE = "songpool-v32.0.0";
-const SHELL = ["./", "style.css?v=32.0.0", "app.js?v=32.0.0", "alerts.js?v=32.0.0", "for-you.js?v=32.0.0", "safety.js?v=32.0.0", "profile-side.js?v=32.0.0", "player.css?v=32.0.0", "song-page.js?v=32.0.0", "song-page.css?v=32.0.0", "page-builder.js?v=32.0.0", "page-builder.css?v=32.0.0", "page-view.js?v=32.0.0", "offline.js?v=32.0.0", "updates.js?v=32.0.0", "scroll-hint.js?v=32.0.0", "album-view.js?v=32.0.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "songpool-v32.1.0";
+const SHELL = ["./", "style.css?v=32.1.0", "app.js?v=32.1.0", "alerts.js?v=32.1.0", "for-you.js?v=32.1.0", "safety.js?v=32.1.0", "profile-side.js?v=32.1.0", "player.css?v=32.1.0", "song-page.js?v=32.1.0", "song-page.css?v=32.1.0", "page-builder.js?v=32.1.0", "page-builder.css?v=32.1.0", "page-view.js?v=32.1.0", "offline.js?v=32.1.0", "phone.js?v=32.1.0", "call-core.js?v=32.1.0", "call-ui.js?v=32.1.0", "call.css?v=32.1.0", "phone-files.js?v=32.1.0", "updates.js?v=32.1.0", "scroll-hint.js?v=32.1.0", "album-view.js?v=32.1.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 const COVERS = "songpool-covers"; /* covers of downloaded songs: offline.js fills it */
 const LIBRARY = /^https:\/\/(www\.gstatic\.com\/firebasejs|fonts\.googleapis\.com|fonts\.gstatic\.com)\//; /* fixed versions */
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));

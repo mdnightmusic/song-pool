@@ -1,0 +1,9 @@
+{
+  "appId": "io.github.mdnightmusic.songpool",
+  "appName": "Song Pool",
+  "webDir": "www",
+  "backgroundColor": "#0a0a0b",
+  "zoomEnabled": false,
+  "ios": { "contentInset": "never" },
+  "plugins": { "SystemBars": { "style": "DARK" } }
+}
