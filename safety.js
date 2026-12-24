@@ -79,7 +79,7 @@ export function openDeleteAccount(x) {
     say("Checking it's you…");
     try { await x.proveItsMe(pw ? d.$("#sfPw").value : null); } catch (e) { return say(x.authErr(e), true); }
     d.wrap.dataset.busy = "1"; d.$(".win-close").disabled = true;
-    try { await eraseAccount(x, t => say(t)); }
+    try { await x.certain(() => eraseAccount(x, t => say(t))); }
     catch (e) { console.error(e); delete d.wrap.dataset.busy; d.$(".win-close").disabled = false; return say(`It stopped part way: ${x.errText(e)} Press the button again to carry on.`, true); }
     d.close(); x.gone();
   }); };

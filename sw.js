@@ -1,16 +1,18 @@
 /* Song Pool: keeps a copy of the app's own files so it opens without a wait, or with no signal.
    Always asks the network first, so an update is never hidden. Songs, messages and
    account data go straight to Firebase and are never kept here. */
-const CACHE = "songpool-v31.9.0";
-const SHELL = ["./", "style.css?v=31.9.0", "app.js?v=31.9.0", "alerts.js?v=31.9.0", "for-you.js?v=31.9.0", "safety.js?v=31.9.0", "profile-side.js?v=31.9.0", "player.css?v=31.9.0", "song-page.js?v=31.9.0", "song-page.css?v=31.9.0", "page-builder.js?v=31.9.0", "page-builder.css?v=31.9.0", "page-view.js?v=31.9.0", "album-view.js?v=31.9.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "songpool-v32.0.0";
+const SHELL = ["./", "style.css?v=32.0.0", "app.js?v=32.0.0", "alerts.js?v=32.0.0", "for-you.js?v=32.0.0", "safety.js?v=32.0.0", "profile-side.js?v=32.0.0", "player.css?v=32.0.0", "song-page.js?v=32.0.0", "song-page.css?v=32.0.0", "page-builder.js?v=32.0.0", "page-builder.css?v=32.0.0", "page-view.js?v=32.0.0", "offline.js?v=32.0.0", "updates.js?v=32.0.0", "scroll-hint.js?v=32.0.0", "album-view.js?v=32.0.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const COVERS = "songpool-covers"; /* covers of downloaded songs: offline.js fills it */
 const LIBRARY = /^https:\/\/(www\.gstatic\.com\/firebasejs|fonts\.googleapis\.com|fonts\.gstatic\.com)\//; /* fixed versions */
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
-self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("songpool-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("songpool-") && k !== CACHE && k !== COVERS).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 const keep = async (req, res) => { if (res.ok || res.type === "opaque") (await caches.open(CACHE)).put(req, res.clone()); return res; };
 self.addEventListener("fetch", e => {
   const req = e.request;
   if (req.method !== "GET") return;
   if (LIBRARY.test(req.url)) { e.respondWith(caches.match(req).then(hit => hit || fetch(req).then(res => keep(req, res)))); return; }
+  if (req.destination === "image" && !navigator.onLine && !req.url.startsWith(self.registration.scope)) { e.respondWith(caches.open(COVERS).then(c => c.match(req.url)).then(hit => hit || fetch(req))); return; }
   if (!req.url.startsWith(self.registration.scope)) return;
   if (new URL(req.url).pathname.startsWith(new URL("u/", self.registration.scope).pathname)) return; /* public pages always come fresh, and are never the app's own start page */
   const page = req.mode === "navigate";
