@@ -14,8 +14,11 @@ rules_version = '2';
 //     and only when the post has no createdAt yet.
 //   * singles: a project editor can only publish a single onto a profile
 //     whose owner is a member of that project.
-// Still TODO: friends entries (require an accepted request) and
-// notification opt-outs enforced in rules (needs app.js check first).
+// v31.0.1: bans enforced here, not just on screen · friendships need an
+//   accepted request · blocks stop DMs, comments, follows, requests and
+//   notifications · only the owner and admins manage a team · new profiles
+//   can't pick their own tag.
+// Still TODO: unique @handles, and notification opt-outs enforced in rules.
 // ---------------------------------------------------------------------------
 // History: v30.8 handle-clock stamps tolerant · v30.3 free first @ change ·
 // v30.1 handle clock + hold · v30.9.x feedback pins, deletion cascades,
@@ -39,7 +42,8 @@ service cloud.firestore {
       return signedIn() && me() == "mdnightmusic@gmail.com";
     }
     function allowEntry() {
-      return exists(/databases/$(database)/documents/allowlist/$(me()));
+      return exists(/databases/$(database)/documents/allowlist/$(me()))
+        && get(/databases/$(database)/documents/allowlist/$(me())).data.get("banned", false) != true;
     }
     function approved() {
       return signedIn() && (isSiteOwner() || allowEntry());
@@ -48,6 +52,26 @@ service cloud.firestore {
       return isSiteOwner()
         || (allowEntry()
             && get(/databases/$(database)/documents/allowlist/$(me())).data.role == "admin");
+    }
+
+    // ---- helpers for two people --------------------------------------------
+    // True unless that person's profile lists me in their blocks map.
+    function notBlockedBy(other) {
+      return !exists(/databases/$(database)/documents/users/$(other))
+        || get(/databases/$(database)/documents/users/$(other)).data.get("blocks", {}).get(me(), false) != true;
+    }
+    function pairId(a, b) {
+      return a < b ? a + "__" + b : b + "__" + a;
+    }
+    // Reads the request as it will be after this write, because accepting
+    // updates the request and adds both friend entries in one batch.
+    function requestAccepted(a, b) {
+      return existsAfter(/databases/$(database)/documents/friendRequests/$(pairId(a, b)))
+        && getAfter(/databases/$(database)/documents/friendRequests/$(pairId(a, b))).data.status == "accepted";
+    }
+    // Ember, the built-in AI account, is friends with everyone automatically.
+    function isEmber(em) {
+      return em == "testwebdesigner2026@gmail.com";
     }
 
     // ---- helpers for a project -------------------------------------------
@@ -64,7 +88,8 @@ service cloud.firestore {
     }
     function isProjectEditor(pid) {
       return approved() && exists(/databases/$(database)/documents/projects/$(pid))
-        && (proj(pid).owner == me() || me() in proj(pid).get("editors", []));
+        && (proj(pid).owner == me() || me() in proj(pid).get("editors", [])
+            || me() in proj(pid).get("admins", []));
     }
     // v30.8 Batch 1: project Admin — Editor powers plus team management
     // (invite/remove, role changes) and DM send rights for this project.
@@ -105,7 +130,10 @@ service cloud.firestore {
       allow get: if (signedIn() && em == me()) || isAdmin();
       allow list: if isAdmin();
       allow create: if signedIn() && em == me()
-        && request.resource.data.email == me();
+        && request.resource.data.email == me()
+        && request.resource.data.keys().hasOnly(["email", "name", "handle", "requestedAt"])
+        && request.resource.data.get("name", "").size() <= 100
+        && request.resource.data.get("handle", "").matches("[a-z0-9_.]{0,30}");
       allow update, delete: if isAdmin();
     }
 
@@ -127,8 +155,13 @@ service cloud.firestore {
           && (newPrevAt is int ? newPrevAt : (newPrevAt is timestamp ? newPrevAt.toMillis() : -1))
             == (oldPrevAt is int ? oldPrevAt : (oldPrevAt is timestamp ? oldPrevAt.toMillis() : -1))
           && request.resource.data.get("manualChanges", 0) == resource.data.get("manualChanges", 0)
-          && (newH == oldH || oldH == ""))
+          // v31.0.1: sign-in may tidy "@name" or "Name" to "name".
+          && (newH == oldH
+              || (oldH == "" && newH.matches("[a-z0-9_.]*"))
+              || newH == oldH.lower()
+              || "@" + newH == oldH.lower()))
         || (newH != oldH
+          && newH.matches("[a-z0-9_.]{3,30}")
           && ((resource.data.get("manualChanges", 0) is int && resource.data.get("manualChanges", 0) <= 0)
               || ((oldAt is int ? oldAt : (oldAt is timestamp ? oldAt.toMillis() : 0)) <= now - 2592000000)
               || (oldPrev != "" && oldPrev == newH
@@ -146,7 +179,9 @@ service cloud.firestore {
       allow get, list: if approved();
       allow create: if approved() && em == me()
         && request.resource.data.email == me()
-        && !(request.resource.data.verified == true)
+        && request.resource.data.get("verified", false) == false
+        && request.resource.data.get("tag", "") == ""
+        && request.resource.data.get("handle", "").matches("[a-z0-9_.]{0,30}")
         && request.resource.data.get("handleChangeAt", 0) == 0
         && request.resource.data.get("prevHandle", "") == ""
         && request.resource.data.get("prevHandleAt", 0) == 0
@@ -158,8 +193,7 @@ service cloud.firestore {
           isAdmin()
           || (request.resource.data.get("verified", false)
              == resource.data.get("verified", false)
-             && request.resource.data.get("tag", resource.data.get("tag", null))
-             == resource.data.get("tag", null))
+             && request.resource.data.get("tag", "") == resource.data.get("tag", ""))
         );
       allow update: if isAdmin() && approved()
         && request.resource.data.email == em
@@ -167,11 +201,14 @@ service cloud.firestore {
              .hasOnly(["verified", "verifiedBy", "verifiedAt", "tag", "updatedAt"]);
       allow delete: if isSiteOwner();
 
-      // Friends: readable for the friends count. (TODO v32: require an
-      // accepted friend request before an entry can be created.)
+      // Friends: readable for the friends count. An entry needs an accepted
+      // request between the two people; either one can remove it.
       match /friends/{other} {
         allow read: if approved();
-        allow write: if approved() && (em == me() || other == me());
+        allow create, update: if approved() && em != other
+          && (em == me() || other == me())
+          && (isEmber(em) || isEmber(other) || requestAccepted(em, other));
+        allow delete: if approved() && (em == me() || other == me());
       }
 
       // Singles published to this profile.
@@ -208,7 +245,7 @@ service cloud.firestore {
       }
       match /followers/{other} {
         allow read: if approved();
-        allow create, update: if approved() && other == me();
+        allow create, update: if approved() && other == me() && notBlockedBy(em);
         allow delete: if approved() && (other == me() || em == me());
       }
 
@@ -222,6 +259,7 @@ service cloud.firestore {
         allow read, update, delete: if approved() && em == me();
         allow create: if approved()
           && request.resource.data.fromEmail == me()
+          && notBlockedBy(em)
           && request.resource.data.get("type", "") in ["posts", "likes", "comments", "reshares", "follows"];
       }
     }
@@ -236,8 +274,13 @@ service cloud.firestore {
         && request.resource.data.from == me()
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
-        && request.resource.data.status == "pending";
+        && request.resource.data.to != me()
+        && request.resource.data.to in request.resource.data.participants
+        && rid == pairId(me(), request.resource.data.to)
+        && request.resource.data.status == "pending"
+        && notBlockedBy(request.resource.data.to);
       allow update: if approved() && resource.data.to == me()
+        && request.resource.data.status in ["accepted", "declined"]
         && request.resource.data.from == resource.data.from
         && request.resource.data.to == resource.data.to
         && request.resource.data.participants == resource.data.participants;
@@ -260,11 +303,6 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys()
                  .hasOnly(["members", "editors", "admins"])
             && proj(pid).get("admins", []).hasAll(request.resource.data.get("admins", []))
-            && roleSetsBounded(pid))
-          || (isProjectEditor(pid)
-            && !isProjectAdmin(pid)
-            && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(["members", "editors"])
             && roleSetsBounded(pid))
           || (isProjectMember(pid)
             && proj(pid).owner != me()
@@ -329,10 +367,15 @@ service cloud.firestore {
       return signedIn() && me() in dmId.split('__');
     }
 
+    function dmOther(dmId) {
+      let p = dmId.split('__');
+      return p[0] == me() ? p[1] : p[0];
+    }
+
     match /dms/{dmId} {
       allow get: if approved() && inDm(dmId);
       allow list: if approved() && me() in resource.data.participants;
-      allow create, update: if approved() && inDm(dmId)
+      allow create, update: if approved() && inDm(dmId) && notBlockedBy(dmOther(dmId))
         && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
         && request.resource.data.participants[0] != request.resource.data.participants[1];
@@ -349,7 +392,7 @@ service cloud.firestore {
       }
       match /messages/{mid} {
         allow read: if approved() && inDm(dmId);
-        allow create: if approved() && inDm(dmId)
+        allow create: if approved() && inDm(dmId) && notBlockedBy(dmOther(dmId))
           && request.resource.data.from == me()
           && dmSendAllowed();
         allow update, delete: if false;
@@ -415,12 +458,14 @@ service cloud.firestore {
         // Reshare counter: moves by exactly 1.
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["reshareCount"])
           && request.resource.data.reshareCount is int
+          && request.resource.data.reshareCount >= 0
           && (request.resource.data.reshareCount == resource.data.get("reshareCount", 0) + 1
             || request.resource.data.reshareCount == resource.data.get("reshareCount", 0) - 1))
-        // Missing-stamp repair: author only, only if createdAt is missing.
+        // Stamp repair: author only, only if createdAt isn't a usable time.
         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["createdAt"])
           && resource.data.authorEmail.lower() == me().lower()
-          && resource.data.get("createdAt", null) == null)
+          && !(resource.data.get("createdAt", null) is timestamp)
+          && !(resource.data.get("createdAt", null) is number))
         // v31.0.0: the author can save timed lyrics on their own song post.
         || (request.resource.data.diff(resource.data).affectedKeys()
               .hasOnly(["lyrics", "lyricsText", "lyricsUpdatedAt", "lyricsUpdatedBy"])
@@ -442,7 +487,8 @@ service cloud.firestore {
       match /comments/{cid} {
         allow read: if approved();
         allow create: if approved()
-          && request.resource.data.authorEmail == me();
+          && request.resource.data.authorEmail == me()
+          && notBlockedBy(get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower());
         allow update: if false;
         allow delete: if approved()
           && (resource.data.authorEmail == me()

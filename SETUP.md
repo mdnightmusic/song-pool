@@ -1,4 +1,4 @@
-# SONG POOL v31.0.0 - setup & update
+# SONG POOL v31.0.1 - setup & update
 
 **What to do, in this order:**
 1. Firebase console -> Firestore Database -> Rules: paste all of `firestore.rules`, Publish.
@@ -6,6 +6,10 @@
 3. Upload all 7 files to `mdnightmusic/song-pool`, then hard-refresh with Ctrl+Shift+R.
 
 **Rule changes:** authors can upload photos/videos to `posts/{author}/thought-media` (50 MB) and save timed lyrics on their own song posts; nobody can remove a project's owner from its team. Until the rules are published, video posts and those lyric saves are still refused.
+
+**Security (v31.0.1):** bans and blocks are enforced by the rules, uploads need an approved account, friendships need an accepted request, only owners and admins manage a team, and new profiles can't choose their own tag.
+
+**Accounts (v31.0.1):** new sign-up page (name, @handle, confirm password, then email check and approval). Handles stored as "@name" or with capitals no longer break that person's profile; they are tidied at their next sign-in once the rules are published.
 
 **What changed:** batch and drag-and-drop MP3 upload, new project header, phone layout, and the bug fixes listed in What's New inside the app.
 
