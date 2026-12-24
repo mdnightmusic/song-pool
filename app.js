@@ -11,7 +11,7 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
+  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential,
   createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification,
   sendPasswordResetEmail, updateProfile, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -25,6 +25,8 @@ import {
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
 
 /* ---------- helpers ---------- */
+/* Loads one of the separate feature files, with the same ?v= as this file so the two always match. */
+const part = name => import(`./${name}.js${new URL(import.meta.url).search}`);
 const $ = (sel, rootEl = document) => rootEl.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const root = $("#app");
@@ -85,6 +87,8 @@ const ICONS = {
 function ico(name, on) { return `<svg class="ic ic-${name}${on ? " ic-on" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; }
 /* v31.1.0: keeps a copy of the app itself so it opens straight away from the home screen. Your data is never stored by it. */
 if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+part("updates").catch(() => {}); /* offers a refresh when a newer version goes live while this one is open */
+part("scroll-hint").catch(() => {}); /* arrows where a table runs off the side, since scroll bars are hidden */
 function brand() {
   const [first, ...rest] = APP_NAME.split(" ");
   return rest.length ? `${esc(first)}<span>${esc(rest.join(" "))}</span>` : esc(APP_NAME);
@@ -4718,8 +4722,11 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
      signed-in accent/prefs paint from the profile once it loads (and
      from the local cache only as a flash-free preview, never as truth). */
   try { applyAppAccent("#c8ff16"); } catch (_) {}
-  onAuthStateChanged(auth, onAuth);
-  window.addEventListener("hashchange", route);
+  if (/^#\/desktop(\/|$)/.test(location.hash)) part("desktop-signin").then(d => d.renderDesktopSignIn(root, brand(), authErr)).catch(renderFatal);
+  else {
+    onAuthStateChanged(auth, onAuth);
+    window.addEventListener("hashchange", route);
+  }
 }
 function stopAll() { if (unsubProjects) { unsubProjects(); unsubProjects = null; } navUnsub.forEach(u => u()); navUnsub = []; clearRouteSubs(); }
 function clearRouteSubs() { routeSubs.forEach(u => u()); routeSubs = []; }
@@ -5585,6 +5592,16 @@ function renderLogin(mode = "in", keepEmail = "") {
     try { await signInWithPopup(auth, provider); }
     catch (err) { if (err.code === "auth/popup-blocked") return signInWithRedirect(auth, provider); msg(authErr(err)); }
   });
+  if (window.songPoolApp) $("#g").onclick = async () => { /* the Windows app: Google only signs in from a real browser, which hands the result back */
+    msg("Finish in your browser, then come back here. Closed it? Click the button again.", false);
+    try {
+      const t = await window.songPoolApp.googleSignIn();
+      await signInWithCredential(auth, GoogleAuthProvider.credential(t.idToken, t.accessToken || null));
+    } catch (err) {
+      if (/new sign-in/.test(err.message)) return; /* they clicked again: the newer try has taken over */
+      msg(err.code ? authErr(err) : String(err.message).replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
+    }
+  };
   pwToggle($("#pwShow"), [$("#pw"), $("#pw2")].filter(Boolean));
   if (up) {
     const nameEl = $("#suName"), hEl = $("#suHandle"); let picked = false;
@@ -6160,6 +6177,8 @@ function openSettingsPop() {
       <div class="setsec">Notifications</div>
       ${NOTIF_TYPES.map(t => tgl("np:" + t.key, t.label, t.desc, np[t.key])).join("")}
       <p class="setnote" style="padding:10px 0 2px">Every change saves to your account instantly — <b>no Save button</b>, and it follows you to every device.</p>
+      <div class="setsec">Updates</div>
+      <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
     </div>`;
   wrap.appendChild(pop);
   document.body.appendChild(wrap);
@@ -6190,6 +6209,10 @@ function openSettingsPop() {
   document.addEventListener("keydown", onKey); wrap.addEventListener("click", onClick); wrap.addEventListener("mousedown", onDown);
   const closeBtn = pop.querySelector("#setPopClose");
   if (closeBtn) closeBtn.onclick = close;
+  pop.querySelector("#setUpdate").onclick = e => run(e.currentTarget, async () => {
+    const say = pop.querySelector("#setUpMsg"); say.textContent = "Checking…";
+    say.textContent = await (await part("updates")).checkNow();
+  });
   /* ---- persistence helpers ---- */
   let saveTimer = null;
   let pendingPatch = null;
@@ -6375,8 +6398,17 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.1.0";
+const APP_VERSION = "v31.1.1";
 const WHATS_NEW = [
+{
+  "version": "v31.1.1 - Updates",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Never stuck on an old version.</b> If a new one comes out while Song Pool is open, you'll see a Refresh button. It never refreshes by itself, so nothing you're typing is lost.",
+    "<b>Check for updates</b> yourself at the bottom of Settings.",
+    "<b>No more scroll bars.</b> Everything still scrolls. If a tracklist runs off the side, an arrow takes you there."
+  ]
+},
 {
   "version": "v31.1.0 - The feed, and a cleaner look",
   "date": "25 Dec 2026",
