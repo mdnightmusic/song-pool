@@ -97,7 +97,7 @@ function toastUndo(msg, opts = {}) {
   clearTimeout(toastTimer); toastTimer = setTimeout(hide, ms);
 }
 /* v31.1.0: one drawn icon set in place of emoji, so they match on every phone. */
-const ICONS = {
+const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z", cam: "M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3",
   heart: "M12 20.5S3.5 15.6 3.5 9.4A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1z",
   comment: "M20.5 11.6a8 8 0 0 1-11.8 7L4 20l1.4-4.6a8 8 0 1 1 15.1-3.8z",
   reshare: "M17 3l3.5 3.5L17 10M3.5 12V9.5a3 3 0 0 1 3-3h14M7 21l-3.5-3.5L7 14M20.5 12v2.5a3 3 0 0 1-3 3h-14",
@@ -4626,7 +4626,7 @@ function stopAll() { if (unsubProjects) { unsubProjects(); unsubProjects = null;
 function clearRouteSubs() { routeSubs.forEach(u => u()); routeSubs = []; }
 
 async function onAuth(u) {
-  const seq = ++authSeq; stopAll();
+  const seq = ++authSeq; stopAll(); calls.then(m => m.stop()).catch(() => {});
   user = u; access = null; email = mail = ""; myPrivate = false; myName = ""; myProfile = {};
   projects = []; projectsLoaded = projectsSure = false; shelves.clear();
   /* v30.9.20: signed out = default green. The boot/login/verify screens
@@ -4641,7 +4641,7 @@ async function onAuth(u) {
   if (!access) return renderNoAccess(seq);
   kept.set("sp_kept", u.uid); if (!off) part("offline").then(async m => { await m.start(email); off = m; repaintDownloads(); }).catch(e => console.warn("offline:", e));
   await ensureProfile();
-  startProjects(); route();
+  startProjects(); route(); calls.then(m => { if (seq === authSeq) m.start(callKit()); }).catch(e => console.warn("calls:", e));
   /* v9: first-run What's New — one modal per new release, then never again
      (until the next version bumps). Also reopenable from the profile popover. */
   try {
@@ -5801,9 +5801,13 @@ function openSettingsPop(at) {
 const APP_VERSION = "v32.1.0";
 const WHATS_NEW = [
 {
-  "version": "v32.1.0 - Ready for phones",
+  "version": "v32.1.0 - Calls",
   "date": "25 Dec 2026",
   "items": [
+    "<b>Voice and video calls.</b> Open a chat and press the phone or the camera.",
+    "<b>Share your screen</b>, with its sound, from a computer.",
+    "<b>Keep working while you talk.</b> Make the call small and carry on.",
+    "<b>Private.</b> Calls go straight between the two of you, and nothing is recorded.",
     "<b>The Android and iPhone apps are being built</b> from the same code as this site, and will update themselves when it does.",
     "<b>In the apps:</b> lock screen controls, the back button, and opening with no connection."
   ]
@@ -7012,6 +7016,19 @@ function paintPjView() {
     paintSpBar();
   }).catch(e => { console.warn("album view:", e); if (box === $("#pjAlbum")) { box.hidden = true; rest.hidden = false; document.querySelector(".pj-view").hidden = true; } });
 }
+/* v32.1.0: calls. call-ui.js has the screens, call-core.js the connection. */
+const calls = part("call-ui"); calls.catch(() => {});
+const callKit = () => ({
+  db, me: email, doc, collection, query, where, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, esc, toast, blocked: who => isBlockedFor(myProfile, who),
+  pause: () => { const a = $("#spAudio"); if (a && !a.paused) { a.pause(); paintSpBar(); } },
+  nameOf: async who => displayLabel(who, await loadProfiles()), avatar: async who => avatarFor(who, await loadProfiles()),
+  /* One line in the chat, from the person who rang. */
+  record: async (other, c) => {
+    const kind = c.kind === "video" ? "video call" : "voice call", text = c.since ? `${kind[0].toUpperCase() + kind.slice(1)}, ${c.secs < 60 ? c.secs + " sec" : Math.round(c.secs / 60) + " min"}` : "Missed " + kind, b = writeBatch(db), id = [email, other].sort().join("__");
+    b.set(doc(db, "dms", id), { participants: [email, other].sort(), lastMessage: text, updatedAt: serverTimestamp() }, { merge: true });
+    b.set(doc(collection(db, "dms", id, "messages")), { type: "text", text, call: true, from: email, createdAt: serverTimestamp() }); await b.commit();
+  }
+});
 /* v31.8.0: a page for each song. song-page.js draws it; this is what it's allowed to use. */
 /* Downloads: what one song needs kept with it, and the button for it. */
 const dlFile = (p, f, title) => ({ src: audioSrcOf(f), title, pid: p.id, project: p.name || "Untitled", cover: coverOf(f) || safeUrl(p.coverURL || "") });
@@ -8996,7 +9013,7 @@ function bubbleHTML(m, before, after, other) {
     : m.type === "note" ? `<span class="bub-kind">Note</span><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${cap(m.notePreview)}`
     : src && m.isImage ? `<img class="chat-img" src="${esc(src)}" alt="${esc(m.fileName || "image")}">${cap(m.text)}`
     : src ? `<a class="chat-file" href="${esc(src)}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">${ico("clip")}<span>${esc(m.fileName || "file")}<small>${fmtSize(m.fileSize || 0)}</small></span></a>${cap(m.text)}`
-    : esc(m.text);
+    : m.call ? `<span class="bub-call">${ico(/video/i.test(m.text || "") ? "cam" : "call")}${esc(m.text)}</span>` : esc(m.text);
   return `${newDay ? `<div class="chat-day">${esc(dayName(at))}</div>` : ""}<div class="bubble ${m.from === email ? "me" : "them"}${last ? " last" : ""}" data-m="${esc(m.id)}" data-key="${esc(m.id)}">${body}</div>${last && at ? `<time class="bub-time ${m.from === email ? "me" : "them"}">${esc(timeOfDay(at))}</time>` : ""}`;
 }
 function renderMessages(openWith = null) {
@@ -9099,6 +9116,7 @@ function renderMessages(openWith = null) {
     const isBlockedChat = isBlockedFor(myProfile, active);
     box.innerHTML = `
       <div class="chat-head">${avatarLink(active, profiles)}<div class="grow"><b>${nameLink(active, profiles)}${presenceDotHTML(profiles[active] || {})}</b><small data-chat-presence>${esc([handleOf(active, profiles), isBlockedChat ? "blocked, so messaging is off" : isOnlineProfile(profiles[active] || {}) ? "online now" : ""].filter(Boolean).join(" · "))}</small></div>
+        ${isBlockedChat || active === EMBER_EMAIL ? "" : `<button type="button" class="call-go" data-call="voice" aria-label="Voice call" title="Voice call">${ico("call")}</button><button type="button" class="call-go" data-call="video" aria-label="Video call" title="Video call">${ico("cam")}</button>`}
         ${moreMenu("More about this chat", `<a href="${esc(profileHref(active))}">View profile</a><button type="button" class="danger" id="delChatBtn" title="Only removes it for you">Delete conversation</button>`)}</div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <div id="chatTyping" class="chat-typing" style="display:none"></div>
@@ -9305,6 +9323,7 @@ function renderMessages(openWith = null) {
         }
       } catch (err) { toast(err.message || errText(err), true); }
     }); };
+    document.querySelectorAll(".chat-head [data-call]").forEach(b => { b.onclick = async () => { try { await (await calls).ringUp(active, b.dataset.call); } catch (e) { toast(errText(e), true); } }; });
     const delBtn = $("#delChatBtn");
     if (delBtn) delBtn.onclick = () => { if (confirmClick(delBtn, "Sure?")) deleteDmThread(active); };
   }

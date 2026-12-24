@@ -1,0 +1,19 @@
+/* Calls (call-ui.js) */
+.call-go{background:none;border:0;padding:0;width:40px;height:40px;display:grid;place-items:center;border-radius:50%;flex:none}.call-go svg{width:20px;height:20px}.call-go:hover{background:var(--card2)}
+.bub-call{display:inline-flex;align-items:center;gap:8px}.bub-call svg{width:16px;height:16px}
+#callRing,#callBox{color:#f4f4ee}#callRing button,#callBox button{border:0;border-radius:50%;padding:0;width:48px;height:48px;min-height:0;display:grid;place-items:center;flex:none;background:rgba(255,255,255,.14);color:#f4f4ee}
+#callRing svg,#callBox .call-top svg,#callBox .call-acts svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#callRing{position:fixed;z-index:1200;top:calc(env(safe-area-inset-top,0px) + 14px);left:50%;transform:translateX(-50%);width:min(440px,calc(100vw - 24px));display:flex;align-items:center;gap:10px;padding:12px;border-radius:22px;background:#1c1c20;box-shadow:0 18px 60px rgba(0,0,0,.6)}
+#callRing .grow{flex:1;min-width:0}#callRing b,#callRing small,#callBox .call-top b,#callBox .call-top small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#callRing small,#callBox .call-top small{color:#b4b4ac;font-size:13px}
+#callRing .call-no,#callBox .call-end{background:#e5383f;color:#fff}#callRing .call-yes{background:#2fbf5b;color:#fff}
+#callBox{position:fixed;inset:0;z-index:1190;background:#0e0e11;overflow:hidden}
+#callBox .call-top{position:absolute;z-index:2;inset:0 0 auto;display:flex;align-items:center;gap:12px;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 28px;background:linear-gradient(rgba(0,0,0,.6),transparent)}#callBox .call-top .grow{min-width:0;flex:1}
+#callBox .call-them{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;visibility:hidden}#callBox.them-on .call-them{visibility:visible}#callBox.them-screen .call-them{object-fit:contain}
+#callBox .call-face{position:absolute;inset:0;display:grid;place-items:center;pointer-events:none}#callBox .call-face>*{transform:scale(3)}#callBox.them-on .call-face{display:none}
+#callBox .call-me{position:absolute;z-index:1;right:16px;bottom:calc(env(safe-area-inset-bottom,0px) + 104px);width:clamp(104px,18vw,220px);max-height:34vh;border-radius:14px;background:#000;object-fit:cover;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}#callBox.me-on .call-me{display:block}#callBox .mirror{transform:scaleX(-1)}
+#callBox .call-acts{position:absolute;z-index:2;inset:auto 0 0;display:flex;justify-content:center;gap:12px;padding:28px 12px calc(env(safe-area-inset-bottom,0px) + 24px);background:linear-gradient(transparent,rgba(0,0,0,.6))}#callBox .call-acts .on{background:#f4f4ee;color:#0a0a0b}#callBox [hidden]{display:none!important}
+#callBox .call-set{position:absolute;z-index:3;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 104px);width:min(340px,calc(100vw - 32px));padding:16px;border-radius:18px;background:#1c1c20;display:grid;gap:12px}#callBox .call-set label{display:grid;gap:5px;font-size:12px;color:#b4b4ac}#callBox .call-set select{width:100%;background:#2a2a2f;color:#f4f4ee}#callBox .call-set p{margin:0;font-size:12px;color:#b4b4ac}
+#callBox.small{inset:auto 16px calc(env(safe-area-inset-bottom,0px) + 100px) auto;width:min(280px,calc(100vw - 32px));height:170px;border-radius:18px;box-shadow:0 18px 60px rgba(0,0,0,.6);cursor:pointer}
+#callBox.small .call-top{padding:8px 10px}#callBox.small button{width:36px;height:36px}#callBox.small .call-acts{padding:8px;gap:8px}#callBox.small [data-share],#callBox.small [data-more],#callBox.small [data-flip],#callBox.small .call-me,#callBox.small .call-set{display:none!important}#callBox.small .call-face>*{transform:scale(1.4)}
+@media(max-width:420px){#callBox .call-acts{gap:8px}}
+#callBox .call-acts [data-more] svg{stroke-width:3.2}
