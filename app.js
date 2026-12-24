@@ -29,6 +29,9 @@ import { firebaseConfig, APP_NAME } from "./firebase-config.js";
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
    plain ones, and let go once the write is safely on this device. mustLand is for work that has to be certain. */
 let mustLand = 0;
+const inPhoneApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+/* Links people share must point at the website, also when they're made inside the phone app. */
+const siteAddress = () => window.songPoolPhone ? window.songPoolPhone.site : location.origin + location.pathname;
 function sent(p) {
   if (mustLand) return p;
   let early = false, off, slow; const go = new Promise(r => { off = () => { early = true; r(); }; if (!navigator.onLine) off(); else { addEventListener("offline", off, { once: true }); slow = setTimeout(off, 9000); } });
@@ -128,8 +131,8 @@ const ICONS = {
 };
 function ico(name, on) { return `<svg class="ic ic-${name}${on ? " ic-on" : ""}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`; }
 /* v31.1.0: keeps a copy of the app itself so it opens straight away from the home screen. Your data is never stored by it. */
-if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
-part("updates").catch(() => {}); /* offers a refresh when a newer version goes live while this one is open */
+if ("serviceWorker" in navigator && !inPhoneApp && (location.protocol === "https:" || /[?&]sw\b/.test(location.search))) window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+(inPhoneApp ? part("phone").catch(e => console.warn("phone:", e)) : Promise.resolve()).then(() => part("updates")).catch(() => {}); /* offers a refresh when a newer version goes live while this one is open */
 part("scroll-hint").catch(() => {}); /* arrows where a table runs off the side, since scroll bars are hidden */
 function brand() {
   const [first, ...rest] = APP_NAME.split(" ");
@@ -2908,7 +2911,7 @@ function handleOf(em, profiles = {}) {
   return nm ? "@" + nm.toLowerCase() : "";
 }
 async function copyLink(hash) {
-  const link = location.origin + location.pathname + hash;
+  const link = siteAddress() + hash;
   try { await navigator.clipboard.writeText(link); toast("Link copied. Members can open it."); } catch (_) { window.prompt("Copy this link", link); }
 }
 /* Someone's own link uses their @, never their email. */
@@ -5277,6 +5280,7 @@ function renderLogin(mode = "in", keepEmail = "") {
       <div class="gate-tabs"><button type="button" class="${up ? "" : "on"}" id="tabIn" aria-pressed="${!up}">Sign in</button><button type="button" class="${up ? "on" : ""}" id="tabUp" aria-pressed="${up}">Create account</button></div>
       ${up ? `<ol class="gate-steps"><li class="on"><b>1</b>Your details</li><li><b>2</b>Verify email</li><li><b>3</b>Get approved</li></ol>` : ""}
       <button id="g" class="big" type="button">${up ? "Sign up with Google" : "Continue with Google"}</button>
+      ${inPhoneApp && !up ? `<p class="gate-hint">Joined with Google? Press Forgot password to set one for the app.</p>` : ""}
       <div class="or">or use email</div>
       <form id="f">
         ${up ? `<label>Artist or display name<input id="suName" required maxlength="60" autocomplete="nickname" placeholder="The name people will see"></label>
@@ -5794,8 +5798,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.0.0";
+const APP_VERSION = "v32.1.0";
 const WHATS_NEW = [
+{
+  "version": "v32.1.0 - Ready for phones",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>The Android and iPhone apps are being built</b> from the same code as this site, and will update themselves when it does.",
+    "<b>In the apps:</b> lock screen controls, the back button, and opening with no connection."
+  ]
+},
 {
   "version": "v32.0.0 - Works offline",
   "date": "25 Dec 2026",
@@ -7039,7 +7051,7 @@ function renderSong(pid, tid) {
 let pageSong = ""; /* a song on its way there from its own page */
 const myHandle = () => { const h = storedHandle(myProfile); return isValidHandle(h) && h === storedHandleRaw ? h : ""; };
 const pageFolder = () => "pages/" + (isPid(email) ? email : myHandle());
-const pageKit = () => ({ ...songKit(), mail, seg: myPathSeg(), version: VERSION, fonts: FONTS, handle: myHandle, pageView: () => part("page-view"),
+const pageKit = () => ({ ...songKit(), mail, seg: myPathSeg(), version: VERSION, site: siteAddress, fonts: FONTS, handle: myHandle, pageView: () => part("page-view"),
   wanted: () => { const w = pageSong; pageSong = ""; return w; },
   starter: () => ({ name: myName || "", bio: myProfile.bio || "", photo: safeUrl(myProfile.photoURL || ""), accent: myProfile.appAccent || "", font: sprefsOf(myProfile).font, socials: socialsOf(myProfile).map(s => ({ key: s.key, label: s.label, href: s.href })) }),
   uploadImage: async (file, el) => { if (!myHandle()) throw new Error("Pick a @handle in Edit profile first."); return uploadCover(await prepareCover(file), pageFolder(), el); },
@@ -9419,7 +9431,7 @@ function renderNotes(openId = null) {
      #/notes/<id> appended — anyone approved who opens it lands here with that
      note scrolled into view (and expanded). No unauthenticated access: the
      link still requires sign-in + allowlist, like every other page. */
-  const noteLink = id => location.origin + location.pathname + "#/notes/" + encodeURIComponent(id);
+  const noteLink = id => siteAddress() + "#/notes/" + encodeURIComponent(id);
   const copyText = async txt => {
     try { await navigator.clipboard.writeText(txt); return true; }
     catch (_) {

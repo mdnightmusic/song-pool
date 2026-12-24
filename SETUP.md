@@ -1,3 +1,7 @@
+# SONG POOL v32.1.0 - Ready for phones
+
+**Rules:** no change. See `phone/README.md` for building the phone apps.
+
 # SONG POOL v32.0.0 - Works offline
 
 **Rules:** no change.
