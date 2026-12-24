@@ -1996,3 +1996,18 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 #trackTable th:nth-child(8){padding-left:21px} #trackTable th:nth-child(9),#trackTable th:nth-child(10){padding-left:8px}
 #trackTable td select{text-overflow:ellipsis}
 @media(min-width:721px){#noteTabs{flex-wrap:wrap}}
+
+/* ================= v31.3.0: For you ================= */
+.fy-why{display:flex;align-items:center;gap:7px;margin:0 0 12px;color:var(--mute);font-size:13px;line-height:1.4} .fy-why .ic{width:15px;height:15px}
+.fy-why span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fy-follow{flex:none}
+#feedPlay[hidden]{display:none}
+.fy-mark{padding:28px 0 26px;border-bottom:1px solid var(--line);text-align:center;color:var(--mute);font-size:14px} .fy-mark .ic{width:34px;height:34px;padding:7px;border-radius:50%;background:var(--fill);color:var(--ink)}
+.fy-mark b{display:block;margin-top:12px;color:var(--ink);font-size:16px;font-weight:600} .fy-mark p{margin:4px auto 0;max-width:40ch}
+.fy-people{display:none;padding:20px 0 10px;border-bottom:1px solid var(--line)} .fy-people h3{margin:0 0 6px;font-size:15px}
+.feed-wrap:not([data-tab="foryou"]) [data-feedless]{display:none}
+@media (max-width:1040px){.fy-people{display:block}}
+/* A long name stays on one line, with its tick still showing at the end. */
+.postcard .p-author b{display:block;position:relative;width:fit-content;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.postcard .p-author b:has(.pf-verified){padding-right:20px} .postcard .p-author b .pf-verified{position:absolute;right:0;top:0;bottom:0;height:max-content;margin:auto 0}
+@media (max-width:800px){.setrow:has(.setlink-wrap>:nth-child(2)){flex-wrap:wrap} .setrow:has(.setlink-wrap>:nth-child(2))>:first-child{flex:1 1 100%}}
