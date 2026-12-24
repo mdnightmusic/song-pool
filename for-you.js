@@ -58,12 +58,13 @@ export function forYou(me, store = localStorage, clock = Date.now) {
       const now = clock(), sets = [c.team, c.friends, c.following], people = c.people === undefined ? sets.some(s => s.size) : c.people, known = em => sets.some(s => s.has(em));
       const close = em => (c.team.has(em) ? 3.2 : c.friends.has(em) ? 3 : c.following.has(em) ? 2.4 : 0) + (sets.filter(s => s.has(em)).length > 1 ? .6 : 0);
       const first = {}; c.all.forEach(p => { const a = low(p.authorEmail), t = c.ms(p); if (!(first[a] <= t)) first[a] = t; });
+      const began = Math.min(...Object.values(first)); /* when everything here is recent, nobody in it is "new" */
 
       const look = p => {
         const o = inner(p), rs = o !== p, now_ = rs && c.live(o.postId) || o, by = low(p.authorEmail), from = low(o.authorEmail), mine = by === me;
         const likes = (Array.isArray(now_.likes) ? now_.likes : []).map(low).filter(em => em !== from && em !== by && !c.hidden(em));
         const mates = likes.filter(em => em !== me && known(em)), age = Math.max(0, now - c.ms(p)), seen = (m.seen[rootOf(p)] || [0])[0];
-        const newcomer = now - (c.joined && c.joined(by) || (c.reaches ? first[by] : 0)) < FRESH, buzz = likes.length + 2 * (Number(now_.reshareCount) || 0);
+        const newcomer = now - (c.joined && c.joined(by) || (c.reaches && first[by] - began > FRESH ? first[by] : 0)) < FRESH, buzz = likes.length + 2 * (Number(now_.reshareCount) || 0);
         let s = 1 + (mine ? age < DAY ? .5 : 0 : close(by) + taste(by)) + kindTaste(o.kind); /* you've read your own */
         if (rs && from !== me) s += (close(from) + taste(from)) / 2;
         s += Math.min(3, Math.log2(1 + buzz) * .6) + (mates.length ? Math.min(2, .7 + .4 * mates.length) : 0);

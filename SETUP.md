@@ -1,4 +1,4 @@
-# SONG POOL v31.3.0 - the For you feed
+# SONG POOL v31.3.1 - the For you feed
 
 **What's new:** the Feed has three tabs. For you is ranked for each person, Following is your people, and Newest is everyone in time order. Suggestions say why they're there and have a Follow button. *Not interested* on posts, and a Clear button in Settings.
 

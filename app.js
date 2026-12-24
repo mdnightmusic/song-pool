@@ -2840,7 +2840,8 @@ async function resolveLegacyOriginalId(snapshot, boxEl) {
     const paths = [p.storagePath, p.audioUrl].filter(Boolean).map(String);
     const snapPaths = [snapshot.storagePath, snapshot.audioUrl].filter(Boolean).map(String);
     const pathHit = snapPaths.length && paths.some(x => snapPaths.includes(x));
-    const titleHit = (p.title || p.fileName || "") === (snapshot.title || snapshot.fileName || "") && (!snapshot.text || (p.text || "") === snapshot.text);
+    const says = snapshot.title || snapshot.fileName || snapshot.text; /* a photo with no words would match any other post with no title */
+    const titleHit = says && (!snapshot.kind || snapshot.kind === p.kind) && (p.title || p.fileName || "") === (snapshot.title || snapshot.fileName || "") && (!snapshot.text || (p.text || "") === snapshot.text);
     return pathHit || titleHit;
   };
   let found = "";
@@ -4625,7 +4626,7 @@ async function ensureProfile() {
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
     ["notifyMuted", "blocks", "showOnline", "unfriendEmber"].forEach(k => delete writeData[k]); /* read-only here */
-    if (fresh) writeData.joinedAt = serverTimestamp(); /* v31.3.0: so For you can give new people a fair turn */
+    if (fresh) writeData.joinedAt = serverTimestamp(); /* v31.3.1: so For you can give new people a fair turn */
     /* v30.9.20: the PROFILE is the only source of truth for appAccent,
        sprefs and the avatar accent. The localStorage copies are a paint
        cache only and must never be written back over the profile on
@@ -5639,10 +5640,10 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.3.0";
+const APP_VERSION = "v31.3.1";
 const WHATS_NEW = [
 {
-  "version": "v31.3.0 - For you",
+  "version": "v31.3.1 - For you",
   "date": "25 Dec 2026",
   "items": [
     "<b>A feed that gets to know you.</b> For you puts the people and music you care about first, based on what you play, like and read.",
@@ -7851,7 +7852,7 @@ function feedVisible(f, withWaiting = false) {
     .filter(p => { const t = reshareTargetIdOf(p); if (!t) return true; if (spread.has(t)) return false; spread.add(t); return true; });
 }
 /* What a card shows apart from its counts. Same signature = keep the card. */
-const postSig = p => JSON.stringify([p.kind, p.text || "", p.title || "", p.coverURL || "", p.mediaURL || "", p.audioUrl || "", !!p.editedAt,
+const postSig = p => JSON.stringify([p.kind, reshareTargetIdOf(p), p.text || "", p.title || "", p.coverURL || "", p.mediaURL || "", p.audioUrl || "", !!p.editedAt,
   p.kind === "project" || (p.reshareOf && p.reshareOf.kind === "project") ? projectsLoaded && projects.some(x => x.id === (p.projectId || p.reshareOf.projectId)) : 0]);
 /* Repaint like and reshare numbers everywhere this post is on screen. */
 function paintPostCounts(p) {
@@ -7868,7 +7869,7 @@ function renderFeed() {
   if (!FEED_TABS.some(t => t[0] === scope)) scope = "foryou";
   const ranked = scope === "foryou", kept = ranked && back && back.order; /* Back: the same order, at the same spot */
   const f = feed = { scope, kind: back ? back.kind : "all", profiles: {}, following: new Set(), friends: new Set(), items: new Map(), waiting: new Set(),
-    quiet: new Set(), nodes: new Map(), pages: [], loading: false, done: false, loaded: false, error: "", dry: 0, shown: 0, first: Math.max(back ? back.size : 0, ranked ? FEED_POOL : FEED_PAGE), y: back ? back.y : 0,
+    quiet: new Set(), nodes: new Map(), pages: [], loading: false, tracing: 0, done: false, loaded: false, error: "", dry: 0, shown: 0, first: Math.max(back ? back.size : 0, ranked ? FEED_POOL : FEED_PAGE), y: back ? back.y : 0,
     taste: null, met: false, meet: () => {}, order: kept || new Map(), seed: kept ? back.seed : Date.now() % 1e9, since: kept ? back.newest : 0, near: new Set(), eye: null };
   view.innerHTML = `<div class="feed-wrap" data-tab="${scope}"><div class="feed-main">
       <h1>Feed</h1>
@@ -7953,7 +7954,7 @@ function forYouRest(f) {
 }
 /* Puts the next few in place under what's already there, loading further back when there's too little to choose from. */
 function forYouMore(f) {
-  if (!f.met) return paintFeedEnd();
+  if (!f.met || f.tracing) return paintFeedEnd();
   const list = forYouList(f), rest = forYouRest(f);
   if (f.done || rest.length >= 20 || f.dry >= 3) {
     const { add } = forYouPick(f, rest, list, FEED_PAGE);
@@ -7982,7 +7983,7 @@ function forYouDress(f, card, p, why) {
   const text = why ? forYouWhy(f, why) : ""; if ((card._why || "") === text) return;
   card._why = text; card.querySelectorAll(".fy-why,.fy-follow").forEach(x => x.remove()); if (!text) return;
   card.insertAdjacentHTML("afterbegin", `<p class="fy-why">${ico("spark")}<span>${esc(text)}</span></p>`);
-  const menu = card.querySelector(".p-author>.post-more"); if (menu) menu.insertAdjacentHTML("beforebegin", followSpotHTML(lowerEm(p.authorEmail)));
+  const menu = card.querySelector(".p-author>.post-more,.rs-head>.post-more"); if (menu) menu.insertAdjacentHTML("beforebegin", followSpotHTML(lowerEm(p.authorEmail)));
 }
 function forYouMark(f, e) {
   const box = document.createElement("div");
@@ -8011,6 +8012,17 @@ function feedLoadMore() {
     if (!page.live) f.pages = f.pages.filter(x => x !== page);
     f.loading = false; f.error = errText(e); paintFeedEnd();
   }));
+}
+/* Reshares from before v30.5 don't say which post they're of. It's looked up once and filled in,
+   so a post and its reshare never both show in For you, and the reshare gets the real counts. */
+const tracedReshares = new Map();
+function traceReshares(f, docs) {
+  const lost = docs.filter(p => p.kind === "reshare" && p.reshareOf && !p.reshareOf.postId), fill = p => { const id = tracedReshares.get(p.id); if (id && p.reshareOf && !p.reshareOf.postId) p.reshareOf.postId = id; };
+  lost.forEach(fill);
+  const ask = lost.filter(p => !tracedReshares.has(p.id)); if (!ask.length) return;
+  f.tracing++;
+  const found = ask.map(p => resolveLegacyOriginalId(p.reshareOf, null).catch(() => "").then(id => { tracedReshares.set(p.id, id); fill(p); const now = f.items.get(p.id); if (now) fill(now); }));
+  Promise.race([Promise.all(found), new Promise(r => setTimeout(r, 2500))]).then(() => { f.tracing--; if (feed !== f) return; paintFeed(); feedMaybeMore(); });
 }
 function feedTake(f, page, snap) {
   const cached = !!snap.metadata.fromCache;
@@ -8044,6 +8056,7 @@ function feedTake(f, page, snap) {
     page.live = true; page.newest = docs.reduce((m, p) => Math.max(m, postCreatedMs(p)), 0);
     f.loading = false; f.loaded = true; f.done = docs.length < page.size;
   }
+  traceReshares(f, docs);
   paintFeed();
   if (f.y) { const y = f.y; f.y = 0; window.scrollTo({ top: y, behavior: "instant" }); }
   feedMaybeMore();
@@ -8089,7 +8102,7 @@ function paintFeedEnd() {
   const f = feed, end = $("#feedEnd"); if (!f || !end) return;
   const n = $("#feedList").querySelectorAll(".postcard").length;
   if (f.error) { end.innerHTML = `<div class="feed-note"><p class="msg bad">The feed didn't load. ${esc(f.error)}</p><button type="button" class="small" data-fretry>Try again</button></div>`; end.querySelector("[data-fretry]").onclick = () => { f.error = ""; feedLoadMore(); }; return; }
-  if (!f.loaded || f.loading || (isForYou(f) && !f.met)) { end.innerHTML = n ? '<div class="feed-note">Loading more…</div>' : '<div class="feed-skel" aria-label="Loading posts"><i></i><b></b><b></b></div>'.repeat(3); return; }
+  if (!f.loaded || f.loading || (isForYou(f) && (!f.met || f.tracing))) { end.innerHTML = n ? '<div class="feed-note">Loading more…</div>' : '<div class="feed-skel" aria-label="Loading posts"><i></i><b></b><b></b></div>'.repeat(3); return; }
   if (isForYou(f) && forYouRest(f).length) { end.innerHTML = ""; return; } /* there's more, it's put in place as you get there */
   if (!f.done && f.dry >= 6) { end.innerHTML = '<div class="feed-note"><p>Nothing else recent matches.</p><button type="button" class="small" data-fdeeper>Look further back</button></div>'; end.querySelector("[data-fdeeper]").onclick = () => { f.dry = isForYou(f) ? 3 : 0; feedLoadMore(); }; return; }
   if (!f.done) { end.innerHTML = ""; return; }
