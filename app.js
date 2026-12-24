@@ -100,10 +100,10 @@ async function run(btn, fn) {
   /* v31: failures inside a button action are shown to the user instead of
      vanishing, icons inside the button survive, and a two-tap "Sure?" label
      stays up long enough to be read. */
-  const label = btn.textContent; btn.disabled = true;
+  const label = btn.textContent; btn.disabled = true; btn.dataset.busy = "1";
   try { await fn(); }
   catch (e) { console.error(e); toast(errText(e), true); }
-  finally { if (btn.isConnected) { btn.disabled = false; if (!btn.dataset.arm && btn.textContent !== label) btn.textContent = label; } }
+  finally { delete btn.dataset.busy; if (btn.isConnected) { btn.disabled = false; if (!btn.dataset.arm && btn.textContent !== label) btn.textContent = label; } }
 }
 /* v31: realtime repaints wait until the mouse button or finger is up.
    Leaving a text field can save it, the save triggers a repaint, and a
@@ -122,6 +122,32 @@ function flushPress() {
 }
 window.addEventListener("pointerdown", () => { pressDown = true; }, true);
 ["pointerup", "pointercancel", "blur"].forEach(t => window.addEventListener(t, flushPress, true));
+/* Like innerHTML =, for lists that update by themselves: it only touches what changed. A tap that's half way through still lands,
+   an open menu stays open, what you're typing stays, and pictures don't flash. Rows that can move or go need a data-key.
+   Hook things up afterwards with onclick = (not addEventListener), because the same button can come round again. */
+function repaint(el, html) { const t = document.createElement("template"); t.innerHTML = html; patchKids(el, t.content); }
+function patchKids(el, next) {
+  const key = n => (n.nodeType === 1 && n.dataset.key) || "", want = [...next.childNodes], keep = new Set(want.map(key));
+  for (const k of [...el.childNodes]) if (key(k) && !keep.has(key(k))) k.remove();
+  const had = new Map([...el.children].filter(key).map(k => [key(k), k]));
+  let at = el.firstChild;
+  for (const n of want) {
+    const same = key(n) ? had.get(key(n)) : at && !key(at) && at.nodeName === n.nodeName ? at : null;
+    if (!same) { el.insertBefore(n, at); continue; }
+    if (same === at) at = at.nextSibling; else el.insertBefore(same, at);
+    patchNode(same, n);
+  }
+  while (at) { const gone = at; at = at.nextSibling; gone.remove(); }
+}
+function patchNode(a, b) {
+  if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+  if (a.dataset.arm) return; /* it's asking "Sure?" */
+  if (a.dataset.busy) return a.replaceWith(b); /* what it was doing is done, or will finish on its own */
+  for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== "open") a.removeAttribute(name);
+  patchKids(a, b);
+  const pick = a.nodeName === "SELECT" && a !== document.activeElement && b.querySelector("option[selected]"); if (pick) a.value = pick.value; /* one you picked yourself is left alone */
+}
 /* v31: Storage rules compare the folder name with your exact sign-in email,
    so the email must not be altered beyond characters a path cannot hold. */
 const myPathSeg = () => String(email || "user").replace(/[\/#?\[\]*]/g, "_");
@@ -129,9 +155,9 @@ function confirmClick(btn, label = "Sure?") {
   /* v30: the two-tap "Sure?" arm is itself a settings toggle — users who
      switched confirmDeletes OFF get instant deletes. */
   if (typeof confirmArmed === "function" && !confirmArmed()) return true;
-  if (btn.dataset.arm) return true;
-  btn.dataset.arm = "1"; const old = btn.textContent; btn.textContent = label;
-  setTimeout(() => { if (btn.isConnected) { delete btn.dataset.arm; btn.textContent = old; } }, 3000);
+  const back = () => { clearTimeout(btn.armTimer); if (!btn.dataset.arm) return; delete btn.dataset.arm; btn.textContent = btn.armLabel; };
+  if (btn.dataset.arm) { back(); return true; }
+  btn.dataset.arm = "1"; btn.armLabel = btn.textContent; btn.textContent = label; btn.armTimer = setTimeout(back, 3000);
   return false;
 }
 const AUTH_MSG = {
@@ -153,7 +179,7 @@ const errText = e => e && e.code === "permission-denied"
   : (e && e.message) || String(e);
 const secs = v => { v = String(v || "").trim(); if (!v) return null; const m = v.match(/^(\d+):(\d{1,2})$/); if (m) return +m[1]*60 + +m[2]; const n = parseFloat(v); return isNaN(n) ? null : Math.round(n*60); };
 const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
-const initials = s => String(s || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0,2).toUpperCase();
+const initials = s => (String(s || "").trim() || "?").split(/\s+/).slice(0, 2).map(w => [...w][0]).join("").toUpperCase();
 const tsOf = d => d && d.createdAt && d.createdAt.toMillis ? d.createdAt.toMillis() : (d && d._t) || (d && d.updatedAt && d.updatedAt.toMillis ? d.updatedAt.toMillis() : 0);
 /* v30.9.23: Ember — the site's built-in AI account (@songpoolai). Every
    account is automatically friends with Ember from signup (ensureEmberFriend
@@ -202,7 +228,7 @@ function bannerHTML(p, id) {
 }
 /* The top of a profile. Edit profile draws the very same thing, so what you line up there is what people see. */
 function profileTopHTML(p, name, em, id) {
-  return `<div class="pf-top">${bannerHTML(p, id)}<div class="pf-head">${avatarHTMLSwatch(p, name, "lg")}<div class="pf-meta">${profileNameHTML(p, name, em)}</div></div></div>`;
+  return `<div class="pf-top">${bannerHTML(p, id)}<div class="pf-head">${avatarHTML(p, name, "lg")}<div class="pf-meta">${profileNameHTML(p, name, em)}</div></div></div>`;
 }
 function profileNameHTML(p, name, em) {
   return `<span class="pf-nameblock"><b>${nameTickHTML(p, name)}</b><span class="pf-email"><span>${esc(headSubline(em, p))}</span>${tagBadgeHTML(p, em)}</span></span>${socialsHTML(p)}`;
@@ -217,28 +243,23 @@ function profileFactsHTML(p) {
   return (p.bio ? `<div class="pf-bio">${esc(String(p.bio).replace(/\n{3,}/g, "\n\n"))}</div>` : "") + (facts ? `<div class="pf-facts">${facts}</div>` : "");
 }
 const followLineHTML = () => `<div class="pf-followline"><button type="button" class="link" id="fcFollowers">Followers</button><button type="button" class="link" id="fcFollowing">Following</button><span id="fcFriends">Friends</span></div>`;
-function avatarHTML(pr, label, cls = "", myAv = false) {
-  const url = pr && safeUrl(pr.photoURL);
-  /* v30.8.13: "None" — no avatar accent at all (accent cleared). The bubble
-     renders neutral dark; initials stay readable. Detected by an explicitly
-     cleared accent (accent === "") — never on a legacy profile that simply
-     has no field, which keeps the old follow-the-app behaviour. */
-  const noneCls = (pr && pr.accent === "") ? " pf-av-none" : "";
-  /* v30: other people's bubbles use their stored accent only when they
-     hand-locked it (pfaccentfollow === false); otherwise they follow the
-     house acid through the CSS var, exactly like my own bubble. */
-  const locked = !!(pr && isHex6(pr.accent) && pr.pfaccentfollow === false);
-  const bg = locked ? `background:${pr.accent};border-color:${pr.accent}` : "";
-  const fg = locked && pr.accent.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
-  /* v30.8.15: avatarFor passes myAv for my own bubbles (see below). */
-  return `<span class="pf-avatar${noneCls} ${esc(cls)}"${myAv ? ' data-myav="1"' : ""} style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initials(label))}'">` : esc(initials(label))}</span>`;
+/* The colour an avatar wears. accent "" = none. accent with pfaccentfollow false = picked by hand. Otherwise it matches
+   that person's own app accent, on everybody's screen. It fills the circle behind initials, and rings a picture. */
+const avatarPick = pr => !pr || !isHex6(pr.accent) ? "none" : pr.pfaccentfollow === false ? pr.accent.toLowerCase() : "match";
+const isMe = pr => !!pr && (pr === myProfile || pr._mine === true || (!!email && pr.email === email));
+function avatarColour(pr) {
+  const pick = avatarPick(pr);
+  return pick === "none" ? "" : pick !== "match" ? pick : readableAccent((isMe(pr) ? myAppAccent() : isHex6(pr.appAccent) ? pr.appAccent : "#c8ff16").toLowerCase());
+}
+const avatarPaint = pr => { const c = avatarColour(pr); return c && `--av:${c};--avink:${brightness(c) > .18 ? "#0a0a0b" : "#fff"}`; };
+function avatarHTML(pr, label, cls = "") {
+  const url = pr && safeUrl(pr.photoURL), ini = esc(initials(label));
+  return `<span class="pf-avatar${pr && pr.accent === "" ? " pf-av-none" : ""} ${esc(cls)}"${isMe(pr) ? ' data-myav="1"' : ""} style="${avatarPaint(pr)}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" data-ini="${ini}" onerror="this.parentNode.textContent=this.dataset.ini">` : ini}</span>`;
 }
 function avatarFor(em, profiles = {}, cls = "") {
   const pr = profOf(em, profiles);
   const label = (pr && pr.displayName) || (dmKey(em) === dmKey(email) ? myName : "") || String(em || "").split("@")[0] || em;
-  /* v30.8.15: my own bubble (friends rows, DM rows, team, post cards)
-     carries the repaint marker — pr comes from myProfile via profOf. */
-  return avatarHTML(pr, label, cls, !!(pr && pr === myProfile));
+  return avatarHTML(pr, label, cls);
 }
 /* v30.9.25: rows under a name now show the @handle, never the email —
    addresses are only for finding people to add as friends. */
@@ -261,10 +282,9 @@ function tagTextOf(pr, em) {
   return "MEMBER";
 }
 function tagBadgeHTML(pr, em) {
-  const t = tagTextOf(pr, em);
-  if (t === "AI") return '<span class="badge ai">AI</span>';
-  if (t === "ADMIN") return '<span class="badge admin">ADMIN</span>';
-  return "";
+  const t = tagTextOf(pr, em), chip = (cls, word) => `<span class="badge ${cls}">${word}</span>`;
+  /* `owner` can only ever be true on the site owner's own profile: the rules refuse it anywhere else. */
+  return (pr && pr.owner === true ? chip("siteowner", "OWNER") : "") + (t === "AI" ? chip("ai", "AI") : t === "ADMIN" ? chip("admin", "ADMIN") : "");
 }
 /* v30.8 Batch 1 + v30.9.25: what shows under a display name on profile heads is
    ALWAYS the @handle now — never the email. The old "Show email under my name"
@@ -695,6 +715,9 @@ async function prepareDmFile(file, dmPath, slotEl) {
    here are deliberately short/lo-fi sized). Covers are resized images. */
 const SONG_MAX = SONG_MAX_V12; /* v12: songs live in Storage — 50 MB cap, real tracks fit */
 const COVER_MAX_SIDE = 640;
+const fmtDay = t => { const d = new Date(t); return d.toLocaleDateString([], { day: "numeric", month: "short", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }); };
+const timeOfDay = t => t ? new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+const dayName = t => { const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5); return days <= 0 ? "Today" : days === 1 ? "Yesterday" : fmtDay(t); };
 const fmtWhen = ts => {
   /* v30.9.23: accepts every stored shape (Timestamp, Date, epoch ms,
      {seconds}) so no post ever renders a blank time again. Ladder:
@@ -702,12 +725,12 @@ const fmtWhen = ts => {
      calendar date. */
   const t = tsMsAny(ts);
   if (!t) return "";
-  const d = new Date(t), now = Date.now(), diff = now - t;
+  const diff = Date.now() - t;
   if (diff < 60000) return "now";
   if (diff < 3600000) return Math.floor(diff / 60000) + " min ago";
   if (diff < 86400000) { const h = Math.floor(diff / 3600000); return h + (h === 1 ? " hour ago" : " hours ago"); }
   if (diff < 604800000) { const dd = Math.floor(diff / 86400000); return dd === 1 ? "a day ago" : dd + " days ago"; }
-  return d.toLocaleDateString();
+  return fmtDay(t);
 };
 const AUDIO_MIME_OK = t => /audio\/mpeg/i.test(String(t || "")) || /\.mp3$/i.test(String(t || ""));
 async function prepareSongFile(file, pathPrefix, slotEl) {
@@ -792,7 +815,7 @@ const SP_SHUFFLE = "M10.59 9.17 5.41 4 4 5.41l5.17 5.17 1.42-1.41zM14.5 4l2.04 2
 const SP_REPEAT = "M7 7h10v3l4-4-4-4v3H5v6h2V7zm10 10H7v-3l-4 4 4 4v-3h12v-6h-2v4z";
 const SP_EXPAND = "M4 4h6v2H6v4H4zm16 0v6h-2V6h-4V4zm0 16h-6v-2h4v-4h2zm-16 0v-6h2v4h4v2z";
 function spVolStored() {
-  try { const v = Number(localStorage.getItem("sp_volume")); if (isFinite(v) && v >= 0 && v <= 1) return v; } catch (_) {}
+  try { const s = localStorage.getItem("sp_volume"), v = Number(s); if (s && isFinite(v) && v >= 0 && v <= 1) return v; } catch (_) {}
   return 0.85;
 }
 function spVolSave(v) { try { localStorage.setItem("sp_volume", String(Math.round(v * 100) / 100)); } catch (_) {} }
@@ -1575,22 +1598,9 @@ function spMediaDeleteAuth(f) {
   const p = spLyricProject();
   return !!(p && p.owner === email);
 }
-function spAvatarColor(byEmail) {
-  /* v30.9.2: pins wear the author's picked avatar-accent colour.
-     Locked pick (accent set + pfaccentfollow === false) wins; None ("")
-     paints neutral dark; everyone else follows the app accent var so a
-     plain-account author's pins still read as "them" in the house colour.
-     The hex is validated before it ever reaches CSS. */
-  const em = String(byEmail || "").toLowerCase();
-  let pr = null;
-  if (em && em === String(email || "").toLowerCase()) pr = myProfile;
-  if (!pr && em) {
-    try { pr = spProfiles[em] || spProfiles[byEmail] || null; } catch (_) {}
-  }
-  if (!pr && em && typeof profOf === "function") { try { pr = profOf(em, spProfiles) || null; } catch (_) {} }
-  if (pr && pr.accent === "") return "#2a2a2e"; /* None — neutral bubble colour */
-  if (pr && isHex6(pr.accent) && pr.pfaccentfollow === false) return String(pr.accent).toLowerCase();
-  return "var(--acc,#d4ff00)"; /* following the app accent */
+function spAvatarColor(byEmail) { /* pins on the seek bar wear their author's avatar colour */
+  const em = String(byEmail || "").toLowerCase(), pr = !em ? null : em === email ? myProfile : profOf(em, spProfiles);
+  return avatarColour(pr) || (pr && pr.accent === "" ? "#cfcfd2" : "var(--acc,#d4ff00)");
 }
 async function spEnsurePinProfiles() {
   /* Best-effort refresh of the directory so pin colours are right even for
@@ -2502,7 +2512,7 @@ function paintSpFeedback() {
     html += items.map(f => {
       const mine = f.by === email;
             const pc = spAvatarColor(f.by);
-      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? " has-photo" : ""}" style="--pin:${pc}" aria-hidden="true">${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? `<img src="${esc(safeUrl(spProfiles[f.by].photoURL))}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}'">` : esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
+      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? " has-photo" : ""}" style="--pin:${pc}" aria-hidden="true">${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? `<img src="${esc(safeUrl(spProfiles[f.by].photoURL))}" alt="" referrerpolicy="no-referrer" data-ini="${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}" onerror="this.parentNode.textContent=this.dataset.ini">` : esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
     }).join("");
   }
   box.innerHTML = html;
@@ -2715,6 +2725,8 @@ async function findHandleOwner(handle, exact) {
       const legacy = String(u.email || d.id).split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
       if (existing === target || legacy === target) return u.email || d.id;
     }
+    const joined = Object.keys(allowlistRoles).find(em => em.split("@")[0].replace(/[^a-z0-9_]/gi, "") === target); /* approved, no profile saved yet */
+    if (joined) return joined;
   } catch (_) {}
   return null;
 }
@@ -3217,7 +3229,7 @@ async function openPostPopup(postId, opts = {}) {
   const wrap = document.createElement("div");
   wrap.id = "postPop"; wrap.className = "exp open postpop"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", "Post");
   wrap.innerHTML = `<div class="expbox postbox" role="document">
-    <div class="wn-head" style="margin-bottom:10px"><div><div class="wn-kicker">Song Pool · Post</div></div>
+    <div class="wn-head"><h2>Post</h2>
       <button type="button" class="small win-close" id="postPopClose" aria-label="Close">Close ✕</button></div>
     <div id="postPopBody">${postCardHTML(post, profiles, { popup: true })}</div>
   </div>`;
@@ -3269,16 +3281,13 @@ async function openPostPopup(postId, opts = {}) {
 function postPopupWireExtras(wrap, post, profiles = {}) {
   const body = wrap.querySelector("#postPopBody"); if (!body) return;
   if (!wrap.querySelector("[data-postpop-jump]")) {
-    const bar = document.createElement("div");
-    bar.className = "postpop-bar";
-    bar.innerHTML = `<button type="button" class="small" data-postpop-jump="${esc(post.id)}">View on profile ↓</button>`;
-    body.prepend(bar);
-    bar.querySelector("[data-postpop-jump]").onclick = e => {
-      e.stopPropagation();
-      const id = e.currentTarget.dataset.postpopJump;
+    const jump = document.createElement("button");
+    jump.type = "button"; jump.className = "small"; jump.dataset.postpopJump = post.id; jump.textContent = "View on profile";
+    wrap.querySelector("#postPopClose").before(jump);
+    jump.onclick = () => {
       closePostPopup();
-      const href = profilePostHref(post.authorEmail, id);
-      if (location.hash === href) { try { route(); } catch (_) {} requestAnimationFrame(() => focusPostById(id)); }
+      const href = profilePostHref(post.authorEmail, post.id);
+      if (location.hash === href) { try { route(); } catch (_) {} requestAnimationFrame(() => focusPostById(post.id)); }
       else location.hash = href;
     };
   }
@@ -3361,8 +3370,8 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   body += postMediaHTML(post);
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   return `${open}
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small>${esc(handleOf(post.authorEmail, profiles))} · ${when}</small></div>
-      ${pinned30923 && !opts.feed ? '<span class="post-pinned">Pinned</span>' : ""}${opts.feed ? "" : `<span class="post-kind">${kindLabel}</span>`}${menu}</div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small class="p-sub"><span>${esc(handleOf(post.authorEmail, profiles))}</span><span class="p-when">${post.kind === "reshare" ? "reshared " : ""}${when}</span></small></div>
+      ${pinned30923 && !opts.feed ? '<span class="post-pinned">Pinned</span>' : ""}${menu}</div>
     ${body}
     <div class="post-actions">
       <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}" aria-label="Like">${ico("heart", liked)} ${likes.length}</button>
@@ -3817,7 +3826,7 @@ function composerHTML(opts = {}) {
   const projOpts = (projects || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.owner === email ? "" : " (shared)"}</option>`).join("");
   return `<div class="composer${opts.feed ? " feed-composer" : ""}" data-composer>
     <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "Thought" : k === "project" ? "Project" : "Song"}</button>`).join("")}</div>
-    <textarea data-ctext rows="3" maxlength="600" placeholder="${opts.feed ? "Share a thought, a song or a project…" : "What's on your mind?"}" aria-label="Write a post"></textarea>
+    <textarea data-ctext rows="3" maxlength="600" placeholder="${opts.feed ? "Share something" : "What's on your mind?"}" aria-label="Write a post"></textarea>
     <div class="c-row" data-cmediarow style="display:none;flex-direction:column;align-items:stretch;gap:6px">
       <div class="filepick"><span class="filepick-label">Photo or video (optional)</span><input type="file" data-cmediafile accept="image/*,video/*" aria-label="Photo or video for this thought"></div>
       <div data-cmediaprev></div>
@@ -4056,10 +4065,10 @@ const NOTIF_TYPES = [
   { key: "reshares", label: "Reshares", desc: "Someone reshares your post" },
   { key: "follows", label: "New followers", desc: "Someone follows you" },
   { key: "friends", label: "Friend requests", desc: "Someone asks to be friends, or says yes" },
-  { key: "projects", label: "Project invites", desc: "Someone adds you to a project" }
+  { key: "projects", label: "Project invites", desc: "Someone invites you to a project, or says yes to yours" }
 ];
 const alerts = part("alerts").then(m => m.setup({
-  $, esc, ico, errText, toast, get db() { return db; }, get me() { return email; }, get name() { return myName || email; },
+  $, esc, ico, errText, toast, repaint, get db() { return db; }, get me() { return email; }, get name() { return myName || email; },
   hidden: em => isHiddenAuthor(em), ownerOf: h => findHandleOwner(h, true), people: list => peopleBy(list), avatar: (p, name, size) => avatarHTML(p, name, size),
   when: t => fmtWhen(t), profile: em => profileHref(em), go: hash => { location.hash = hash; }, settings: () => openSettingsPop("alerts"),
   openPost: async id => { if (!await liveOriginalOf(id, null)) return false; openPostPopup(id); return true; }
@@ -4091,7 +4100,7 @@ const FONTS = [
   { key: "inter", label: "Inter", stack: '"Inter",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "grotesk", label: "Space Grotesk", stack: '"Space Grotesk",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "system", label: "System", stack: 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif', mono: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
-  { key: "mono", label: "JetBrains Mono", stack: 'ui-monospace,"Cascadia Mono",Consolas,monospace', mono: 'ui-monospace,"Cascadia Mono",Consolas,monospace' },
+  { key: "mono", label: "JetBrains Mono", stack: '"JetBrains Mono",ui-monospace,Consolas,monospace', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "archivo", label: "Archivo", stack: '"Archivo",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "sora", label: "Sora", stack: '"Sora",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
   { key: "dm", label: "DM Sans", stack: '"DM Sans",system-ui,sans-serif', mono: '"JetBrains Mono",ui-monospace,Consolas,monospace' },
@@ -4206,7 +4215,7 @@ const isBlockedFor = (p, q) => !!((p && p.blocks) || {})[q];
 const isMutedNow = q => myMuted.has(q);
 const isBlockedNow = q => myBlocked.has(q);
 const isHiddenAuthor = q => { const t = String(q || "").toLowerCase(); return isMutedNow(t) || isBlockedNow(t); };
-function refreshMyBlocked() { myBlocked = new Set(marked(myProfile, "blocks")); bell("paintBadge"); }
+function refreshMyBlocked() { myBlocked = new Set(marked(myProfile, "blocks")); bell("paintBadge"); paintInvites(); }
 async function setBlocked(target, on) {
   if (!target || target === email) return;
   await setMark("blocks", target, on);
@@ -4427,8 +4436,7 @@ async function openFollowList(target, kind) {
   wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   const who = t === email ? "Your" : "Their";
   wrap.innerHTML = `<div class="expbox follbox" role="document" style="width:min(440px,100%)">
-    <div class="wn-head"><div><div class="wn-kicker">Song Pool · ${esc(who === "Your" ? "You" : t.split("@")[0])}</div>
-      <h2 style="margin:4px 0 0" id="follTitle">${kind === "following" ? "Following" : "Followers"}</h2></div>
+    <div class="wn-head"><h2 id="follTitle">${kind === "following" ? "Following" : "Followers"}</h2>
       <button type="button" class="small wn-close" id="follClose" aria-label="Close">Close ✕</button></div>
     <div class="exp-pad" id="follBody"><div class="empty">Loading…</div></div>
   </div>`;
@@ -4569,6 +4577,7 @@ async function ensureProfile() {
       verified: existing.verified === true,
       /* v30.9.18: carry the admin-set tag into the in-memory copy (merge keeps it in Firestore; without this the own-profile view falls back to the role, the v28 verified-tick trap). */
       tag: (existing.tag && typeof existing.tag === "string") ? existing.tag : "",
+      owner: existing.owner === true,
       /* v30.9.23: the profile carries the pinned-post pointer (see
          postCardHTML). Carried through sign-in like the tag above. */
       pinnedPostId: typeof existing.pinnedPostId === "string" ? existing.pinnedPostId : "",
@@ -4630,6 +4639,7 @@ async function ensureProfile() {
     const hadStoredPrefs = !!(existing && existing.sprefs);
     const hadStoredAppAccent = !!(existing && isHex6(existing.appAccent));
     if (!hadStoredAppAccent) delete writeData.appAccent;
+    delete writeData.owner; /* only ever read, never written by the app */
     if (!hadStoredPrefs) delete writeData.sprefs;
     /* v31.0.1: the profile is usable even if this write is refused. A handle
        stored as "@name" used to fail here and leave the person's profile blank. */
@@ -4814,11 +4824,8 @@ async function saveMyProfile(patch) {
   const replaced = [...oldMedia].filter(p => !newMedia.has(p));
   if (replaced.length) { try { await deleteStoredPaths(replaced); } catch (_) {} }
   paintWho();
-  /* v30.8.14: repaint my own bubbles + the open profile page RIGHT NOW, so
-     removing the accent (None) — or any pick — shows instantly on the
-     pill, popovers and profile head. Previously the editor closed and the
-     stale bubble lingered until a realtime snapshot/refresh re-rendered it. */
-  try { applyAvAccent({ reset: true }); } catch (_) {}
+  paintMyAvatars();
+  const at = parts(); if (at[0] === "profile" && !at[1]) renderMyProfilePage();
 }
 
 /* v7 profile helpers: completeness + accent swatches + display initials.
@@ -4835,17 +4842,13 @@ function profileCompleteness(p) {
   const missing = Object.keys(has).filter(k => !String(has[k] || "").trim()), done = 6 - missing.length;
   return { done, total: 6, pct: Math.round(done / 6 * 100), missing };
 }
-function initialsOf(name) {
-  return String(name || "?").trim().split(/\s+/).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
-}
-const PROFILE_SWATCHES = ["#c8ff16", "#ff5a2a", "#ffb224", "#3dff7a", "#7dd3fc", "#f2f2e9"];
 /* ---------- v30: accents (app vs avatar), settings pop ----------
    Two independent colours, per account, stored on users/{email}:
    · appAccent — the whole site's accent (CSS vars --acid/--acid-d/--acc-rgb).
    · accent (existing field, reused) — the avatar initials bubble colour.
    · pfaccentfollow — true (default) = avatar FOLLOWS the app accent;
      hand-picking an avatar colour sets it false and the avatar stays locked
-     even if the app accent changes later. Re-tapping "Follow app" re-links.
+     even if the app accent changes later. "Match app accent" links them again.
    A localStorage mirror (per email) lets the colour paint instantly on
    reload, before Firestore resolves; Firestore remains the source of truth. */
 const APP_SWATCHES = [
@@ -4860,8 +4863,11 @@ const shadeHex = (hex, f) => {
   return "#" + [r, g, b].map(x => x.toString(16).padStart(2, "0")).join("");
 };
 const rgbOf = hex => { const n = parseInt(hex.slice(1), 16); return `${(n >> 16) & 255},${(n >> 8) & 255},${n & 255}`; };
+/* A dark pick is mixed with white until it can be read on the black page. Black text on top of it reads too, then. */
+const brightness = hex => rgbOf(hex).split(",").reduce((sum, v, i) => { v /= 255; return sum + [.2126, .7152, .0722][i] * (v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); }, 0);
+const readableAccent = hex => { let h = hex; for (let i = 0; i < 24 && brightness(h) < .21; i++) h = "#" + rgbOf(h).split(",").map(v => Math.round(+v + (255 - v) * .08).toString(16).padStart(2, "0")).join(""); return h; };
 function applyAppAccent(hex) {
-  const h = isHex6(hex) ? hex.toLowerCase() : "#c8ff16";
+  const picked = isHex6(hex) ? hex.toLowerCase() : "#c8ff16", h = readableAccent(picked);
   try {
     const st = document.documentElement.style;
     st.setProperty("--acid", h);
@@ -4882,8 +4888,8 @@ function applyAppAccent(hex) {
     st.setProperty("--brand", "#c8ff16");
     st.setProperty("--brand-rgb", "200,255,22");
   } catch (_) {}
-  try { localStorage.setItem("sp_appaccent_" + (email || "anon"), h); } catch (_) {}
-  return h;
+  try { localStorage.setItem("sp_appaccent_" + (email || "anon"), picked); } catch (_) {}
+  return picked;
 }
 function cachedAppAccent() {
   try { const v = localStorage.getItem("sp_appaccent_" + (email || "anon")); return isHex6(v) ? v : ""; } catch (_) { return ""; }
@@ -4892,15 +4898,6 @@ function myAppAccent() {
   const fromProfile = myProfile && isHex6(myProfile.appAccent) ? myProfile.appAccent : "";
   return fromProfile || cachedAppAccent() || "#c8ff16";
 }
-function myAvatarAccent() {
-  /* The bubble's effective colour: locked pick wins; otherwise follows app.
-     v30.8.13: an explicitly removed accent (accent === "") means NONE —
-     return "" so callers paint the neutral bubble, never the app accent. */
-  if (myProfile && myProfile.accent === "") return "";
-  if (myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow !== true) return myProfile.accent;
-  return myAppAccent();
-}
-const myAvatarIsNone = () => !!(myProfile && myProfile.accent === "");
 /* ---------- v30: full colour picker (hue wheel + hex + giant palette) ----------
    The Commander asked for "a shit tonne of hex to choose from, not just a
    standard 5–10 colour picker" — so instead of a handful of swatches, each
@@ -4921,11 +4918,11 @@ const hsvToHex = (h, s, v) => {
   return "#" + p(r) + p(g) + p(b);
 };
 const HUES12 = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-const VALS12 = [0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.8, 0.88, 0.94, 1, 0.16, 0.07];
+const TONES12 = [[1, .28], [1, .42], [1, .56], [1, .7], [1, .85], [1, 1], [.84, 1], [.68, 1], [.54, 1], [.41, 1], [.29, 1], [.18, 1]];
 /* The whole 144-colour preset grid, generated once. */
 const PALETTE144 = (() => {
   const out = [];
-  HUES12.forEach(h => VALS12.forEach(v => out.push(hsvToHex(h, 1, v))));
+  HUES12.forEach(h => TONES12.forEach(([s, v]) => out.push(hsvToHex(h, s, v))));
   return out;
 })();
 /* The picker panel markup. kind = "app" | "avatar". current = hex6. */
@@ -4937,11 +4934,10 @@ function colourPickerHTML(kind, current) {
     <div class="cpick-top">
       <span class="cpick-now" style="background:${cur}"></span>
       <span class="cpick-hexwrap"><span class="cpick-hash">#</span><input class="cpick-hex" data-cphex="${kind}" maxlength="7" value="${esc(cur.slice(1))}" spellcheck="false" aria-label="Hex colour"></span>
-      <label class="cpick-native" title="Open your browser colour picker — any hex at all">More colours…<input type="color" data-cpnative="${kind}" value="${esc(cur)}" aria-label="Custom colour picker"></label>
+      <label class="cpick-native" title="Any colour at all">Any colour…<input type="color" data-cpnative="${kind}" value="${esc(cur)}" aria-label="Custom colour picker"></label>
     </div>
     <div class="cpick-wheel">${wheel.map((c, i) => `<button type="button" class="cp-wheel" data-cpwheel="${kind}:${c}" style="background:${c}" title="Hue ${i * 10}°" aria-label="Hue ${i * 10}"></button>`).join("")}</div>
     <div class="cpick-grid">${cells}</div>
-    <p class="cpick-hint">Tap a cell, spin the hue ring, paste a hex, or hit <b>More colours…</b> for the full spectrum picker.</p>
   </div></details>`;
 }
 /* Wire one picker instance. onPick(hex) fires live as colours are chosen.
@@ -4983,233 +4979,57 @@ function wireColourPicker(rootEl, kind, onPick) {
   });
   if (native) { native.addEventListener("input", () => fire(native.value, true)); native.addEventListener("change", () => fire(native.value, true)); }
   if (hexIn) {
-    hexIn.addEventListener("input", () => { const h = normHex(hexIn.value); if (h) fire(h, false); });
-    hexIn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); const h = normHex(hexIn.value); if (h) { fire(h, false); hexIn.blur(); } } });
-    hexIn.addEventListener("blur", () => { const h = normHex(hexIn.value); if (h) hexIn.value = h.slice(1); else if (box.dataset.cur) hexIn.value = box.dataset.cur.replace("#", ""); });
+    /* The # is printed in front of the box, so it works with or without typing one. Three letters count once you leave the box. */
+    const typed = () => normHex(hexIn.value.trim().replace(/^#?/, "#"));
+    hexIn.addEventListener("input", () => { if (hexIn.value.trim().replace("#", "").length === 6 && typed()) fire(typed()); });
+    hexIn.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); hexIn.blur(); } });
+    hexIn.addEventListener("blur", () => { const h = typed(); if (h && h !== box.dataset.cur) fire(h); hexIn.value = (h || box.dataset.cur || "").replace("#", ""); });
   }
   box.dataset.cur = (isHex6(native ? native.value : "") ? native.value : "#c8ff16").toLowerCase();
 }
-function swatchRowHTML(kind, current, locked) {
-  const cur = (isHex6(current) ? current : "#c8ff16").toLowerCase();
-  const list = kind === "app" ? APP_SWATCHES : PROFILE_SWATCHES.map(c => [c, c]);
-  const quick = list.map(([c, nm]) => `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch setsw${cur === c ? " on" : ""}" data-setswatch="${kind}:${c}" style="background:${c}" aria-label="${esc(kind === "app" ? "App accent " : "Avatar accent " + nm)}" title="${esc(nm)}"></button><small>${esc(nm)}</small></span>`).join("");
-  /* v30.8.13: avatar-only "None" chip — ALWAYS shown (it's the way to
-     remove an accent, so it must exist before you need it). current "" never
-     reaches `cur` above (non-hex collapses to lime for the picker preview),
-     so None-ness is read straight off the raw argument. */
-  const isNone = kind === "avatar" && current === "";
-  const noneBtn = kind === "avatar" ? `<span class="pf-swatch-wrap"><button type="button" class="pf-swatch pf-swatch-none setsw${isNone ? " on" : ""}" data-setswatch="avatar:none" aria-label="Avatar accent: none" title="None" aria-pressed="${isNone ? "true" : "false"}">None</button><small>None</small></span>` : "";
-  const followBtn = kind === "avatar" ? `<span class="setlink-wrap"><button type="button" class="setlink${locked || isNone ? "" : " on"}" data-setfollow aria-pressed="${locked || isNone ? "false" : "true"}">${isNone ? "None — tap to follow app" : (locked ? "Locked — tap to follow app" : "Following app ✓")}</button></span>` : "";
-  /* v30: the big picker lives inline-expanded under the quick swatches —
-     full hue wheel, 144-colour grid, hex box and the native any-colour
-     picker. No tiny 5–10 colour strip. */
-  return `<span class="pf-swatches setsw" data-kind="${kind}">${quick}${noneBtn}${followBtn}</span>${colourPickerHTML(kind, cur)}`;
+/* ---------- choosing an accent: the same row in Settings and in Edit profile ----------
+   One choice is always lit: a colour, None, or Match app accent. */
+const accentNote = (kind, pick) => kind === "app" ? `Now <b>${esc(pick)}</b>` : pick === "none" ? "No colour and no ring." : pick === "match" ? "Always the same as your app accent." : `Always <b>${esc(pick)}</b>, whatever the app accent is.`;
+function swatchRowHTML(kind, pick) {
+  const custom = isHex6(pick) && !APP_SWATCHES.some(s => s[0] === pick), what = kind === "app" ? "App accent" : "Avatar accent";
+  const chip = (v, more = "") => `<button type="button" class="swatch${more}${pick === v ? " on" : ""}" data-setswatch="${kind}:${v}" aria-pressed="${pick === v}"`;
+  const dots = APP_SWATCHES.map(([v, name]) => `${chip(v)} style="background:${v}" aria-label="${what}: ${name}" title="${name}"></button>`).join("");
+  const own = `${chip(custom ? pick : "")} data-own${custom ? ` style="background:${pick}"` : " hidden"} aria-label="${what}: your colour" title="Your colour"></button>`;
+  const words = kind === "avatar" ? `${chip("none", " word")}>None</button>${chip("match", " word")} data-setfollow>Match app accent</button>` : "";
+  return `<div class="swatches" data-kind="${kind}">${dots}${own}${words}</div>${colourPickerHTML(kind, isHex6(pick) ? pick : myAppAccent())}`;
 }
-function avatarHTMLSwatch(pr, label, cls = "") {
-  const url = pr && safeUrl(pr.photoURL);
-  /* v30.8.13: None (accent explicitly cleared to "") paints the neutral
-     bubble — wins over _preview too, so the editor preview can show it. */
-  const noneCls = (pr && pr.accent === "") ? " pf-av-none" : "";
-  /* v30: avatar colour = locked hand-pick (pfaccentfollow === false), else
-     it follows the app accent via the --acid CSS var. Editor previews pass
-     { _preview: true, accent } to force-show the pick being edited. */
-  const explicit = pr && isHex6(pr.accent) ? pr.accent : "";
-  const locked = !!(explicit && (pr._preview === true || pr.pfaccentfollow === false));
-  const sw = explicit;
-  const bg = locked ? `background:${sw};border-color:${sw}` : "";
-  const fg = locked && sw.toLowerCase() === "#f2f2e9" ? "color:#0a0a0b;" : "";
-  /* v30.8.15: stamp MY OWN bubbles so the accent repaint finds them by
-     identity, not by matching initials (which cross-paints same-initial
-     users and misses renamed bubbles). pr === myProfile covers the pill,
-     popovers, profile head and editor previews. */
-  const mine = pr && (pr === myProfile || pr._mine === true) ? ' data-myav="1"' : "";
-  return `<span class="pf-avatar${noneCls} ${esc(cls)}"${mine} style="${bg}${fg}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.remove();this.parentNode.textContent='${esc(initialsOf(label))}'">` : esc(initialsOf(label))}</span>`;
+function syncAccentRow(root, kind, pick) {
+  const row = root.querySelector(`.swatches[data-kind="${kind}"]`), own = row.querySelector("[data-own]"), box = root.querySelector(`[data-cpicker="${kind}"]`), note = root.querySelector(`[data-setnote="${kind}"]`);
+  own.hidden = !isHex6(pick) || APP_SWATCHES.some(s => s[0] === pick);
+  if (!own.hidden) { own.dataset.setswatch = `${kind}:${pick}`; own.style.background = pick; }
+  row.querySelectorAll("[data-setswatch]").forEach(b => { const on = !b.hidden && b.dataset.setswatch === `${kind}:${pick}`; b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on)); });
+  if (note) note.innerHTML = accentNote(kind, pick);
+  if (!box || !isHex6(pick)) return;
+  box.querySelectorAll("[data-cpcell]").forEach(x => x.classList.toggle("cur", x.dataset.cpcell === `${kind}:${pick}`));
+  box.querySelector(".cpick-now").style.background = box.dataset.cur = pick; box.querySelector(`[data-cpnative="${kind}"]`).value = pick;
+  const hexIn = box.querySelector(`[data-cphex="${kind}"]`); if (document.activeElement !== hexIn) hexIn.value = pick.slice(1);
 }
-
-/* v30.8.10: live-repaint my OWN initials bubbles after an accent change.
-   <img> bubbles keep their photo and are skipped (the colour only shows
-   behind initials anyway). My locked pick paints inline; following the
-   app accent inherits --acid, so the inline colour clears instead. */
-/* v30.8.17: bind the MAIN profile page head avatar to the same live state
-   the header pill paints from. paintWho() fully RE-RENDERS the pill on
-   every repaint, so the top-right dropdown always updates; the profile
-   head bubble is rendered once inline by renderMyProfilePage and only
-   the in-place marker pass touched it afterwards — a bubble that missed
-   its data-myav marker (or whose initials drifted) stayed frozen on the
-   old colour until a refresh re-rendered the page: exactly the reported
-   "dropdown updates, main profile view does not" symptom. This pass
-   replaces the head bubble outright from live myProfile on every accent
-   repaint, so the profile view moves in the same tick as the pill. */
-function paintProfileHeadAvatar() {
-  try {
-    const pp = parts();
-    if (!pp || pp[0] !== "profile" || pp[1]) return;
-    const viewEl = $("#view"); if (!viewEl) return;
-    const head = viewEl.querySelector(".pf-head .pf-avatar"); if (!head) return;
-    head.outerHTML = avatarHTMLSwatch(myProfile, myName || email, "lg");
-  } catch (_) {}
-}
-/* v30.8.19: the BACKGROUND profile page gets the same live bind the modal
-   preview has. While the Edit profile modal is open, draft picks repaint
-   the big bubble on the profile page sitting behind it (and the top-right
-   pill) from the draft object the preview itself paints with — the modal
-   header and the page behind it can never disagree. myProfile (the SAVED
-   state) is untouched until Save, and closing without saving repaints
-   from saved state via discardDraftAccent(), so an unsaved pick still
-   can't fake a save. The editor's own preview bubbles are #profilePop
-   descendants; the paint targets only #view's head, so nothing stomps
-   the preview itself. Returns how many bubbles got the draft. */
-function paintBackgroundAvatars(draftPr) {
-  let n = 0;
-  try {
-    const pp = parts();
-    if (pp && pp[0] === "profile" && !pp[1]) {
-      const viewEl = $("#view");
-      const head = viewEl && viewEl.querySelector(".pf-head .pf-avatar");
-      if (head) { head.outerHTML = avatarHTMLSwatch(draftPr, myName || email, "lg"); n++; }
-    }
-    /* the pill is my bubble everywhere — it previews the draft too while
-       the modal is open, then discardDraftAccent() restores it on close. */
-    const pill = $("#whoPill .pf-avatar");
-    if (pill) { pill.outerHTML = avatarHTMLSwatch(draftPr, myName || email, "own-pill"); n++; }
-  } catch (_) {}
-  return n;
-}
-function repaintMyAvatarBubbles(epoch) {
-  /* v30.8.15 THE DELAY FIX: the old epoch early-returns skipped any bubble
-     whose inline style already matched the target state — but a FOLLOWING
-     bubble's style is always empty (its colour is the --acid CSS var), so
-     the else-branch guard fired on EVERY call
-     and the bubble kept its frozen server-rendered style forever: pick a
-     colour (or tap None) and the bubble only changed after a refresh.
-     Painting is idempotent and the element count is tiny, so the guards are
-     gone — every call now paints to the current myProfile state. Bubbles
-     are found by the data-myav="1" marker stamped at paint time (my own
-     bubbles only); the initials match stays as a safety net for bubbles
-     painted before this build (e.g. in a stale snapshot) — and a marked
-     bubble whose initials no longer match (renamed) still repaints. */
-  const lockedNow = !!(myProfile && isHex6(myProfile.accent) && myProfile.pfaccentfollow === false);
-  /* v30.8.13: None — repaint adds the neutral class, clears any inline
-     colour, and picks the initials colour the contrast rule gives. */
-  const noneNow = !!(myProfile && myProfile.accent === "");
-  const noneFg = noneNow && isHex6(myAppAccent()) ? (myAppAccent().toLowerCase() === "#f2f2e9" ? "#0a0a0b" : "") : "";
-  const label = myName || email || "?";
-  const wantInit = initialsOf(label);
-  document.querySelectorAll('.pf-avatar[data-myav="1"], .pf-avatar').forEach(el => {
-    if (el.querySelector("img")) return;
-    /* v30.8.18: never repaint an EDITOR PREVIEW bubble from the saved state.
-       The editor's head/preview bubbles carry data-myav="1" (they're my own)
-       but paint the DRAFT pick; a background repaint (e.g. a settings write
-       finishing) would stomp the preview back to the saved colour mid-edit.
-       The editor popup is #profilePop.exp and its preview lives inside
-       .pf-head / .pf-preview — skip those; everything else still repaints. */
-    if (el.closest && el.closest("#profilePop.exp .pf-head, #profilePop.exp .pf-preview")) return;
-    const marked = el.dataset.myav === "1";
-    const txt = (el.textContent || "").trim();
-    if (!marked && txt !== wantInit) return;
-    if (noneNow) {
-      el.classList.add("pf-av-none");
-      el.style.background = ""; el.style.borderColor = "";
-      el.style.color = noneFg;
-    } else if (lockedNow) {
-      el.classList.remove("pf-av-none");
-      const h = String(myProfile.accent).toLowerCase();
-      el.style.background = h; el.style.borderColor = h;
-      el.style.color = h === "#f2f2e9" ? "#0a0a0b" : "";
-    } else {
-      el.classList.remove("pf-av-none");
-      el.style.background = ""; el.style.borderColor = ""; el.style.color = "";
-    }
-    if (marked || txt) el.textContent = wantInit;
+/* Every avatar of mine on the page, at once: from my profile, or from the draft while Edit profile is open. */
+function paintMyAvatars(pr = myProfile) {
+  const spare = document.createElement("template");
+  document.querySelectorAll('.pf-avatar[data-myav="1"]').forEach(el => {
+    if (pr === myProfile && el.closest("#profilePop")) return; /* the editor shows its draft */
+    spare.innerHTML = avatarHTML(pr, (pr && pr.displayName) || myName || email, [...el.classList].filter(c => c !== "pf-avatar" && c !== "pf-av-none").join(" "));
+    const now = spare.content.firstChild; if (now.dataset) now.dataset.myav = "1";
+    if (el.innerHTML === now.innerHTML) { el.className = now.className; el.style.cssText = now.style.cssText; } else el.replaceWith(now);
   });
-  /* v30.8.16: the home list is NOT re-rendered here any more — paintProjectList
-     rebuilds rows from the last profiles snapshot, which can still hold the
-     OLD accent, so re-rendering could overwrite a fresh pick with the stale
-     one (the "delay" the Commander sees: pick pink, home chip snaps back).
-     The marker/initials pass above already repaints every live bubble in
-     place; pill + home stats re-render from live myProfile only. Home/DM
-     lists re-render on their own snapshots and read myProfile via profOf. */
-  paintWho();
-  /* v30.8.17: profile page head moves with the pill, same tick. */
-  paintProfileHeadAvatar();
-  try { const hs = $("#homeStats"); if (hs && projectsLoaded) { const lbl = myName || email; hs.querySelectorAll(".pf-avatar").forEach(el => { if (!el.querySelector("img")) el.outerHTML = avatarHTMLSwatch(myProfile, lbl); }); } } catch (_) {}
 }
-/* v30.8.15: ONE entry point for every avatar-accent change. Sets the local
-   profile state and repaints every one of my bubbles IMMEDIATELY (optimistic
-   — the debounced Firestore write behind it catches up), so a pick, a None
-   tap, Follow app, an app-accent change, an editor preview pick and an
-   editor save all show on the pill, popovers, profile head and lists the
-   instant you tap — no refresh, no waiting on a snapshot. reset:true
-   re-renders the home list + profile head from the new state. */
-function pickAvState(patch) {
-  /* v30.8.15: extract just the accent fields from a profile patch so the
-     post-write repaint only touches accent state. */
-  const out = {};
-  if (patch && "accent" in patch) out.accent = patch.accent;
-  if (patch && "pfaccentfollow" in patch) out.pfaccentfollow = patch.pfaccentfollow;
-  if (patch && "appAccent" in patch) out.appAccent = patch.appAccent;
-  return out;
-}
+/* The profile changes first, so everything moves the moment you tap. Saving comes after. */
 function applyAvAccent(state) {
-  /* v30.8.18: the EDITOR no longer calls this for draft picks (it paints
-     its in-editor preview only and promotes via the Save write), so the
-     only remaining callers are the immediate-save Settings picks and this
-     function's own repaint. A stray caller passing an accent-less state
-     ({}) must be a pure repaint — never "helpfully" reset the follow flag
-     from an uninitialised field, which would flip a locked pick to
-     following on an unrelated repaint. */
   if (!myProfile) myProfile = {};
-  if (state && "accent" in state) myProfile.accent = state.accent;
-  if (state && "pfaccentfollow" in state) myProfile.pfaccentfollow = state.pfaccentfollow;
-  if (state && "appAccent" in state) myProfile.appAccent = state.appAccent;
-  repaintMyAvatarBubbles(state && state.reset ? 1 : 0);
-  if (state && state.reset) {
-    try { const pp0 = parts(); if (pp0[0] === "profile" && !pp0[1]) renderMyProfilePage(); } catch (_) {}
-  }
-}
-/* v30.8.16: the swatch handlers bind DIRECTLY to this local ring state.
-   A tap writes the state first, then ONE sync pass moves every ring,
-   aria-pressed, follow button and preview bubble from it — all in the
-   same tick. No handler waits on a Firestore round-trip, a debounce or
-   a repaint helper to find out what was picked; the network write only
-   confirms afterwards. This same pass is what re-asserts the ring after
-   a settings/editor repaint, so the ring can never drift from the pick. */
-const ringState = { kind: null, value: null, locked: false, none: false };
-function syncAccentRing(rootEl, kind, value, locked) {
-  ringState.kind = kind;
-  ringState.value = value === "none" || value === "" || value === null || value === undefined ? "" : String(value).toLowerCase();
-  ringState.none = ringState.value === "";
-  ringState.locked = !!locked && !ringState.none;
-  if (!rootEl) return;
-  rootEl.querySelectorAll(".pf-swatch.setsw").forEach(x => {
-    const raw = x.dataset.setswatch || "";
-    const k = raw.split(":")[0];
-    if (k !== kind) return;
-    const on = ringState.none ? raw === kind + ":none" : raw === kind + ":" + ringState.value;
-    x.classList.toggle("on", on);
-    x.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-  const fb = rootEl.querySelector("[data-setfollow]");
-  if (fb && kind === "avatar") {
-    fb.textContent = ringState.none ? "None — tap to follow app" : (ringState.locked ? "Locked — tap to follow app" : "Following app ✓");
-    fb.classList.toggle("on", !ringState.locked && !ringState.none);
-    fb.setAttribute("aria-pressed", (!ringState.locked && !ringState.none) ? "true" : "false");
-  }
-  const box = rootEl.querySelector(`[data-cpicker="${kind}"]`);
-  if (box && !ringState.none && isHex6(ringState.value)) {
-    box.querySelectorAll(".cp-cell.cur").forEach(x => x.classList.remove("cur"));
-    box.querySelectorAll("[data-cpcell]").forEach(x => { if (x.dataset.cpcell === kind + ":" + ringState.value) x.classList.add("cur"); });
-    const nowSw = box.querySelector(".cpick-now"); if (nowSw) nowSw.style.background = ringState.value;
-    const hexIn = box.querySelector(`[data-cphex="${kind}"]`); if (hexIn && document.activeElement !== hexIn) hexIn.value = ringState.value.slice(1);
-    const native = box.querySelector(`[data-cpnative="${kind}"]`); if (native) native.value = ringState.value;
-    box.dataset.cur = ringState.value;
-  }
+  for (const k of ["accent", "pfaccentfollow", "appAccent"]) if (state && k in state) myProfile[k] = state[k];
+  paintMyAvatars();
 }
 
 function paintWho() {
   const el = $("#whoPill"); if (!el) return;
   const name = myName || email;
-  el.innerHTML = `${avatarHTMLSwatch(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">${ico("down")}</span>`;
+  el.innerHTML = `${avatarHTML(myProfile, name, "own-pill")}<span class="pf-who-txt"><span class="pf-name">${esc(name)}${verifiedTick(myProfile)}</span><span class="pf-sub">${esc(handleOf(email))}</span></span><span class="pf-chev">${ico("down")}</span>`;
 }
 /* ---------- v9.1: verified tick (v30.8: display names no longer unique) ---------- */
 const VERIFIED_SVG = '<svg class="pf-verified-svg" viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12 1.8 14.5 4l3.3-.3 1 3.1 3 1.4-1.1 3.1 1.1 3-3 1.4-1 3.2-3.3-.4L12 20.8 9.5 18.5l-3.3.4-1-3.2-3-1.4 1.1-3L2.2 8.2l3-1.4 1-3.1L9.5 4zM10.6 15.5l7.6-7.6-1.8-1.8-5.8 5.8-2.8-2.8-1.8 1.8z"/></svg>';
@@ -5234,11 +5054,10 @@ function displayLabel(em, profiles = {}) {
   if (pr && pr.displayName) return pr.displayName;
   if (dmKey(em) && dmKey(em) === dmKey(email) && myName) return myName;
   /* v30.8.12: never fall back to a raw email for a label — the tidied
-     @handle leads instead. (handleOf only recurses into displayLabel
+     handle leads instead, without its @, so it reads as a name. (handleOf only recurses into displayLabel
      when the local part is empty, which this guard excludes.) */
   const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
-  if (local) return "@" + local;
-  return em;
+  return local || em;
 }
 function displayNameHTML(em, profiles = {}) {
   const pr = profOf(em, profiles);
@@ -5268,6 +5087,7 @@ function startProjects() {
     const prev = pj.id ? projects.find(x => x.id === pj.id) : null;
     projects = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => tsOf(b) - tsOf(a));
     projectsLoaded = true; projectsSure = !snap.metadata.fromCache;
+    projects.forEach(p => answering.delete(p.id));
     // If YOUR role on the open project was just promoted/demoted by the owner,
     // repaint the whole page so editable fields appear/disappear immediately.
     const now = pj.id ? projects.find(x => x.id === pj.id) : null;
@@ -5466,7 +5286,7 @@ function profileEditorHTML(p) {
         <h3>Socials</h3>
         <p class="note">Your @ or a full link. Only the icon shows on your profile.</p>
         ${SOCIAL_DEFS.map(d => `<label class="pf-soc-row"><span class="pf-social">${d.svg || ""}</span><span>${esc(d.label)}</span><input id="pfSoc_${d.key}" maxlength="120" value="${val((p.socials || {})[d.key])}" placeholder="${d.key === "website" ? "yoursite.com" : "@you"}" autocapitalize="none" spellcheck="false"></label>`).join("")}
-        <details><summary>Colour behind your initials</summary><p class="note">Shows when you have no picture.</p><span id="pfSwatches">${swatchRowHTML("avatar", p.accent === "" ? "" : myAvatarAccent(), p.pfaccentfollow === false)}</span></details>
+        <details><summary>Avatar accent</summary><p class="note">The colour behind your initials, and the ring around your picture.</p><div id="pfSwatches">${swatchRowHTML("avatar", avatarPick(p))}</div></details>
         <details><summary>Use picture links instead of uploading</summary>
           <label>Picture link<input id="pfPhoto" maxlength="600" value="${val(p.photoURL)}" placeholder="https://"></label>
           <label>Banner link<input id="pfBanner" maxlength="600" value="${val(p.bannerURL)}" placeholder="https://"></label></details>
@@ -5494,14 +5314,14 @@ function openProfileEditor() {
   const val = id => $("#" + id).value.trim(), banner = $("#pfCropPrev"), zoom = $("#pfCropZoom");
   const socials = () => cleanSocials(Object.fromEntries(SOCIAL_DEFS.map(d => [d.key, val("pfSoc_" + d.key)])));
   const crop = bannerCropOf(p);
-  let accent = p.accent === "" ? "" : myAvatarAccent(), follow = p.pfaccentfollow !== false;
+  let accent = isHex6(p.accent) ? p.accent : "", follow = p.pfaccentfollow !== false;
 
   /* ---- the header, as it will look ---- */
   const shown = id => files[id] ? files[id].src : val(id);
-  const draft = () => ({ ...p, displayName: val("pfName") || myName, bio: val("pfBio"), location: val("pfLoc"), link: val("pfLink"), socials: socials(), photoURL: shown("pfPhoto"), bannerURL: shown("pfBanner"), accent, pfaccentfollow: follow, _preview: true, _mine: true });
+  const draft = () => ({ ...p, displayName: val("pfName") || myName, bio: val("pfBio"), location: val("pfLoc"), link: val("pfLink"), socials: socials(), photoURL: shown("pfPhoto"), bannerURL: shown("pfBanner"), accent, pfaccentfollow: follow, _mine: true });
   const paint = () => {
     const d = draft(), missing = profileCompleteness(d).missing;
-    wrap.querySelector(".pf-head .pf-avatar").outerHTML = avatarHTMLSwatch(d, d.displayName, "lg");
+    wrap.querySelector(".pf-head .pf-avatar").outerHTML = avatarHTML(d, d.displayName, "lg");
     wrap.querySelector(".pf-head .pf-meta").innerHTML = profileNameHTML(d, d.displayName, email);
     $("#pfMissing").textContent = missing.length ? `Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.` : "";
     const url = safeUrl(d.bannerURL), src = url || safeUrl(d.photoURL);
@@ -5511,7 +5331,6 @@ function openProfileEditor() {
     paintCrop();
   };
   const paintCrop = () => { const img = banner.firstElementChild; if (img && banner.dataset.own === "true") img.style.cssText = bannerCropCSS(crop); zoom.value = Math.round(crop.z * 100); };
-  const paintAccent = () => { syncAccentRing(wrap, "avatar", accent, !follow); paint(); paintBackgroundAvatars(draft()); };
 
   /* ---- moving the banner: it follows the finger exactly ---- */
   const move = (dx, dy, from) => {
@@ -5549,10 +5368,13 @@ function openProfileEditor() {
     return storageReady() ? uploadTo(`users/${myPathSeg()}/profile/${name}-${Date.now()}`, f.blob) : f.src;
   };
 
-  /* ---- colour behind the initials ---- */
-  wrap.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => { const c = b.dataset.setswatch.slice("avatar:".length); follow = c === "none"; accent = follow ? "" : c; paintAccent(); });
-  wireColourPicker(wrap, "avatar", c => { accent = c; follow = false; paintAccent(); });
-  wrap.querySelector("[data-setfollow]").onclick = () => { accent = myAppAccent(); follow = true; paintAccent(); };
+  /* ---- avatar accent ---- */
+  const setAccent = v => {
+    follow = v === "none" || v === "match"; accent = v === "none" ? "" : v === "match" ? accent || myAppAccent() : v;
+    const d = draft(); syncAccentRow(wrap, "avatar", avatarPick(d)); paint(); paintMyAvatars(d);
+  };
+  $("#pfSwatches").addEventListener("click", e => { const b = e.target.closest("[data-setswatch]"); if (b) setAccent(b.dataset.setswatch.slice("avatar:".length)); });
+  wireColourPicker(wrap, "avatar", setAccent);
 
   /* ---- closing and saving ---- */
   let saved = false, pressed = false, armed = "";
@@ -5580,7 +5402,6 @@ function openProfileEditor() {
       saved = true; toast("Profile saved."); close();
     } catch (err) { say(errText(err), true); }
   }); };
-  syncAccentRing(wrap, "avatar", accent, !follow);
   paint();
   if (matchMedia("(hover:hover)").matches) $("#pfName").focus({ preventScroll: true });
 }
@@ -5595,7 +5416,7 @@ function openProfileMenu() {
   const comp = profileCompleteness(myProfile);
   pop.innerHTML = `
     <div class="pm-head">
-      ${avatarHTMLSwatch(myProfile, myName || email, "md")}
+      ${avatarHTML(myProfile, myName || email, "md")}
       <div class="pm-who"><b class="pm-name">${esc(myName || email)}${verifiedTick(myProfile)}</b>
       <small class="pm-email">${esc(headSubline(email, myProfile))}</small>
       ${(!myProfile.profileCompleteDismissed && comp.pct < 100) ? `<div class="pm-comp">PROFILE ${comp.done}/6 — ${comp.pct}%</div>
@@ -5659,33 +5480,28 @@ function openSettingsPop(at) {
   const pop = document.createElement("div");
   pop.className = "expbox setpopbox";
   const p = myProfile || {};
-  const appCur = myAppAccent(), avCur = myAvatarAccent();
-  const avLocked = !!(isHex6(p.accent) && p.pfaccentfollow === false);
+  const appCur = myAppAccent().toLowerCase(), avCur = avatarPick(p);
   const np = notifyPrefsOf(p);
   const sp = mySprefs();
   const tgl = (key, title, desc, on) => `<div class="setrow"><div><div class="setrow-t">${esc(title)}</div><div class="setrow-d">${esc(desc)}</div></div><span class="setlink-wrap"><button type="button" class="setlink switch${on ? " on" : ""}" aria-label="${esc(title)}" data-settgl="${key}" aria-pressed="${on ? "true" : "false"}">${on ? "On" : "Off"}</button></span></div>`;
   pop.innerHTML = `
-    <div class="wn-head setpop-head"><div><div class="wn-kicker">Song Pool · Settings</div>
-      <div class="pm-head" style="margin-top:6px">
-        ${avatarHTMLSwatch(myProfile, myName || email, "md")}
-        <div class="pm-who"><b class="pm-name">Settings${verifiedTick(myProfile)}</b>
-        <small class="pm-email">${esc(headSubline(email, myProfile))}</small></div></div></div>
+    <div class="wn-head setpop-head"><h2>Settings</h2>
       <button type="button" class="small win-close" id="setPopClose" aria-label="Close settings">Close ✕</button></div>
     <div class="setpop-body">
       <div class="setsec">Appearance</div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours the whole site — nav, buttons, players, everything lime. Saves as you pick.</div></div>
-        <div data-setkind="app">${swatchRowHTML("app", appCur, false)}</div>
-        <div class="setnote" data-setnote="app">Now <b>${esc(appCur)}</b></div>
+        <div><div class="setrow-t">App accent</div><div class="setrow-d">Recolours buttons, links and the player. Saves as you pick.</div></div>
+        <div data-setkind="app">${swatchRowHTML("app", appCur)}</div>
+        <div class="setnote" data-setnote="app">${accentNote("app", appCur)}</div>
       </div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">Avatar accent</div><div class="setrow-d">Colour behind your initials (no picture uploaded). Follows the app by default — pick a colour and it locks to that forever until you re-link.</div></div>
-        <div data-setkind="avatar">${swatchRowHTML("avatar", avCur, avLocked)}</div>
-        <div class="setnote" data-setnote="avatar">${avLocked ? `Locked to <b>${esc(avCur)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(appCur)}</b>).`}</div>
+        <div class="setrow-face"><div><div class="setrow-t">Avatar accent</div><div class="setrow-d">The colour behind your initials, and the ring around your picture.</div></div>${avatarHTML(myProfile, myName || email, "md")}</div>
+        <div data-setkind="avatar">${swatchRowHTML("avatar", avCur)}</div>
+        <div class="setnote" data-setnote="avatar">${accentNote("avatar", avCur)}</div>
       </div>
       <div class="setsec">Typeface</div>
       <div class="setrow" style="display:block">
-        <div><div class="setrow-t">Font</div><div class="setrow-d">The whole site's type — headings, body and mono labels follow. Previewed live as you tap.</div></div>
+        <div><div class="setrow-t">Font</div><div class="setrow-d">Changes the whole app as you tap.</div></div>
         <div class="fontgrid">
           ${FONTS.map(f => `<button type="button" class="fontbtn${sp.font === f.key ? " on" : ""}" data-setfont="${f.key}" aria-pressed="${sp.font === f.key ? "true" : "false"}"><span class="fontbtn-prev" style="font-family:${f.stack}">Aa</span><span class="fontbtn-name" style="font-family:${f.stack}">${esc(f.label)}</span><span class="fontbtn-sample" style="font-family:${f.stack}">Song Pool · 123</span></button>`).join("")}
         </div>
@@ -5709,11 +5525,6 @@ function openSettingsPop(at) {
     </div>`;
   wrap.appendChild(pop);
   document.body.appendChild(wrap);
-  /* v30.8.16: seed the shared ring state from the freshly rendered rows, so
-     the first refreshAvNote / sync pass speaks from the same state the
-     markup was painted with. */
-  syncAccentRing(pop, "app", appCur, false);
-  syncAccentRing(pop, "avatar", avCur, avLocked);
   /* ---- popup lifecycle: Close button, Escape, backdrop tap (small
      movement only, like the post popup). Toggling any setting NEVER
      closes it and never navigates — the page underneath stays put. ---- */
@@ -5743,25 +5554,12 @@ function openSettingsPop(at) {
   /* ---- persistence helpers ---- */
   let saveTimer = null;
   let pendingPatch = null;
-  const persist = async (patch) => {
-    try {
-      await updateDoc(doc(db, "users", email), { ...patch, updatedAt: serverTimestamp() });
-      Object.assign(myProfile, patch);
-      /* v30.9.20: the profile write is the confirmation — only now is the
-         local cache allowed to agree with it. If the write failed, the
-         cache is rolled back to the profile's values so the next boot
-         never paints a pick that never saved. */
-      if (patch.appAccent !== undefined) applyAppAccent(patch.appAccent);
-      if (patch.sprefs !== undefined) applySprefs(patch.sprefs);
-      /* v30.8.15: post-write repaint — if the snapshot hasn't landed yet the
-         bubbles already show the pick; this keeps them honest after. */
-      applyAvAccent(pickAvState(patch));
-      return true;
-    } catch (err) {
-      toast(errText(err), true);
-      if (patch.appAccent !== undefined) applyAppAccent(isHex6(myProfile.appAccent) ? myProfile.appAccent : "#c8ff16");
-      if (patch.sprefs !== undefined) applySprefs(sprefsOf(myProfile));
-      return false;
+  const kept = { appAccent: myAppAccent(), accent: p.accent || "", pfaccentfollow: p.pfaccentfollow !== false }; /* what is really saved */
+  const persist = async patch => {
+    try { await updateDoc(doc(db, "users", email), { ...patch, updatedAt: serverTimestamp() }); Object.assign(kept, patch); }
+    catch (err) { /* it didn't save, so the screen goes back to what is */
+      toast(errText(err), true); applyAppAccent(kept.appAccent); applyAvAccent(kept);
+      if (pop.isConnected) { syncAccentRow(pop, "app", kept.appAccent.toLowerCase()); syncAccentRow(pop, "avatar", avatarPick(kept)); }
     }
   };
   const persistSoon = (patch) => {
@@ -5782,97 +5580,16 @@ function openSettingsPop(at) {
   const closeWithFlush = () => { flushPersist(); origClose(); };
   settingsPopCleanup = closeWithFlush;
   if (closeBtn) closeBtn.onclick = closeWithFlush;
-  const refreshAvNote = () => {
-    const note = pop.querySelector('[data-setnote="avatar"]'); if (!note) return;
-    /* v30.8.16: note + follow button read straight from the local ring
-       state the tap just wrote — same tick, no myProfile round-trip. */
-    const noneNow = ringState.none;
-    const lockedNow = ringState.locked;
-    const eff = ringState.none ? "" : (ringState.value || myAvatarAccent());
-    note.innerHTML = noneNow ? `No avatar accent — your initials bubble is plain dark. Pick a colour, or <b>Follow app</b> to re-link.` : (lockedNow ? `Locked to <b>${esc(eff)}</b> — app changes won't move it.` : `Following your app accent (<b>${esc(myAppAccent())}</b>).`);
-    const fb = pop.querySelector("[data-setfollow]");
-    if (fb) { fb.textContent = noneNow ? "None — tap to follow app" : (lockedNow ? "Locked — tap to follow app" : "Following app ✓"); fb.classList.toggle("on", !lockedNow && !noneNow); fb.setAttribute("aria-pressed", (!lockedNow && !noneNow) ? "true" : "false"); }
-    /* v30.8.15: repaint via the one entry point — pill paint included,
-       and the guard bug that froze following bubbles is gone. */
-    applyAvAccent({});
+  /* ---- the two accents ---- */
+  const setAccent = (kind, v) => {
+    const mine = myProfile || {}, patch = kind === "app" ? { appAccent: v } : v === "none" ? { accent: "", pfaccentfollow: true } : v === "match" ? { accent: isHex6(mine.accent) ? mine.accent : myAppAccent(), pfaccentfollow: true } : { accent: v, pfaccentfollow: false };
+    if (kind === "app") applyAppAccent(v);
+    applyAvAccent(patch); syncAccentRow(pop, kind, v); persistSoon(patch);
   };
-  /* v30.8.13: avatar accent REMOVED — clear to None (accent === ""). Store
-     pfaccentfollow true so the follow button stays honest; painters read
-     accent === "" as None regardless of the follow flag. */
-  const clearAvatarAccent = () => {
-    /* v30.8.16: ring state first — the tap's own tick moves ring, note,
-       follow button and bubbles; the write only confirms. */
-    syncAccentRing(pop, "avatar", "", false);
-    applyAvAccent({ accent: "", pfaccentfollow: true });
-    persistSoon({ accent: "", pfaccentfollow: true });
-    refreshAvNote();
-    toast("Avatar accent removed — none.");
-  };
-  /* ---- app accent (live preview, debounced save) ---- */
-  const pickApp = h => {
-    /* v30.8.16: ring state first — the app ring moves in the tap's tick,
-       then the following avatar (if any) paints from the same state. */
-    syncAccentRing(pop, "app", h, false);
-    applyAppAccent(h);
-    const note = pop.querySelector('[data-setnote="app"]'); if (note) note.innerHTML = `Now <b>${esc(h)}</b>`;
-    /* v30.8.15: a following avatar must move with the app accent the
-       instant you pick one — paint my bubbles too (locked picks re-assert
-       their lock here as well). */
-    applyAvAccent({ appAccent: h });
-    persistSoon({ appAccent: h });
-    refreshAvNote();
-    /* v30.8.10: if the avatar is locked, the app pick must NOT move it,
-       but bubbles painted with a stale inline colour still need the lock
-       re-asserted — refreshAvNote above already ran the repaint. */
-  };
-  wireColourPicker(pop, "app", pickApp);
-  /* ---- avatar accent: hand-pick locks it; the button re-links ---- */
-  const pickAvatar = h => {
-    /* v30.8.16: ring state first — ring, note, follow button and every
-       one of my bubbles move in the tap's tick; persistSoon only saves. */
-    syncAccentRing(pop, "avatar", h, true);
-    applyAvAccent({ accent: h, pfaccentfollow: false });
-    persistSoon({ accent: h, pfaccentfollow: false });
-    refreshAvNote();
-  };
-  wireColourPicker(pop, "avatar", pickAvatar);
-  pop.querySelectorAll("[data-setswatch]").forEach(b => b.onclick = () => {
-    /* v30.8.16: the tap writes ring state before anything else — pickApp /
-       pickAvatar / clearAvatarAccent then paint from that same state. */
-    const [kind, hex] = b.dataset.setswatch.split(":");
-    ringState.kind = kind;
-    ringState.value = hex === "none" ? "" : String(hex).toLowerCase();
-    ringState.none = ringState.value === "";
-    ringState.locked = kind === "avatar" && !ringState.none;
-    if (kind === "avatar" && hex === "none") { clearAvatarAccent(); return; }
-    if (kind === "app") pickApp(hex); else pickAvatar(hex);
-  });
-  const followBtn = pop.querySelector("[data-setfollow]");
-  if (followBtn) followBtn.onclick = async () => {
-    /* v30.8.16: state + paint FIRST, network second — the ring, note and
-       bubbles move in the tap's tick even on a slow connection; the await
-       below only confirms the save (and the toast still waits for it). */
-    const goFollow = myProfile && myProfile.pfaccentfollow === false;
-    const fromNone = !!(myProfile && myProfile.accent === "");
-    const acc = myAppAccent();
-    if (fromNone) {
-      syncAccentRing(pop, "avatar", acc, false);
-      applyAvAccent({ accent: acc, pfaccentfollow: true });
-    } else {
-      syncAccentRing(pop, "avatar", isHex6(myProfile && myProfile.accent) ? myProfile.accent : acc, goFollow ? false : true);
-      applyAvAccent({ pfaccentfollow: goFollow });
-    }
-    refreshAvNote();
-    try {
-      if (fromNone) {
-        await updateDoc(doc(db, "users", email), { accent: acc, pfaccentfollow: true, updatedAt: serverTimestamp() });
-      } else {
-        await updateDoc(doc(db, "users", email), { pfaccentfollow: goFollow, updatedAt: serverTimestamp() });
-      }
-      toast(goFollow ? "Avatar now follows your app accent." : "Avatar accent locked.");
-    } catch (err) { toast(errText(err), true); }
-    refreshAvNote();
-  };
+  for (const kind of ["app", "avatar"]) {
+    wireColourPicker(pop, kind, h => setAccent(kind, h));
+    pop.querySelector(`.swatches[data-kind="${kind}"]`).onclick = e => { const b = e.target.closest("[data-setswatch]"); if (b) setAccent(kind, b.dataset.setswatch.slice(kind.length + 1)); };
+  }
   /* ---- switches ----
      The screen changes first, then only that one setting is saved, so two quick taps (or two
      devices) can't undo each other. If the save fails, the switch goes back. */
@@ -5922,8 +5639,20 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.2.0";
+const APP_VERSION = "v31.2.1";
 const WHATS_NEW = [
+{
+  "version": "v31.2.1 - Project invites",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>You choose which projects you join.</b> Nobody can add you to one any more. You get an invite, and you accept or decline it on the Projects page or right in the chat.",
+    "<b>Every screen tidied.</b> Counts sit neatly by their icons, long names fit, popups match, and it all holds up in every font and colour.",
+    "<b>Match app accent works.</b> Your avatar takes your real app colour, with a ring around your picture, and everyone else sees it too.",
+    "<b>Chats keep going.</b> They used to stop showing new messages after the first hundred. Days are marked now, and older messages are one tap away.",
+    "<b>Taps land.</b> Lists used to redraw under your finger. Now only what's new changes.",
+    "<b>Also fixed:</b> songs starting silent on a new device, typing in your own colour code, and some profiles that wouldn't open."
+  ]
+},
 {
   "version": "v31.2.0 - Profiles and alerts",
   "date": "25 Dec 2026",
@@ -6529,8 +6258,7 @@ function openWhatsNew(markSeen = true) {
   const wrap = document.createElement("div");
   wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true");
   wrap.innerHTML = `<div class="expbox wn-box" role="document">
-    <div class="wn-head"><div><div class="wn-kicker">Song Pool · Patch notes</div>
-      <h2 style="margin:4px 0 0">What's New</h2></div>
+    <div class="wn-head"><h2>What's New</h2>
       <button type="button" class="small wn-close" id="wnClose" aria-label="Close">Close ✕</button></div>
     <div class="wn-body">
     ${WHATS_NEW.map(r => `<section class="wn-rel"><div class="wn-relhead"><span class="wn-badge">${esc(r.version)}</span><span class="wn-date">${esc(r.date)}</span></div>
@@ -6568,7 +6296,7 @@ function renderLayout() {
       <a class="brand" href="#/">${brand()}</a>
       <nav>
         <a href="#/" data-nav="feed">${ico("home")}<span>Feed</span><span class="navcount" id="navFeed" style="display:none">0</span></a>
-        <a href="#/projects" data-nav="projects">${ico("disc")}<span>Projects</span></a>
+        <a href="#/projects" data-nav="projects">${ico("disc")}<span>Projects</span><span class="navcount" id="navProjects" style="display:none">0</span></a>
         <a href="#/friends" data-nav="friends">${ico("people")}<span>Friends</span><span class="navcount" id="navFriends" style="display:none">0</span></a>
         <a href="#/messages" data-nav="messages">${ico("comment")}<span>Messages</span><span class="navcount" id="navMessages" style="display:none">0</span></a>
         <a href="#/notes" data-nav="notes">${ico("note")}<span>Notes</span></a>
@@ -6606,6 +6334,7 @@ function renderLayout() {
   bell("watch").then(stop => { if (stop) navUnsub.push(stop); });
   wireDmBadge();
   wireFeedBadge();
+  navUnsub.push(watchInvites());
   navUnsub.push(onSnapshot(query(collection(db, "friendRequests"), where("to", "==", email), where("status", "==", "pending")), snap => {
     const el = $("#navFriends"); if (!el) return;
     el.style.display = snap.empty ? "none" : ""; el.textContent = snap.size;
@@ -6756,6 +6485,7 @@ function onProjects(mode = "full") {
   }
   else if (p[0] !== "admin") paintProjectList();
   if (feed) paintFeed(); /* project cards learn whether they're mine to open */
+  if (repaintChat) repaintChat();
   const cnt = document.querySelector("[data-myprojects]"); if (cnt) cnt.textContent = projects.length; /* v31: profile opened before projects loaded */
 }
 /* v30.8 Batch 1: roles are owner > admin > editor > viewer.
@@ -6768,6 +6498,77 @@ const hasEditRole = (p, em = email) => ["owner", "admin", "editor"].includes(rol
 /* Team-management powers (invite/remove, change roles) are held by owner
    and admins only. */
 const hasManageRole = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
+
+/* ---------- project invites ----------
+   Nobody is put into a project. They're asked, and they're in once they say yes. The database rules hold to that too.
+   The invite waits at users/{them}/invites/{project}. The project lists who's been asked, and as what, in `invited`. */
+let invites = [];
+let repaintChat = null; /* set while a chat is open */
+const asRole = r => r === "admin" ? "an admin" : r === "viewer" ? "a viewer" : "an editor";
+const askedAs = (p, em) => (!isMember(p, em) && (p.invited || {})[em]) || "";
+const myInvites = () => invites.filter(i => !isBlockedFor(myProfile, i.from));
+const inviteRef = (em, pid) => doc(db, "users", em, "invites", pid);
+async function invite(p, em, role) {
+  const b = writeBatch(db), cover = String(p.coverURL || "");
+  b.update(doc(db, "projects", p.id), new FieldPath("invited", em), role);
+  b.set(inviteRef(em, p.id), { projectName: p.name, coverURL: /^https:/.test(cover) && cover.length <= 1000 ? cover : "", role, from: email, fromName: String(myName || "").slice(0, 100), createdAt: serverTimestamp() });
+  try { await b.commit(); }
+  catch (e) { throw e && e.code === "permission-denied" ? new Error("That didn't send. They may not be accepting invites from you.") : e; }
+}
+async function uninvite(p, em) {
+  const b = writeBatch(db);
+  b.update(doc(db, "projects", p.id), new FieldPath("invited", em), deleteField());
+  b.delete(inviteRef(em, p.id));
+  await b.commit();
+  bell("drop", em, "projects", { key: p.id });
+}
+const answering = new Set(); /* after a yes, until the project itself turns up */
+async function answerInvite(pid, yes) {
+  const i = invites.find(x => x.id === pid); if (!i || answering.has(pid)) return;
+  answering.add(pid);
+  const lists = !yes ? [] : i.role === "admin" ? ["members", "editors", "admins"] : i.role === "viewer" ? ["members"] : ["members", "editors"];
+  const b = writeBatch(db);
+  b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField(), ...lists.flatMap(l => [l, arrayUnion(email)]));
+  b.delete(inviteRef(email, pid));
+  try {
+    await b.commit();
+    bell("done", i.from, "projects", { key: pid });
+    if (!yes) { answering.delete(pid); return toast("Invite declined."); }
+    bell("again", i.from, "projects", { key: pid, postKind: "accepted", postTitle: i.projectName, link: "#/p/" + pid });
+    toast(`You're in “${i.projectName}”.`);
+  } catch (e) {
+    answering.delete(pid);
+    if (!["permission-denied", "not-found"].includes(e && e.code)) return toast(errText(e), true);
+    await deleteDoc(inviteRef(email, pid)).catch(() => {}); /* the project's gone, or they took it back */
+    bell("done", i.from, "projects", { key: pid });
+    toast(yes ? "That invite has ended." : "Invite declined.", yes);
+  }
+}
+document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-invite]"); if (b) run(b, () => answerInvite(b.dataset.invite, !!b.dataset.yes)); });
+const inviteActs = pid => `<span class="invite-acts"><button type="button" class="small hot" data-invite="${esc(pid)}" data-yes="1">Accept</button><button type="button" class="small" data-invite="${esc(pid)}">Decline</button></span>`;
+const invitesHTML = list => list.length ? `<div class="card flush invites"><h3>${list.length === 1 ? "Project invite" : `Project invites <small>${list.length}</small>`}</h3>${list.map(i => `<div class="row invite" data-key="${esc(i.id)}"><span class="invite-cover">${i.coverURL ? `<img src="${esc(i.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</span>
+    <div class="grow"><b>${esc(i.projectName)}</b><small><a href="${esc(profileHref(i.from))}">${esc(i.fromName || "Someone")}</a> invited you as ${asRole(i.role)}</small></div>${inviteActs(i.id)}</div>`).join("")}</div>` : "";
+function paintInvites() {
+  const mine = myInvites(), n = $("#navProjects"), el = $("#invites");
+  if (n) { n.style.display = mine.length ? "" : "none"; n.textContent = mine.length; }
+  if (el) repaint(el, invitesHTML(mine));
+}
+function watchInvites() {
+  invites = [];
+  return onSnapshot(collection(db, "users", email, "invites"), snap => {
+    invites = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => tsOf(b) - tsOf(a));
+    paintInvites();
+    const at = parts(); if (at[0] === "p" && at[1] && $("#view") && $("#view").dataset.pid !== at[1]) renderProject(at[1]); /* they opened the project's link */
+    if (repaintChat) repaintChat();
+  }, () => {});
+}
+/* A project sent in a chat. */
+function projectCardHTML(m, other) {
+  const p = projects.find(x => x.id === m.projectId), out = projectsLoaded && !p, mine = m.from === email;
+  const asked = out && !mine && myInvites().find(i => i.id === m.projectId);
+  return `<span class="bub-kind">Project</span>${out ? `<b class="projlink">${esc(m.projectName)}</b>` : `<a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a>`}${
+    asked ? `<small>Invited you as ${asRole(asked.role)}</small>${inviteActs(asked.id)}` : out && answering.has(m.projectId) ? "<small>Joining…</small>" : out ? "<small>You don't have access to this one</small>" : mine && p && askedAs(p, other) ? "<small>Waiting for them to accept</small>" : ""}`;
+}
 /* DM-share rights: only projects you own or admin may be sent as a card. */
 const canShareInDm = (p, em = email) => ["owner", "admin"].includes(roleOf(p, em));
 /* Land on your projects after leaving or deleting one. */
@@ -6780,6 +6581,7 @@ function renderHome() {
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
     <h1>Your projects</h1><p class="sub" id="homeStats">Albums, EPs, singles. Each one has its own team.</p>
+    <div id="invites"></div>
     <form id="np" class="inline">
       <input id="pname" maxlength="80" placeholder="Name a new project" aria-label="New project name" required>
       <button class="hot">+ Create project</button>
@@ -6796,6 +6598,7 @@ function renderHome() {
   }); };
   const mkEx = $("#mkExample");
   if (mkEx) mkEx.onclick = () => { $("#pname").value = "EXAMPLE"; $("#np").requestSubmit(); };
+  paintInvites();
   paintProjectList();
 }
 function paintProjectList() {
@@ -6805,7 +6608,7 @@ function paintProjectList() {
     const owned = projects.filter(p => p.owner === email).length;
     const mates = new Set(projects.flatMap(p => p.members || []).filter(m => m !== email)).size;
     if (projectsLoaded && projects.length) stats.textContent = `${projects.length} project${projects.length === 1 ? "" : "s"}, ${owned} yours. ${mates ? `${mates} teammate${mates === 1 ? "" : "s"}.` : "Invite someone from a project's Team card."}`;
-    const demo = $("#mkExample"); if (demo) demo.hidden = !projectsLoaded || projects.some(p => String(p.name).trim().toUpperCase() === "EXAMPLE");
+    const demo = $("#mkExample"); if (demo) demo.hidden = !projectsLoaded || projects.length > 2 || projects.some(p => String(p.name).trim().toUpperCase() === "EXAMPLE");
   }
   if (!projectsLoaded) { el.innerHTML = '<div class="empty">Loading…</div>'; return; }
   if (!projects.length) { el.innerHTML = '<div class="empty">No projects yet. Create your first one above.</div>'; return; }
@@ -6824,7 +6627,7 @@ function renderProject(id) {
   const view = $("#view");
   if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loading…</div>'; return; }
   const p = projects.find(x => x.id === id);
-  if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/projects">← All projects</a><div class="empty">Project not found, or you're not a member of it.</div>`; return; }
+  if (!p) { view.dataset.pid = ""; view.innerHTML = `<a class="back" href="#/projects">← All projects</a>${invitesHTML(myInvites().filter(i => i.id === id)) || `<div class="empty">${answering.has(id) ? "Joining…" : "Project not found, or you're not a member of it."}</div>`}`; return; }
   if (view.dataset.pid !== id || !$("#rows")) {
     pj = { id, tracks: [], proposals: [], songs: [], filter: "all", seeded: false };
     view.dataset.pid = id;
@@ -6840,7 +6643,7 @@ function renderProject(id) {
         <div class="pj-info"><div class="pj-kick"><span class="badge ${r}">${r}</span> ${esc(p.owner === email ? "Your project" : "Shared with you")}</div>
         <h1>${esc(p.name)}</h1>
         <div class="sub">Target <span id="targetWrap">${targetHTML(p, r)}</span></div>
-        <div class="pj-acts"><button type="button" class="hot" id="pjPlay" disabled>▶ Play</button>${canEdit ? '<button type="button" id="pjUpload">Upload MP3s</button>' : ""}</div></div>
+        <div class="pj-acts"><button type="button" class="hot" id="pjPlay" disabled>${spIco(SP_PLAY)} Play</button>${canEdit ? '<button type="button" id="pjUpload">Upload MP3s</button>' : ""}</div></div>
         <div class="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "falcon" : "pj-icon"}" aria-hidden="true" title="${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "Peregrine" : "Music"}">${String(p.name).trim().toUpperCase() === "PEREGRINE" ? "🦅" : "🎵"}</div>
         <div class="stamp" id="pjStamp">LOADING</div>
       </div>
@@ -6894,7 +6697,7 @@ function renderProject(id) {
   paintTeam(id);
   paintTracks(); paintStats(); paintChecklist(); paintSplitRules(); paintTray(); paintProjectSongs(); paintProjectCover(); wireTarget(p, r);
 }
-const COL_DEFAULTS = [40, 200, 150, 96, 58, 72, 68, 150, 190, 130, 56];
+const COL_DEFAULTS = [40, 190, 158, 96, 66, 82, 70, 142, 190, 128, 56];
 const COL_KEY = "sp-track-cols-v7"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
 function loadColWidths() {
   try { const v = JSON.parse(localStorage.getItem(COL_KEY) || "null"); return Array.isArray(v) && v.length === COL_DEFAULTS.length ? v : COL_DEFAULTS.slice(); }
@@ -6988,6 +6791,8 @@ function wireProject(p) {
           for (const d of deadSingles) { try { await deleteDoc(doc(db, "users", p.owner, "singles", d.id)); } catch (_) {} }
         } catch (_) {}
       }
+      const now = projects.find(x => x.id === id) || p;
+      await Promise.all(Object.keys(now.invited || {}).map(em => uninvite(now, em).catch(() => {})));
       await deleteDoc(doc(db, "projects", id));
       goProjectsDashboard(); toast("Project deleted.");
     }
@@ -7056,12 +6861,10 @@ function audioStripHTML(s, canEdit, focus = false) {
      goes to the shared bottom bar, like singles/posts. */
   const src = audioSrcOf(s);
   return `<div class="songfilerow${focus ? " focus" : ""}" data-songstrip="${esc(s.id)}" data-songfocus="${focus ? "1" : ""}">
-    <!-- v20: no cover thumb here anymore — the row stays slim (title · ▶ · file · actions) -->
-    <div class="grow" style="min-width:200px"><b>${esc(songLabel(s))}</b> ${src ? spPlayBtnHTML(src, songLabel(s), JSON.stringify({ q: "project", pid: (curProject() || {}).id || "", sid: s.id })) : ""} <small>${esc(s.fileName || "")} · ${esc(fmtSize(s.fileSize || 0))}</small>
-    ${canEdit ? `<div style="margin-top:7px;display:flex;gap:7px;flex-wrap:wrap">
-      <button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button>
-      <button type="button" class="small danger" data-song-del="${esc(s.id)}">Remove file</button></div>` : ""}
-    </div></div>`;
+    ${src ? spPlayBtnHTML(src, songLabel(s), JSON.stringify({ q: "project", pid: (curProject() || {}).id || "", sid: s.id })) : ""}
+    <div class="grow"><b>${esc(songLabel(s))}</b><small>${esc(fmtSize(s.fileSize || 0))} · ${esc(s.fileName || "")}</small></div>
+    ${canEdit ? `<span class="sf-acts"><button type="button" class="small" data-song-single="${esc(s.id)}">Publish as single</button><button type="button" class="small danger" data-song-del="${esc(s.id)}" aria-label="Remove file">Remove</button></span>` : ""}
+    </div>`;
 }
 async function setSongCoverFlow(songId, file) {
   /* v21: per-file covers removed from Song files — covers now live on the
@@ -7121,8 +6924,8 @@ function paintProjectSongs() {
   const focusId = pick !== "all" && pick !== "__none" ? (attachedList.find(s => s.trackId === pick) || {}).id : "";
   slot.innerHTML = `<div class="card flush" style="margin-top:16px"><h2>Song files <small>${pj.songs.length} attached</small></h2>
     <div style="display:flex;gap:9px;flex-wrap:wrap;align-items:center;margin-bottom:12px">
-      <label style="margin:0;text-transform:none;letter-spacing:0;font-size:13px;font-weight:600;color:var(--ink);display:flex;gap:8px;align-items:center">Show files for
-        <select id="songAttachTrack" style="min-width:190px" aria-label="Show files for track">${pj.tracks.length ? `<option value="all"${pick === "all" ? " selected" : ""}>All tracks + unlinked (${pj.songs.length})</option>${trackOpts}<option value="__none"${pick === "__none" ? " selected" : ""}>Unlinked only (${orphans.length})</option>` : '<option value="all">(no tracks yet)</option>'}</select>
+      <label class="files-for"><span>Show</span>
+        <select id="songAttachTrack" aria-label="Show files for track">${pj.tracks.length ? `<option value="all"${pick === "all" ? " selected" : ""}>All files (${pj.songs.length})</option>${trackOpts}<option value="__none"${pick === "__none" ? " selected" : ""}>Not on a track (${orphans.length})</option>` : '<option value="all">All files</option>'}</select>
       </label>
       ${canEdit ? `<button type="button" id="songUploadBtn" class="hot">Upload MP3s</button>
       <input type="file" id="songUploadFile" multiple accept="audio/mpeg,.mp3" style="display:none" aria-label="Song file (MP3)">
@@ -7468,7 +7271,7 @@ function paintStats() {
   document.querySelectorAll("#mKeepBar ~ b").forEach((b, i) => { b.style.left = ((i ? tHi : tLo) / (tHi + 2) * 100) + "%"; });
   let known = 0, est = 0; kept.forEach(r => { const s = secs(r.len); if (s == null) est++; else known += s; });
   set("mLen", (est ? "~" : "") + fmt(known + est*AVG));
-  set("mLenH", est ? `${est} without a length yet, estimated at 2:39 each` : "All lengths entered");
+  set("mLenH", est ? `${est} without a length yet, estimated at 2:39 each` : kept.length ? "All lengths entered" : "Nothing kept yet");
   set("mPool", pj.tracks.length);
   set("mPoolH", `${pj.tracks.filter(r => r.pick === "Maybe").length} maybe · ${pj.tracks.filter(r => r.pick === "Cut").length} cut`);
   set("mTodo", pj.tracks.filter(r => ['Not made','Being made','Not uploaded'].includes(r.s)).length);
@@ -7645,7 +7448,7 @@ function paintTray() {
     <h3>${showAll ? `Approval tray — ${list.length} waiting` : `Your suggestions — ${list.length} waiting on the owner`}</h3>
     <p class="note" style="margin-top:0">${showAll ? "Editors’ tracklist changes land here. Nothing changes in the pool until you approve." : "The owner sees these in their approval tray. The pool stays unchanged until they approve."}</p>
     ${list.map(pr => `<div class="prop">
-      <div><b>${esc(pr.summary || pr.type)}</b> <small style="color:var(--mute)">by ${esc(pr.byName || pr.by)} · ${pr.createdAt && pr.createdAt.toDate ? esc(pr.createdAt.toDate().toLocaleString()) : ""}</small></div>
+      <div><b>${esc(pr.summary || pr.type)}</b> <small style="color:var(--mute)">by ${esc(pr.byName || pr.by)} · ${esc(fmtWhen(pr.createdAt))}</small></div>
       ${pr.type !== "delete" && pr.data ? `<div class="diff">${propDiff(pr)}</div>` : ""}
       ${showAll ? `<div class="acts"><button class="small ok" data-approve="${esc(pr.id)}">Approve</button><button class="small danger" data-reject="${esc(pr.id)}">Reject</button></div>` : ""}
     </div>`).join("")}
@@ -7734,24 +7537,23 @@ function paintTeam(id) {
           <option value="viewer"${mr === "viewer" ? " selected" : ""}>Viewer</option>
         </select>`
       : `<span class="badge ${mr}">${mr}</span>`;
-    return `<div class="row">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b>${self ? ' <small>you</small>' : ""}${teamSublabel(m, teamProfiles) ? `<small class="team-handle">${esc(teamSublabel(m, teamProfiles))}</small>` : ""}</div>${roleCtl}
+    return `<div class="row" data-key="${esc(m)}">${avatarLink(m, teamProfiles)}<div class="grow"><b>${nameLink(m, teamProfiles)}</b><small class="team-handle">${esc([teamSublabel(m, teamProfiles), self ? "you" : ""].filter(Boolean).join(" · "))}</small></div>${roleCtl}
       ${canTouch ? `<button class="small danger" data-remove="${esc(m)}">Remove</button>` : ""}
       ${(self && r !== "owner" && isMember(p)) ? `<button class="small danger" data-leave="1">Leave</button>` : ""}</div>`;
   }).join("");
-  /* v24: preserve anything typed/picked if this card is repainted mid-edit
-     (e.g. a realtime projects snapshot). Without this, even a single repaint
-     would wipe the invite field under the cursor. */
-  const keepEmail = $("#inviteHandle") ? $("#inviteHandle").value : "";
-  const keepRole = $("#inviteRole") ? $("#inviteRole").value : "";
-  card.innerHTML = `<h3>Team <small>${(p.members||[]).length} member(s)</small></h3>${rows}
+  const asked = Object.keys(p.invited || {}).filter(em => askedAs(p, em));
+  const waiting = asked.map(em => `<div class="row" data-key="asked ${esc(em)}">${avatarLink(em, teamProfiles)}<div class="grow"><b>${nameLink(em, teamProfiles)}</b><small class="team-handle">Invited as ${asRole(p.invited[em])}</small></div>
+      ${canManage ? `<button class="small" data-uninvite="${esc(em)}">Cancel</button>` : '<span class="badge pending">Invited</span>'}</div>`).join("");
+  repaint(card, `<h3>Team <small>${(p.members || []).length} ${(p.members || []).length === 1 ? "member" : "members"}${asked.length ? `, ${asked.length} invited` : ""}</small></h3>${rows}${waiting}
     ${canManage ? `<form id="inviteF" class="inline" style="position:relative">
-      <span class="invite-pick"><input id="inviteHandle" type="text" placeholder="Teammate’s @handle…" aria-label="Invite by @handle" autocomplete="off" spellcheck="false"><span id="inviteSug" class="suggest invite-sug" style="display:none"></span></span>
-      <select id="inviteRole" style="flex:0 1 180px;min-width:140px" aria-label="Role">${r === "owner" ? '<option value="admin">Admin — editor + team + send in Messages</option>' : ""}<option value="editor">Editor — can suggest changes</option><option value="viewer">Viewer — can only look</option></select>
+      <span class="invite-pick"><input id="inviteHandle" type="text" placeholder="@handle" aria-label="Invite by @handle" autocomplete="off" spellcheck="false"><span id="inviteSug" class="suggest invite-sug" style="display:none"></span></span>
+      <select id="inviteRole" aria-label="Role"><option value="editor">Editor</option><option value="viewer">Viewer</option>${r === "owner" ? '<option value="admin">Admin</option>' : ""}</select>
       <button class="hot">Invite</button></form>
-      <p class="note">Invite by <b>@handle</b> — start typing theirs (e.g. <b>@henny</b>) and pick them from the list. Emails stay private and are never shown on the team. Admins can invite/remove members, change roles, and send this project or notes in <b>Messages</b>. Editors add/edit songs, but every change waits in the <b>approval tray</b> at the top of this page.</p>`
-    : `<p class="note">Only the owner or an admin can manage this team. Message them from Messages to ask for access.</p>`}`;
-  if (keepEmail) { const ie = $("#inviteHandle"); if (ie) ie.value = keepEmail; }
-  if (keepRole) { const ir = $("#inviteRole"); if (ir) ir.value = keepRole; }
+      <p class="note">Invite by <b>@handle</b>. They're in once they accept. Admins manage the team. Editors add and edit songs, and each change waits for approval at the top of this page. Viewers look and listen.</p>`
+    : `<p class="note">Only the owner or an admin can manage this team. Message them from Messages to ask for access.</p>`}`);
+  card.querySelectorAll("[data-uninvite]").forEach(b => b.onclick = () => run(b, async () => {
+    try { await uninvite(p, b.dataset.uninvite); toast("Invite cancelled."); } catch (err) { toast(errText(err), true); }
+  }));
   card.querySelectorAll("[data-rolesel]").forEach(sel => sel.onchange = () => run(sel, async () => {
     const m = sel.dataset.rolesel;
     const want = sel.value;
@@ -7760,7 +7562,7 @@ function paintTeam(id) {
     admins.delete(m); editors.delete(m);
     if (want === "admin") { admins.add(m); editors.add(m); }
     else if (want === "editor") { editors.add(m); }
-    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${displayLabel(m, teamProfiles)} is now ${want === "admin" ? "an admin" : want === "editor" ? "an editor" : "a viewer"}.`); }
+    try { await updateDoc(doc(db, "projects", p.id), { editors: [...editors], admins: [...admins] }); toast(`${displayLabel(m, teamProfiles)} is now ${asRole(want)}.`); }
     catch (err) { toast(errText(err), true); }
   }));
   /* v30.8.13: Leave — a non-owner member removes ONLY themselves from
@@ -7826,8 +7628,8 @@ function paintTeam(id) {
     });
   };
   if (hInp) {
-    hInp.addEventListener("input", () => { inviteResolved = ""; clearTimeout(inviteDeb); inviteDeb = setTimeout(renderInviteSug, 150); });
-    hInp.addEventListener("blur", () => setTimeout(() => { if (hSug) hSug.style.display = "none"; }, 200));
+    hInp.oninput = () => { inviteResolved = ""; clearTimeout(inviteDeb); inviteDeb = setTimeout(renderInviteSug, 150); };
+    hInp.onblur = () => setTimeout(() => { if (hSug) hSug.style.display = "none"; }, 200);
   }
   const f = $("#inviteF");
   if (f) f.onsubmit = ev => { ev.preventDefault(); run(f.querySelector("button"), async () => {
@@ -7839,15 +7641,10 @@ function paintTeam(id) {
     if (!em) return toast("No one with that @handle yet — check the spelling, or find them in Friends first.", true);
     if (isSelfDm(em)) return toast("That's you — you're already on this team.", true);
     if ((p.members||[]).some(x => String(x).toLowerCase() === em.toLowerCase())) return toast("Already on this team.");
-    const members = [...(p.members||[]), em];
-    const wantRole = $("#inviteRole").value;
-    const editors = (wantRole === "editor" || wantRole === "admin") ? [...new Set([...(p.editors||[]), em])] : (p.editors||[]);
-    const admins = wantRole === "admin" ? [...new Set([...(p.admins||[]), em])] : (p.admins||[]);
     try {
-      await updateDoc(doc(db, "projects", p.id), { members, editors, admins });
-      bell("again", lowerEm(em), "projects", { key: p.id, postTitle: p.name, link: "#/p/" + p.id });
-      const who = profOf(em, teamProfiles);
-      toast(`${(who && who.displayName) || handleOf(em, teamProfiles)} (${handleOf(em, teamProfiles)}) added to ${p.name} as ${wantRole}.`);
+      await invite(p, lowerEm(em), $("#inviteRole").value);
+      bell("again", lowerEm(em), "projects", { key: p.id, postKind: "invite", postTitle: p.name, link: "#/projects" });
+      toast(`Invite sent to ${displayLabel(em, teamProfiles)}. They're in once they accept.`);
       inviteResolved = ""; f.reset();
     }
     catch (err) { toast(errText(err), true); }
@@ -7906,10 +7703,10 @@ function renderFriends() {
   let profilesReady = loadProfiles().then(m => Object.assign(profiles, m));
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
-    el.innerHTML = myFriends.size ? [...myFriends].sort().map(em => `<div class="row">${avatarFor(em, profiles)}
-      <div class="grow"><b>${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}${socialsHTML(profiles[em] || {})}</div>
-      <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a><button type="button" class="small danger" data-unfriend="${esc(em)}">Unfriend</button></div>`).join("")
-      : '<div class="empty">No friends yet. Search for someone and send a request.</div>';
+    repaint(el, myFriends.size ? [...myFriends].sort().map(em => `<div class="row" data-key="${esc(em)}">${avatarFor(em, profiles)}
+      <div class="grow"><b>${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div>
+      <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a>${moreMenu("More about " + displayLabel(em, profiles), `<a href="${esc(profileHref(em))}">View profile</a><button type="button" class="danger" data-unfriend="${esc(em)}">Unfriend</button>`)}</div>`).join("")
+      : '<div class="empty">No friends yet. Search for someone and send a request.</div>');
     el.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = () => { if (confirmClick(b, unfriendAsk(b.dataset.unfriend))) run(b, () => unfriend(b.dataset.unfriend)); });
   };
   const paintIncoming = () => {
@@ -7917,11 +7714,11 @@ function renderFriends() {
     const inc = reqs.filter(r => r.to === email && r.status === "pending");
     const out = reqs.filter(r => r.from === email && r.status === "pending");
     $("#reqCount").textContent = inc.length ? `(${inc.length})` : "";
-    el.innerHTML = (inc.map(r => `<div class="row">${avatarFor(r.from, profiles)}
+    repaint(el, (inc.map(r => `<div class="row" data-key="${esc(r.from)}">${avatarFor(r.from, profiles)}
         <div class="grow"><b>${nameLink(r.from, profiles)}</b>${subLabel(r.from, profiles) ? `<small>${esc(subLabel(r.from, profiles))}</small>` : ""}</div>
         <button class="small ok" data-accept="${esc(r.from)}">Accept</button><button class="small" data-decline="${esc(r.from)}">Decline</button></div>`).join("")
-      + out.map(r => `<div class="row">${avatarFor(r.to, profiles)}<div class="grow"><b>${nameLink(r.to, profiles)}</b><small>request sent${subLabel(r.to, profiles) ? " · " + esc(subLabel(r.to, profiles)) : ""}</small></div><span class="badge pending">waiting</span></div>`).join(""))
-      || '<div class="empty">No requests waiting.</div>';
+      + out.map(r => `<div class="row" data-key="${esc(r.to)}">${avatarFor(r.to, profiles)}<div class="grow"><b>${nameLink(r.to, profiles)}</b>${subLabel(r.to, profiles) ? `<small>${esc(subLabel(r.to, profiles))}</small>` : ""}</div><span class="badge pending">Requested</span></div>`).join(""))
+      || '<div class="empty">No requests waiting.</div>');
     el.querySelectorAll("[data-accept]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept)));
     el.querySelectorAll("[data-decline]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       try { await updateDoc(doc(db, "friendRequests", friendReqId(email, b.dataset.decline)), { status: "declined" }); bell("done", b.dataset.decline, "friends", { key: "request" }); } catch (err) { toast(errText(err), true); }
@@ -7933,6 +7730,7 @@ function renderFriends() {
   }, () => {}));
   $("#searchF").onsubmit = async ev => { ev.preventDefault(); run(ev.target.querySelector("button"), async () => {
     const q = $("#q").value.trim().toLowerCase(); const out = $("#results");
+    clearTimeout(debounce); sugEl.style.display = "none";
     if (!q) return;
     out.innerHTML = '<div class="empty">Searching…</div>';
     let all = {};
@@ -7946,10 +7744,10 @@ function renderFriends() {
       const pendingIn = reqs.some(r => r.to === email && r.from === em && r.status === "pending");
       const btn = isFriend ? `<a href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a>`
         : pendingIn ? `<button class="small ok" data-accept2="${esc(em)}">Accept request</button>`
-        : pendingOut ? `<span class="badge pending">Request sent</span>`
+        : pendingOut ? `<span class="badge pending">Requested</span>`
         : `<button class="small hot" data-add="${esc(em)}">Add friend</button>`;
       return `<div class="row">${avatarHTML(u, u.displayName || em)}
-        <div class="grow"><b>${nameLink(em, profiles)}</b>${handleOf(em, profiles) ? `<small>${esc(handleOf(em, profiles))}</small>` : ""}</div><a class="button" href="${esc(profileHref(em))}"><button class="small">Profile</button></a>${btn}</div>`;
+        <div class="grow"><b>${nameLink(em, profiles)}</b>${handleOf(em, profiles) ? `<small>${esc(handleOf(em, profiles))}</small>` : ""}</div>${btn}</div>`;
     }).join("");
     out.querySelectorAll("[data-add]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       const other = b.dataset.add;
@@ -8056,7 +7854,7 @@ function renderFeed() {
         <div class="feed-scope" role="group" aria-label="Whose posts">${[["all", "Everyone"], ["following", "Following"]].map(([k, l]) => `<button type="button" data-fscope="${k}">${l}</button>`).join("")}</div>
         <div class="feed-kinds" role="group" aria-label="Kind of post">${FEED_KINDS.map(([k, l]) => `<button type="button" data-fkind="${k}">${l}</button>`).join("")}</div>
       </div>
-      <button type="button" class="hot" id="feedPlay" hidden>▶ Play these songs</button>
+      <button type="button" class="hot" id="feedPlay" hidden>${spIco(SP_PLAY)} Play these songs</button>
       <div class="feed-newwrap"><button type="button" class="hot" id="feedNew" hidden></button></div>
       <div id="feedList"></div>
       <div id="feedEnd" aria-live="polite"></div>
@@ -8272,6 +8070,7 @@ function postBodyText(p) {
   const nl = t.indexOf("\n"), first = (nl < 0 ? t : t.slice(0, nl)).trim();
   return first.slice(0, 120) === String(p.title).trim() ? (nl < 0 ? "" : t.slice(nl + 1).trim()) : t;
 }
+const moreMenu = (label, items) => `<details class="post-more"><summary aria-label="${esc(label)}" title="More">⋯</summary><div class="post-menu">${items}</div></details>`;
 function postMenuHTML(post, opts, pinned) {
   const id = esc(post.id), mine = lowerEm(post.authorEmail) === email, who = esc(lowerEm(post.authorEmail));
   return `<details class="post-more"><summary aria-label="More for this post" title="More">⋯</summary><div class="post-menu">
@@ -8566,19 +8365,22 @@ function renderPublicProfile(rawEmail) {
   const from = location.hash;
   (async () => {
     const read = (...path) => getDoc(doc(db, ...path)).then(d => d.exists() ? d.data() : null, () => null);
-    const [pr, friend, asked, followed] = await Promise.all([read("users", target), read("users", email, "friends", target), read("friendRequests", friendReqId(email, target)), read("users", email, "following", target)]);
+    const [saved, friend, asked, followed] = await Promise.all([read("users", target), read("users", email, "friends", target), read("friendRequests", friendReqId(email, target)), read("users", email, "following", target)]);
     if (location.hash !== from) return; /* they've already gone somewhere else */
+    /* Approved, but no profile saved yet (they haven't been back since joining). Still a real person: show what we know. */
+    const bare = !saved && !!(friend || allowlistRoles[target]), pr = saved || (bare ? { email: target } : null);
     if (!pr) {
       view.innerHTML = `${back}<div class="card flush"><h3>Profile not found</h3><p class="note">There's nobody here by that name yet. Try searching in Friends.</p><div class="pf-actions"><a class="button" href="#/friends"><button>Find friends</button></a></div></div>`;
       return;
     }
-    const nm = pr.displayName || headSubline(target, pr), blocked = isBlockedFor(myProfile, target), muted = isMutedFor(myProfile, target), again = () => { if (location.hash === from) renderPublicProfile(target); };
+    const nm = pr.displayName || displayLabel(target), blocked = isBlockedFor(myProfile, target), muted = isMutedFor(myProfile, target), again = () => { if (location.hash === from) renderPublicProfile(target); };
     const pending = asked && asked.status === "pending" ? asked.from : "";
     const [word, icon, act] = friend ? ["Friends", "usercheck", "unfriend"] : pending === email ? ["Requested", "usercheck", "cancel"] : pending ? ["Accept", "useradd", "accept"] : ["Add friend", "useradd", "add"];
     view.innerHTML = `
       <div class="card flush rise">
         ${profileTopHTML(pr, nm, target)}
         ${profileFactsHTML(pr)}
+        ${bare ? '<p class="note pf-missing">They haven\'t set up their profile yet.</p>' : ""}
         ${followLineHTML()}
         <div class="pf-actions">
           ${blocked ? blockedBtnHTML(target, true) : `${followBtnHTML(!!followed, target)}<a class="button" href="#/messages/${encodeURIComponent(target)}"><button>Message</button></a>
@@ -8586,7 +8388,7 @@ function renderPublicProfile(rawEmail) {
           <details class="post-more"><summary aria-label="More" title="More">⋯</summary><div class="post-menu">
             <button type="button" id="pfCopy">Copy profile link</button>
             ${blocked ? "" : mutedBtnHTML(target, muted) + blockedBtnHTML(target, false)}
-            ${access === "admin" ? `<button type="button" id="ppVerify">${pr.verified ? "Remove the tick" : "Give the tick"}</button>` : ""}</div></details>
+            ${access === "admin" && !bare ? `<button type="button" id="ppVerify">${pr.verified ? "Remove the tick" : "Give the tick"}</button>` : ""}</div></details>
         </div>
         ${blocked ? `<p class="note pf-missing">You blocked them. You can't see each other's posts or message each other.</p>` : muted ? `<p class="note pf-missing">You muted them. Their posts and comments are hidden, and you won't get their alerts.</p>` : ""}
         ${profileSectionsHTML(target, false)}
@@ -8625,6 +8427,18 @@ function renderPublicProfile(rawEmail) {
 /* ---------- MESSAGES: DMs + send projects ---------- */
 function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
+/* One message. The time shows once per burst, and the day once per day. */
+function bubbleHTML(m, before, after, other) {
+  const at = tsMsAny(m.createdAt), was = before ? tsMsAny(before.createdAt) : 0, next = after ? tsMsAny(after.createdAt) : 0;
+  const newDay = at && (!was || dayName(at) !== dayName(was)), last = !after || after.from !== m.from || next - at > 3e5;
+  const src = m.type === "file" ? fileSrcOf(m) : "", cap = t => t ? `<div class="chat-cap">${esc(t)}</div>` : "";
+  const body = m.type === "project" ? projectCardHTML(m, other)
+    : m.type === "note" ? `<span class="bub-kind">Note</span><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${cap(m.notePreview)}`
+    : src && m.isImage ? `<img class="chat-img" src="${esc(src)}" alt="${esc(m.fileName || "image")}">${cap(m.text)}`
+    : src ? `<a class="chat-file" href="${esc(src)}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">${ico("clip")}<span>${esc(m.fileName || "file")}<small>${fmtSize(m.fileSize || 0)}</small></span></a>${cap(m.text)}`
+    : esc(m.text);
+  return `${newDay ? `<div class="chat-day">${esc(dayName(at))}</div>` : ""}<div class="bubble ${m.from === email ? "me" : "them"}${last ? " last" : ""}" data-m="${esc(m.id)}" data-key="${esc(m.id)}">${body}</div>${last && at ? `<time class="bub-time ${m.from === email ? "me" : "them"}">${esc(timeOfDay(at))}</time>` : ""}`;
+}
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
     <h1>Messages</h1>
@@ -8636,7 +8450,7 @@ function renderMessages(openWith = null) {
           <div id="dmSuggest" class="suggest" style="display:none"></div>
           </div>
       </div>
-      <div class="chatbox" id="chatbox"><div class="empty" style="padding:24px">Pick a conversation on the left,<br>or open a chat with someone.</div></div>
+      <div class="chatbox" id="chatbox"><div class="empty chat-none">Pick a conversation to read it here.</div></div>
     </div>`;
   let chatFor = null; /* v31: who the open chat box was built for */
   let threads = [], active = openWith && !isSelfDm(openWith) ? String(openWith).toLowerCase() : null, profiles = {};
@@ -8644,13 +8458,13 @@ function renderMessages(openWith = null) {
   const paintThreads = () => {
     repaintThreads = paintThreads;
     const el = $("#threads"); if (!el) return;
-    el.innerHTML = threads.length ? threads.map(t => {
+    repaint(el, threads.length ? threads.map(t => {
       const parts = t.participants || [];
       const other = parts.find(x => dmKey(x) !== dmKey(email)) || parts[0] || "";
       const isSelfRow = dmKey(other) === dmKey(email);
       const pr = profOf(other, profiles);
       const title = isSelfRow ? "You (old self-chat)" : dmTitle(other, profiles);
-      const sub = (isSelfRow ? "Delete this to clear it" : handleOf(other, profiles)) + (t.lastMessage ? " · " + String(t.lastMessage).slice(0, 40) : "");
+      const sub = isSelfRow ? "Delete this to clear it" : t.lastMessage ? String(t.lastMessage).replace(/^📁 /, "Project: ").replace(/^📝 /, "Note: ").slice(0, 80) : handleOf(other, profiles);
       /* v10: chat button opens the thread; the small avatar+name link beside
          it opens their public profile (a link can't nest inside a button). */
       /* v30.8.12: photo + display name lead the row; @handle and the last
@@ -8659,8 +8473,8 @@ function renderMessages(openWith = null) {
       /* v30.9.28: typing bubble in the row + green online dot (presence). */
       const typingRow = !isSelfRow && typingOn(t, other);
       const sub2 = typingRow ? `<small class="typing-inline">${typingDotsHTML()} typing…</small>` : sub ? `<small>${esc(sub)}</small>` : "";
-      return `<div class="threadrow${unreadRow ? " unread" : ""}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
-    }).join("") : '<div class="empty">No conversations yet.</div>';
+      return `<div class="threadrow${unreadRow ? " unread" : ""}" data-key="${esc(other)}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
+    }).join("") : '<div class="empty">No conversations yet.</div>');
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
   };
@@ -8721,11 +8535,11 @@ function renderMessages(openWith = null) {
     const keepText = chatFor === active && $("#chatTxt") ? $("#chatTxt").value : "";
     chatFor = active;
     /* Batch 1: only projects you own or admin can be sent in DMs. */
-    const mine = projects.filter(p => canShareInDm(p));
     const otherName = displayLabel(active, profiles);
     const isBlockedChat = isBlockedFor(myProfile, active);
     box.innerHTML = `
-      <div style="padding:12px 14px;border-bottom:1px solid var(--line);display:flex;gap:10px;align-items:center">${avatarLink(active, profiles)}<div style="min-width:0"><b>${nameLink(active, profiles)}${presenceDotHTML(profiles[active] || {})}</b> <small style="color:var(--mute);font-family:var(--mono)">${esc(handleOf(active, profiles))}</small><small data-chat-presence style="display:block;color:var(--mute);font-size:11px">${isBlockedChat ? "🚫 Blocked — messaging is off" : (isOnlineProfile(profiles[active] || {}) ? "Online now" : "")}</small></div><span style="margin-left:auto;display:flex;gap:8px;align-items:center"><a class="small" href="${esc(profileHref(active))}" style="text-decoration:none"><button class="small" type="button">Profile</button></a><button type="button" class="small danger" id="delChatBtn" title="Delete this conversation (for you only)">Delete</button></span></div>
+      <div class="chat-head">${avatarLink(active, profiles)}<div class="grow"><b>${nameLink(active, profiles)}${presenceDotHTML(profiles[active] || {})}</b><small data-chat-presence>${esc([handleOf(active, profiles), isBlockedChat ? "blocked, so messaging is off" : isOnlineProfile(profiles[active] || {}) ? "online now" : ""].filter(Boolean).join(" · "))}</small></div>
+        ${moreMenu("More about this chat", `<a href="${esc(profileHref(active))}">View profile</a><button type="button" class="danger" id="delChatBtn" title="Only removes it for you">Delete conversation</button>`)}</div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
       <div id="chatTyping" class="chat-typing" style="display:none"></div>
       <div id="dmConfirm" class="dm-confirm" style="display:none"></div>
@@ -8743,30 +8557,36 @@ function renderMessages(openWith = null) {
       </form>`;
     if (keepText) $("#chatTxt").value = keepText;
     if (chatUnsub) { chatUnsub(); chatUnsub = null; }
-    chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "asc"), limit(100)), snap => {
-      const el = $("#msgs"); if (!el) return;
-      const msgs = snap.docs.map(d => d.data());
-      const stamp = m => `${nameLink(m.from, profiles)} · ${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}`;
-      el.innerHTML = msgs.length ? msgs.map(m => {
-        const cls = `bubble ${m.from === email ? "me" : "them"}`;
-        if (m.type === "project") return `<div class="${cls}">📁 sent a project<br><a class="projlink" href="#/p/${esc(m.projectId)}">${esc(m.projectName)}</a><small>${stamp(m)}</small></div>`;
-        if (m.type === "note") return `<div class="${cls}">shared a note<br><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${m.notePreview ? `<div class="chat-cap">${esc(m.notePreview)}</div>` : ""}<small>${stamp(m)}</small></div>`;
-        if (m.type === "file" && fileSrcOf(m)) {
-          const inner = m.isImage
-            ? `<img class="chat-img" src="${esc(fileSrcOf(m))}" alt="${esc(m.fileName || "image")}">`
-            : `<a class="chat-file" href="${esc(fileSrcOf(m))}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">⬇ ${esc(m.fileName || "file")}<small>${esc(m.fileType || "")} · ${fmtSize(m.fileSize || 0)}</small></a>`;
-          return `<div class="${cls}">${inner}${m.text ? `<div class="chat-cap">${esc(m.text)}</div>` : ""}<small>${stamp(m)}</small></div>`;
-        }
-        return `<div class="${cls}">${esc(m.text)}<small>${m.createdAt && m.createdAt.toDate ? esc(m.createdAt.toDate().toLocaleString()) : ""}</small></div>`;
-      }).join("")
-        : '<div class="empty">No messages yet — say hi below.</div>';
-      el.scrollTop = el.scrollHeight;
-      /* v30.8.20: a message landing while this chat is open is read by
-         definition — stamp it (Firestore-backed) so it can't light the
-         badge on another device. */
-      const newest = msgs.reduce((mx, m) => { const t = m.createdAt && m.createdAt.toMillis ? m.createdAt.toMillis() : 0; return t > mx ? t : mx; }, 0);
-      if (newest) markDmRead(active, newest);
-    }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+    /* The newest messages first, turned the right way round. Asking for them oldest first
+       stopped every chat dead at its hundredth message. */
+    let asked = 100, first = true, newest = "", msgs = null;
+    const paintMsgs = () => {
+        const el = $("#msgs"), other = active; if (!el || !msgs) return;
+        const last = msgs[msgs.length - 1];
+        /* At the end, stay at the end. Reading back, hold on to the message at the top of the view. */
+        const follow = first || el.scrollHeight - el.scrollTop - el.clientHeight < 80 || !!(newest && last && last.id !== newest && last.from === email);
+        const topOf = b => b.getBoundingClientRect().top, seen = follow ? null : [...el.querySelectorAll("[data-m]")].find(b => b.getBoundingClientRect().bottom > topOf(el)), at = seen ? topOf(seen) : 0;
+        repaint(el, (msgs.length >= asked ? '<button type="button" class="small chat-older" id="chatOlder" data-key="older">Show earlier messages</button>' : "") + (msgs.length ? msgs.map((m, i) => bubbleHTML(m, msgs[i - 1], msgs[i + 1], other)).join("") : '<div class="empty">No messages yet. Say hi below.</div>'));
+        const held = seen && el.querySelector(`[data-m="${CSS.escape(seen.dataset.m)}"]`);
+        if (follow) el.scrollTop = el.scrollHeight; else if (held) el.scrollTop += topOf(held) - at;
+        first = false; newest = last ? last.id : "";
+        const more = $("#chatOlder"); if (more) more.onclick = () => { more.disabled = true; asked += 100; listen(); };
+    };
+    repaintChat = paintMsgs;
+    const listen = () => {
+      if (chatUnsub) chatUnsub();
+      newest = "";
+      chatUnsub = onSnapshot(query(collection(db, "dms", id, "messages"), orderBy("createdAt", "desc"), limit(asked)), snap => {
+        msgs = snap.docs.map(d => ({ ...d.data(), id: d.id })).reverse();
+        paintMsgs();
+        /* v30.8.20: a message landing while this chat is open is read by
+           definition — stamp it (Firestore-backed) so it can't light the
+           badge on another device. */
+        const upTo = msgs.reduce((mx, m) => Math.max(mx, tsMsAny(m.createdAt) || 0), 0);
+        if (upTo) markDmRead(active, upTo);
+      }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+    };
+    listen();
     /* v30.9.28: live typing bubble + presence line for the open chat.
        Typing writes are throttled (every 2.5s while composing, cleared on
        send/blur); the peer's stamps expire after 6s server-side. */
@@ -8825,11 +8645,11 @@ function renderMessages(openWith = null) {
       : "private";
     const renderShareMenu = () => {
       const parts = [];
-      parts.push(`<div class="sharedd-group">📁 Projects</div>`);
+      parts.push(`<div class="sharedd-group">Projects</div>`);
+      const mine = projects.filter(p => canShareInDm(p)); /* asked each time: a chat can open before the projects have loaded */
       if (mine.length) mine.forEach(p => {
         const member = isMember(p, active);
-        const mineRole = roleOf(p);
-        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}"><span>📁</span><span class="grow"><b>${esc(p.name)}</b><small>${mineRole === "owner" ? "yours — owner" : "yours — admin"}${member ? ` · ${handleOf(active, profiles)} already has access` : ` · sends as editor`}</small></span></button>`);
+        parts.push(`<button type="button" class="sharedd-item" role="option" data-share-proj="${esc(p.id)}">${ico("disc")}<span class="grow"><b>${esc(p.name)}</b><small>${member ? "Already has access" : askedAs(p, active) ? "Invited, not answered yet" : "Invites them as an editor"}</small></span></button>`);
       });
       else parts.push(`<div class="sharedd-empty">No projects you own or admin yet — create one from Projects first.</div>`);
       parts.push(`<div class="sharedd-group">Notes</div>`);
@@ -8851,14 +8671,10 @@ function renderMessages(openWith = null) {
       shareMenu.querySelectorAll("[data-share-proj]").forEach(b => b.onclick = () => run(b, async () => {
         const proj = projects.find(p => p.id === b.dataset.shareProj); if (!proj) return;
         if (!canShareInDm(proj)) { toast("You can only send projects you own or admin.", true); return; }
-        const already30928 = isMember(proj, active);
-        askDmConfirm("📁 Send project", proj.name, already30928 ? `To ${otherName} (${handleOf(active, profiles)}) — they already have access. This sends the project card only.` : `To ${otherName} (${handleOf(active, profiles)}) — they will be added to “${proj.name}” as an editor.`, async () => {
-          if (!isMember(proj, active) && canShareInDm(proj)) {
-            const members = [...(proj.members || []), active];
-            const editors = [...new Set([...(proj.editors || []), active])];
-            await updateDoc(doc(db, "projects", proj.id), { members, editors });
-          }
-          await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: `Shared “${proj.name}” with you as editor.` });
+        const already30928 = isMember(proj, active), asked = askedAs(proj, active);
+        askDmConfirm("Send project", proj.name, already30928 ? `To ${otherName} (${handleOf(active, profiles)}) — they already have access. This sends the project card only.` : `To ${otherName} (${handleOf(active, profiles)}). They can join as ${asRole(asked || "editor")} once they accept.`, async () => {
+          if (!already30928 && !asked) await invite(proj, active, "editor");
+          await sendDm(id, { type: "project", projectId: proj.id, projectName: proj.name, text: already30928 ? `Shared “${proj.name}” with you.` : `Invited you to “${proj.name}”.` });
           setShareOpen(false);
           toast(`“${proj.name}” sent to ${otherName}.`);
         });
@@ -8938,10 +8754,10 @@ function renderMessages(openWith = null) {
     unhideDm(active);
     const dmRef = doc(db, "dms", id);
     const batch = writeBatch(db);
-    const last = msg.type === "project" ? "📁 " + msg.projectName
+    const last = msg.type === "project" ? "Project: " + msg.projectName
       : msg.type === "file" ? "📎 " + (msg.fileName || "file")
       : msg.text;
-    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "note" ? "📝 " + (msg.noteTitle || "note") : last, updatedAt: serverTimestamp() }, { merge: true });
+    batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "note" ? "Note: " + (msg.noteTitle || "untitled") : last, updatedAt: serverTimestamp() }, { merge: true });
     const mref = doc(collection(db, "dms", id, "messages"));
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
     try { await batch.commit(); }
@@ -9039,12 +8855,12 @@ function renderNotes(openId = null) {
       <div>
         <div class="inline" style="margin:0 0 6px">
           <input id="noteSearch" type="search" placeholder="Search notes" aria-label="Search notes">
-          <select id="noteCatF" aria-label="Filter by category" style="flex:0 1 150px;min-width:120px">
+          <select id="noteCatF" aria-label="Filter by category" style="flex:none;width:auto;max-width:56%">
             <option value="">All categories</option>${NOTE_CATEGORIES.map(c => `<option>${c}</option>`).join("")}
           </select>
         </div>
         <div class="tabs" id="noteTabs" style="margin-top:4px">
-          <button data-t="all" class="on">All I can see</button><button data-t="pinned">Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared with me</button><button data-t="drafts">Drafts</button>
+          <button data-t="all" class="on">All</button><button data-t="pinned">Pinned</button><button data-t="mine">Mine</button><button data-t="public">Public</button><button data-t="shared">Shared</button><button data-t="drafts">Drafts</button>
         </div>
         <div id="noteList"><div class="empty">Loading notes…</div></div>
       </div>
@@ -9338,7 +9154,7 @@ function renderNotes(openId = null) {
       if (!/^\S+@\S+\.\S+$/.test(target)) return setMsg("That doesn't look like an email yet \u2014 pick a person or type a full email.");
       if (target === email) return setMsg("That's you \u2014 this note is already yours.");
       setMsg("");
-      const ok = await setNoteSharing(n.id, { visibility: "shared", sharedWith: target }, `Shared with ${handleOf(target, noteProfiles)}. They'll see it under "Shared with me".`);
+      const ok = await setNoteSharing(n.id, { visibility: "shared", sharedWith: target }, `Shared with ${handleOf(target, noteProfiles)}. They'll see it under "Shared".`);
       if (!ok) setMsg("Couldn't save the share. Check your connection and try again.");
       closeSharePanel(n.id);
     };
@@ -9415,7 +9231,7 @@ function renderNotes(openId = null) {
     const listEl = document.createElement("div"); listEl.dataset.clist = noteId; wrap.prepend(listEl);
     const unsub = onSnapshot(query(collection(db, "notes", noteId, "comments"), orderBy("createdAt", "asc")), snap => {
       const items = snap.docs.map(d => d.data());
-      listEl.innerHTML = items.length ? items.map(c => `<div class="comment"><b>${esc(c.authorName || c.authorEmail)}</b> <small>${c.createdAt && c.createdAt.toDate ? esc(c.createdAt.toDate().toLocaleString()) : ""}</small><br>${esc(c.text)}</div>`).join("") : '<div class="empty">No comments yet — be the first.</div>';
+      listEl.innerHTML = items.length ? items.map(c => `<div class="comment"><b>${esc(c.authorName || c.authorEmail)}</b> <small>${esc(fmtWhen(c.createdAt))}</small><br>${esc(c.text)}</div>`).join("") : '<div class="empty">No comments yet — be the first.</div>';
       const f = wrap.querySelector("form[data-cform]");
       if (f && !f.dataset.wired) { f.dataset.wired = "1"; f.onsubmit = ev => { ev.preventDefault(); const inp = f.querySelector("input"); run(f.querySelector("button"), async () => {
         const text = inp.value.trim(), note = noteById2(noteId) || {}, owner = lowerEm(note.ownerEmail);
@@ -9438,8 +9254,8 @@ function renderAdmin() {
     <h1>Admin</h1><p class="sub">Who is allowed in</p>
     <div class="tabs" id="adminTabs">
       <button type="button" data-atab="people" class="on">People</button>
-      <button type="button" data-atab="verify">Verify accounts</button>
-      <button type="button" data-atab="ban">Ban panel</button>
+      <button type="button" data-atab="verify">Ticks</button>
+      <button type="button" data-atab="ban">Bans and tags</button>
     </div>
     <div id="adminPeople">
     <div class="grid2">
@@ -9452,12 +9268,12 @@ function renderAdmin() {
     <p class="note">Only people on this list can see anything. Removing someone doesn't delete their projects, it just locks them out. Your own account can't be removed or demoted.</p>
     </div>
     <div id="adminVerify" style="display:none">
-      <div class="card flush"><h3>Verify accounts <small>admins only — the blue tick</small></h3>
-        <p class="note" style="margin-top:0">Search by display name or email, then hit <b>Verify</b>. Verified accounts show a blue tick beside their name everywhere. Only admins can grant or remove it — a regular member can't tick themselves, and the rules enforce that even if someone tampers with the app. As an admin you <b>can</b> verify your own account too.</p>
-        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Display name or email…" aria-label="Search accounts to verify"><button class="hot">Search</button></form>
-        <div id="vresults"><div class="empty">Search above — try part of a name or an email.</div></div>
+      <div class="card flush"><h3>Give a tick</h3>
+        <p class="note" style="margin-top:0">It shows next to their name everywhere. Only admins can give or remove one.</p>
+        <form id="verifyF" class="inline" style="margin-top:0"><input id="vq" placeholder="Name or email" aria-label="Search for someone to give a tick"><button class="hot">Search</button></form>
+        <div id="vresults"></div>
       </div>
-      <div class="card"><h3>Verified accounts</h3><div id="vlist"><div class="empty">Loading…</div></div></div>
+      <div class="card"><h3>People with a tick</h3><div id="vlist"><div class="empty">Loading…</div></div></div>
     </div>
     <div id="adminBan" style="display:none"><div id="admBanPanel"><div class="empty">Loading…</div></div></div>`;
   $("#adminTabs").onclick = ev => {
@@ -9478,15 +9294,16 @@ function renderAdmin() {
     const items = snap.docs.map(d => ({ ...d.data(), email: d.id })).sort((a,b) => a.email.localeCompare(b.email));
     asks = Object.fromEntries(items.map(r => [r.email, r]));
     $("#rc").textContent = items.length ? `(${items.length})` : "";
-    reqEl.innerHTML = items.length ? items.map(r => `<div class="row"><div class="grow"><b>${esc(r.email)}</b>${r.name || r.handle ? `<small>${esc(r.name || "")}${r.handle ? " @" + esc(normHandle(r.handle)) : ""}</small>` : ""}</div>
-      <button class="small ok" data-act="approve" data-email="${esc(r.email)}">Approve</button><button class="small" data-act="dismiss" data-email="${esc(r.email)}">Dismiss</button></div>`).join("") : '<div class="empty">No one waiting.</div>';
+    repaint(reqEl, items.length ? items.map(r => `<div class="row" data-key="${esc(r.email)}"><div class="grow"><b>${esc(r.email)}</b>${r.name || r.handle ? `<small>${esc(r.name || "")}${r.handle ? " @" + esc(normHandle(r.handle)) : ""}</small>` : ""}</div>
+      <button class="small ok" data-act="approve" data-email="${esc(r.email)}">Approve</button><button class="small" data-act="dismiss" data-email="${esc(r.email)}">Dismiss</button></div>`).join("") : '<div class="empty">No one waiting.</div>');
   }, e => { reqEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
   routeSubs.push(onSnapshot(collection(db, "allowlist"), snap => {
     allowed = snap.docs.map(d => d.data()).sort((a,b) => a.email.localeCompare(b.email));
-    allowEl.innerHTML = allowed.map(a => { const self = a.email === email; return `<div class="row">
+    repaint(allowEl, allowed.map(a => { const self = a.email === email; return `<div class="row admin-row" data-key="${esc(a.email)}">
       <div class="grow"><b>${esc(a.email)}</b>${a.addedBy && a.addedBy !== a.email ? `<small>added by ${esc(a.addedBy)}</small>` : ""}</div>
       <span class="badge ${a.role}">${esc(a.role)}</span>
-      ${self ? "" : `<button class="small" data-act="role" data-email="${esc(a.email)}" data-role="${a.role === "admin" ? "member" : "admin"}">${a.role === "admin" ? "Make member" : "Make admin"}</button><button class="small danger" data-act="ban" data-email="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button><button class="small" data-act="remove" data-email="${esc(a.email)}">Remove</button>`}${a.banned ? '<span class="badge banned">banned</span>' : ""}</div>`; }).join("") || '<div class="empty">Nobody yet.</div>';
+      ${self ? "" : `<button class="small" data-act="role" data-email="${esc(a.email)}" data-role="${a.role === "admin" ? "member" : "admin"}">${a.role === "admin" ? "Make member" : "Make admin"}</button><button class="small danger" data-act="ban" data-email="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button><button class="small" data-act="remove" data-email="${esc(a.email)}">Remove</button>`}${a.banned ? '<span class="badge banned">banned</span>' : ""}</div>`; }).join("") || '<div class="empty">Nobody yet.</div>');
+    renderBanPanel();
   }, e => { allowEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
   reqEl.onclick = async ev => { const b = ev.target.closest("button[data-act]"); if (!b) return;
     try { if (b.dataset.act === "approve") { await approve(b.dataset.email); toast(`${b.dataset.email} approved.`); } else await deleteDoc(doc(db, "access_requests", b.dataset.email)); }
@@ -9495,7 +9312,7 @@ function renderAdmin() {
     try {
       if (b.dataset.act === "role") await updateDoc(doc(db, "allowlist", b.dataset.email), { role: b.dataset.role });
       else if (b.dataset.act === "remove") { if (!confirmClick(b)) return; await deleteDoc(doc(db, "allowlist", b.dataset.email)); toast(`${b.dataset.email} removed.`); }
-      else if (b.dataset.act === "ban") { const cur = allowed.find(x => x.email === b.dataset.email); const on = !(cur && cur.banned === true); await updateDoc(doc(db, "allowlist", b.dataset.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? `${b.dataset.email} banned.` : `${b.dataset.email} unbanned.`); }
+      else if (b.dataset.act === "ban") { const cur = allowed.find(x => x.email === b.dataset.email); const on = !(cur && cur.banned === true); if (on && !confirmClick(b)) return; await updateDoc(doc(db, "allowlist", b.dataset.email), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? `${b.dataset.email} banned.` : `${b.dataset.email} unbanned.`); }
     } catch (err) { toast(errText(err), true); } };
   $("#addf").onsubmit = async ev => { ev.preventDefault();
     const em = $("#aem").value.trim().toLowerCase();
@@ -9508,10 +9325,10 @@ function renderAdmin() {
   const renderVList = () => {
     const verified = Object.entries(vProfiles).filter(([, p]) => p && p.verified === true)
       .map(([em, p]) => ({ em, p })).sort((a, b) => normName(a.p.displayName || a.em).localeCompare(normName(b.p.displayName || b.em)));
-    vList.innerHTML = verified.length ? verified.map(({ em, p }) => `<div class="row">${avatarHTML(p, p.displayName || em)}
+    repaint(vList, verified.length ? verified.map(({ em, p }) => `<div class="row" data-key="${esc(em)}">${avatarHTML(p, p.displayName || em)}
       <div class="grow"><b>${esc(p.displayName || em)}${verifiedTick(p)}</b>${handleOf(em, { [em]: p }) ? `<small>${esc(handleOf(em, { [em]: p }))}</small>` : ""}</div>
       <button class="small" data-unverify="${esc(em)}">Remove tick</button></div>`).join("")
-      : '<div class="empty">Nobody is verified yet. Use the search above.</div>';
+      : '<div class="empty">Nobody yet.</div>');
     vList.querySelectorAll("[data-unverify]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       const target = b.dataset.unverify;
       try {
@@ -9558,44 +9375,39 @@ function renderAdmin() {
     vRes.querySelectorAll("[data-verify]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.verify, true)));
     vRes.querySelectorAll("[data-unverify2]").forEach(b => b.onclick = e => run(e.currentTarget, () => toggleV(b.dataset.unverify2, false)));
   }); };
-  /* ---- v30.9.18: Ban panel (own tab) + profile tags ---- */
+  /* ---- bans and profile tags (own tab) ---- */
   const banHost = $("#admBanPanel");
-  let banProfiles = {};
-  const renderBanPanel = () => {
-    if (!banHost) return;
-    const bannedList = allowed.filter(a => a.banned === true);
-    const rowHTML = a => { const p = banProfiles[String(a.email).toLowerCase()] || {}; const cur = String(p.tag || "").toUpperCase(); const tg = ["MEMBER", "AI", "ADMIN"].map(t => `<button type="button" class="small adm-tag${cur === t ? " on" : ""}" data-admtag="${t}:${esc(a.email)}">${t}</button>`).join(""); return `<div class="row">${avatarHTML(p, p.displayName || a.email)}<div class="grow"><b>${esc(p.displayName || a.email)}${verifiedTick(p)}</b><small>${esc(a.email)} · ${esc(a.role || "member")}${a.banned ? " · banned" : ""}</small></div><span class="adm-tagbtns">${tg}</span><button type="button" class="small ${a.banned ? "" : "danger"}" data-banrow="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button></div>`; };
-    banHost.innerHTML = `<div class="card"><h3>Ban panel</h3><p class="note" style="margin-top:0">Ban someone and they are kept out of Song Pool entirely — sign-in stops at the \u201cnot on the list\u201d screen. Unban lets them straight back in. The three tag buttons set what shows on their profile to everyone: a plain member, the AI account, or an admin.</p>
-      <h4 style="margin:14px 0 6px">Currently banned (${bannedList.length})</h4>
-      ${bannedList.length ? bannedList.map(rowHTML).join("") : '<p class="note">Nobody is banned.</p>'}
-      <h4 style="margin:16px 0 6px">Everyone approved</h4>
-      <input type="search" id="admBanSearch" placeholder="Filter by name or email…" aria-label="Filter people" maxlength="120" style="width:100%">
-      <div id="admBanList" style="margin-top:8px"></div></div>`;
-    const listEl = banHost.querySelector("#admBanList");
-    const renderList = q => {
-      const needle = String(q || "").toLowerCase();
-      const hits = allowed.filter(a => { const p = banProfiles[String(a.email).toLowerCase()] || {}; return !needle || String(p.displayName || a.email).toLowerCase().includes(needle) || a.email.toLowerCase().includes(needle); }).slice(0, 60);
-      listEl.innerHTML = hits.length ? hits.map(rowHTML).join("") : '<p class="note">No matches.</p>';
-      wireBanRowButtons(banHost);
+  let banProfiles = {}, banFind = "";
+  function renderBanPanel() {
+    if (!banHost.isConnected) return;
+    const banned = allowed.filter(a => a.banned === true), find = banFind.trim().toLowerCase();
+    const hits = allowed.filter(a => !find || a.email.toLowerCase().includes(find) || String((banProfiles[a.email.toLowerCase()] || {}).displayName || "").toLowerCase().includes(find)).slice(0, 60);
+    const rowHTML = a => {
+      const em = String(a.email).toLowerCase(), p = banProfiles[em] || {}, name = p.displayName || displayLabel(em, banProfiles), tag = tagTextOf(p, em);
+      return `<div class="row admin-row" data-key="${esc(em)}">${avatarHTML(p, name)}<div class="grow"><b>${esc(name)}${verifiedTick(p)}</b><small>${esc(a.email)}</small></div>
+        <select class="adm-tag" data-admtag="${esc(em)}" aria-label="Tag on ${esc(name)}'s profile"${banProfiles[em] ? "" : " disabled"}>${[["MEMBER", "Member"], ["AI", "AI"], ["ADMIN", "Admin"]].map(([v, says]) => `<option value="${v}"${tag === v ? " selected" : ""}>${says}</option>`).join("")}</select>
+        ${em === email ? "" : `<button type="button" class="small ${a.banned ? "" : "danger"}" data-banrow="${esc(em)}">${a.banned ? "Unban" : "Ban"}</button>`}</div>`;
     };
-    const srch = banHost.querySelector("#admBanSearch");
-    if (srch) srch.oninput = () => renderList(srch.value);
-    renderList("");
+    repaint(banHost, `<div class="card flush"><h3>Bans and tags</h3><p class="note" style="margin-top:0">A ban locks someone out until you undo it. The tag shows on their profile.</p>
+      <div>${banned.length ? `<h4>Banned</h4>${banned.map(rowHTML).join("")}<h4>Everyone</h4>` : ""}</div>
+      <input type="search" id="admBanSearch" placeholder="Name or email" aria-label="Filter people" maxlength="120" style="width:100%">
+      <div id="admBanList">${hits.length ? hits.map(rowHTML).join("") : '<div class="empty">No one matches.</div>'}</div></div>`);
+    $("#admBanSearch").oninput = e => { banFind = e.target.value; renderBanPanel(); };
     wireBanRowButtons(banHost);
-  };
+  }
   const wireBanRowButtons = rootEl => {
     if (!rootEl) return;
     rootEl.querySelectorAll("[data-banrow]").forEach(b => b.onclick = async () => {
       const em = String(b.dataset.banrow || "").toLowerCase();
       const cur = allowed.find(x => String(x.email).toLowerCase() === em);
       const on = !(cur && cur.banned === true);
-      try { await updateDoc(doc(db, "allowlist", em), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? em + " banned." : em + " unbanned."); renderBanPanel(); }
+      if (on && !confirmClick(b, "Sure?")) return;
+      try { await updateDoc(doc(db, "allowlist", em), on ? { banned: true, bannedAt: serverTimestamp(), bannedBy: email } : { banned: false }); toast(on ? "Banned." : "Unbanned."); }
       catch (e) { toast(errText(e), true); }
     });
-    rootEl.querySelectorAll("[data-admtag]").forEach(b => b.onclick = async () => {
-      const parts = String(b.dataset.admtag || "").split(":"); const tag = parts[0]; const em = String(parts.slice(1).join(":") || "").toLowerCase();
-      try { await updateDoc(doc(db, "users", em), { tag }); if (banProfiles[em]) banProfiles[em].tag = tag; toast(em + " tagged " + tag + "."); renderBanPanel(); }
-      catch (e) { toast(errText(e), true); }
+    rootEl.querySelectorAll("[data-admtag]").forEach(s => s.onchange = async () => {
+      try { await updateDoc(doc(db, "users", s.dataset.admtag), { tag: s.value }); toast("Tag changed."); }
+      catch (e) { toast(errText(e), true); renderBanPanel(); }
     });
   };
   loadProfiles().then(m => { banProfiles = m; renderBanPanel(); }).catch(() => {});

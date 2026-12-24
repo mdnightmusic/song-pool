@@ -38,7 +38,7 @@ service cloud.firestore {
       return request.auth != null && request.auth.token.email != null;
     }
     function me() {
-      return request.auth.token.email;
+      return request.auth.token.email.lower(); // the app files everyone under a lower-case email
     }
     function isSiteOwner() {
       return signedIn() && me() == "mdnightmusic@gmail.com";
@@ -109,6 +109,41 @@ service cloud.firestore {
       return approved() && exists(/databases/$(database)/documents/projects/$(pid))
         && (proj(pid).owner == me() || me() in proj(pid).get("admins", []));
     }
+    // v31.2.1: nobody can be put into a project. Owners and admins can take
+    // people out or change their role. The only way in is your own invite.
+    function nobodyAdded() {
+      return resource.data.members.hasAll(request.resource.data.members);
+    }
+    // Taking my own name off the project's "invited" list, and nobody else's.
+    function onlyMyInvite() {
+      return !(me() in request.resource.data.get("invited", {}))
+        && request.resource.data.get("invited", {}).diff(resource.data.get("invited", {}))
+             .affectedKeys().hasOnly([me()]);
+    }
+    // Saying yes: the project has me down as invited, my invite gives the same
+    // role, this same write uses the invite up, and I add only myself, only to
+    // the lists that role allows.
+    function joining(pid) {
+      let role = resource.data.get("invited", {}).get(me(), "");
+      return role in ["viewer", "editor", "admin"]
+        && exists(/databases/$(database)/documents/users/$(me())/invites/$(pid))
+        && get(/databases/$(database)/documents/users/$(me())/invites/$(pid)).data.role == role
+        && !existsAfter(/databases/$(database)/documents/users/$(me())/invites/$(pid))
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(["members", "editors", "admins", "invited"])
+        && onlyMyInvite()
+        && request.resource.data.members == resource.data.members.concat([me()])
+        && request.resource.data.get("editors", []) == (role == "viewer"
+             ? resource.data.get("editors", []) : resource.data.get("editors", []).concat([me()]))
+        && request.resource.data.get("admins", []) == (role == "admin"
+             ? resource.data.get("admins", []).concat([me()]) : resource.data.get("admins", []));
+    }
+    // Saying no: only my name comes off the list.
+    function declining() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(["invited"])
+        && onlyMyInvite();
+    }
+
     // Bounds what a non-owner team update may do (set algebra).
     function roleSetsBounded(pid) {
       let newAdmins = request.resource.data.get("admins", []);
@@ -187,10 +222,17 @@ service cloud.firestore {
           && (newPrevAt is int ? newPrevAt : (newPrevAt is timestamp ? newPrevAt.toMillis() : -1)) <= now + 300000);
     }
 
+    // v31.2.1: the OWNER tag. Only the site owner's own profile can carry it,
+    // so no member or admin can give it to themselves or to anyone else.
+    function ownerTagOk() {
+      return request.resource.data.get("owner", false) == false || isSiteOwner();
+    }
+
     match /users/{em} {
       allow get, list: if approved();
       allow create: if approved() && em == me()
         && request.resource.data.email == me()
+        && ownerTagOk()
         && request.resource.data.get("verified", false) == false
         && request.resource.data.get("tag", "") == ""
         && request.resource.data.get("handle", "").matches("[a-z0-9_.]{0,30}")
@@ -200,6 +242,7 @@ service cloud.firestore {
         && request.resource.data.get("manualChanges", 0) == 0;
       allow update: if approved() && em == me()
         && request.resource.data.email == me()
+        && ownerTagOk()
         && handleChangeOk()
         && (
           isAdmin()
@@ -261,6 +304,29 @@ service cloud.firestore {
         allow delete: if approved() && (other == me() || em == me());
       }
 
+      // v31.2.1: project invites waiting for this person's answer. The
+      // project's owner or an admin sends one (only the owner can offer Admin),
+      // and the project has to list it, so its whole team can see who's asked.
+      match /invites/{pid} {
+        allow read: if approved() && em == me();
+        allow create, update: if isProjectAdmin(pid) && em != me()
+          && request.resource.data.keys().hasOnly(["projectName", "coverURL", "role", "from", "fromName", "createdAt"])
+          && request.resource.data.from == me()
+          && request.resource.data.createdAt == request.time
+          && (request.resource.data.role in ["viewer", "editor"]
+              || (request.resource.data.role == "admin" && isProjectOwner(pid)))
+          && request.resource.data.projectName is string && request.resource.data.projectName.size() <= 200
+          && request.resource.data.coverURL is string && request.resource.data.coverURL.size() <= 1000
+          && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 100
+          && !(em in proj(pid).members)
+          && getAfter(/databases/$(database)/documents/projects/$(pid)).data.get("invited", {}).get(em, "") == request.resource.data.role
+          && (exists(/databases/$(database)/documents/allowlist/$(em))
+              || exists(/databases/$(database)/documents/users/$(em)))
+          && notBlockedBy(em);
+        allow delete: if approved()
+          && (em == me() || resource.data.from == me() || isProjectAdmin(pid));
+      }
+
       // Per-partner DM read stamps — owner only.
       match /dmReads/{other} {
         allow read, write: if approved() && em == me();
@@ -317,13 +383,16 @@ service cloud.firestore {
 
       allow create: if approved()
         && request.resource.data.owner == me()
-        && me() in request.resource.data.members;
+        && request.resource.data.members == [me()]; // v31.2.1: start alone, then invite
       allow update: if (isProjectOwner(pid)
+            && nobodyAdded()
             && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["owner"]))
+          || (approved() && !(me() in resource.data.members) && (joining(pid) || declining()))
           || (isProjectAdmin(pid)
             && !isProjectOwner(pid)
+            && nobodyAdded()
             && request.resource.data.diff(resource.data).affectedKeys()
-                 .hasOnly(["members", "editors", "admins"])
+                 .hasOnly(["members", "editors", "admins", "invited"])
             && proj(pid).get("admins", []).hasAll(request.resource.data.get("admins", []))
             && roleSetsBounded(pid))
           || (isProjectMember(pid)
