@@ -1,3 +1,11 @@
+# SONG POOL v31.5.0 - a wider profile
+
+Profiles have three columns on a computer, two on a small laptop and one on a phone.
+
+**New file:** `profile-side.js`. Upload it with the rest. Without it the cards on the right are missing.
+
+**Rules:** no changes.
+
 # SONG POOL v31.4.1 - note pop-up fix
 
 The pop-up from a feedback dot stays inside the seek line. No rules changes.

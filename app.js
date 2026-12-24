@@ -229,8 +229,9 @@ function bannerHTML(p, id) {
 }
 /* The top of a profile. Edit profile draws the very same thing, so what you line up there is what people see. */
 function profileTopHTML(p, name, em, id) {
-  return `<div class="pf-top">${bannerHTML(p, id)}<div class="pf-head">${avatarHTML(p, name, "lg")}<div class="pf-meta">${profileNameHTML(p, name, em)}</div></div></div>`;
+  return `<div class="pf-top">${bannerHTML(p, id)}${profileHeadHTML(p, name, em)}</div>`;
 }
+const profileHeadHTML = (p, name, em) => `<div class="pf-head">${avatarHTML(p, name, "lg")}<div class="pf-meta">${profileNameHTML(p, name, em)}</div></div>`;
 function profileNameHTML(p, name, em) {
   return `<span class="pf-nameblock"><b>${nameTickHTML(p, name)}</b><span class="pf-email"><span>${esc(headSubline(em, p))}</span>${tagBadgeHTML(p, em)}</span></span>${socialsHTML(p)}`;
 }
@@ -5678,8 +5679,19 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.4.1";
+const APP_VERSION = "v31.5.0";
 const WHATS_NEW = [
+{
+  "version": "v31.5.0 - A wider profile",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Profiles fill the screen on a computer.</b> Who you are on the left, your posts in the middle, and a few cards on the right.",
+    "<b>Your song, up front.</b> Your pinned song, or your latest one, with a play button. Pin a song post to choose it.",
+    "<b>Your pool at a glance.</b> Keep, Maybe and Cut for the project you worked on last, and what you're still deciding. Only you see this.",
+    "<b>People.</b> Your friends who are online, or the friends you share with someone.",
+    "<b>More room on big monitors</b> across the whole site. Phones look the same as before."
+  ]
+},
 {
   "version": "v31.4.1 - Note pop-up fix",
   "date": "25 Dec 2026",
@@ -7884,14 +7896,16 @@ function renderMyProfilePage() {
   $("#view").dataset.pid = "";
   $("#view").innerHTML = `
     <h1 class="sr-only">Profile</h1>
-    <div class="card flush rise">
-      ${profileTopHTML(p, myName || email, email)}
+    <div class="card flush rise pf-page">
+      <div class="pf-top">${bannerHTML(p)}</div>
+      <div class="pf-side">${profileHeadHTML(p, myName || email, email)}
       ${profileFactsHTML(p)}
       ${missing.length ? `<p class="note pf-missing">Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.</p>` : ""}
       ${followLineHTML()}
       <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" id="pfCopy">Copy link</button></div>
-      <div class="pf-stats">${stat("Projects", "data-myprojects", projectsLoaded ? projects.length : "…")}${stat("Singles", 'id="pfSingleCount"', "…")}${stat("Notes", 'id="pfNoteCount"', "…")}${stat("Chats", 'id="pfDmCount"', "…")}</div>
-      ${profileSectionsHTML(email, true)}
+      <div class="pf-stats">${stat("Projects", "data-myprojects", projectsLoaded ? projects.length : "…")}${stat("Singles", 'id="pfSingleCount"', "…")}${stat("Notes", 'id="pfNoteCount"', "…")}${stat("Chats", 'id="pfDmCount"', "…")}</div></div>
+      <div class="pf-main">${profileSectionsHTML(email, true)}</div>
+      <aside class="pf-right" id="pfRight" aria-label="More from this profile"></aside>
     </div>`;
   $("#viewEditBtn").onclick = openProfileEditor;
   $("#pfCopy").onclick = () => copyProfile(email, p);
@@ -8374,6 +8388,59 @@ function noteCardHTML(n, profiles = {}) {
     <h4>${esc(n.title || "Untitled")}</h4>
     <div class="prev">${esc(n.body || "")}</div></a>`;
 }
+/* The cards beside a profile (profile-side.js), on screens with room for them. Nothing is read for them on a phone.
+   Your pool only ever shows on your own page. */
+const sideCards = part("profile-side"); sideCards.catch(() => {});
+let poolSeen = null; /* the last pool looked up, kept two minutes */
+function wireProfileSide(target, isMine, profiles) {
+  const box = $("#pfRight"), wide = window.matchMedia("(min-width:900px)"), d = { posts: [], singles: [], pinnedId: "", known: false }, shown = {};
+  if (!box || isHiddenAuthor(target)) return () => {};
+  let asked = false;
+  const here = () => box.isConnected;
+  const paint = () => sideCards.then(m => {
+    if (!here() || !wide.matches) return;
+    shown.song = m.pickSong(d, audioSrcOf, x => tsMsAny(x.createdAt));
+    const page = box.closest(".pf-page"); page.classList.toggle("no-side", !isMine && !!shown.asked && !shown.song && !shown.people);
+    repaint(box, m.sideHTML(shown, {
+      esc, cover: s => coverHTML(s, "songcover"), avatar: u => avatarFor(u.email, profiles, "sm"),
+      play: s => spPlayBtnHTML(audioSrcOf(s), s.title || s.fileName || "song", JSON.stringify({ q: "single", owner: target, pidDoc: s.postId || "", sid: s.singleId || "" }), coverOf(s))
+    }));
+    wirePlayer(box); paintSpBar();
+  }).catch(e => console.warn("profile cards:", e));
+  const pool = async m => {
+    const at = p => tsMsAny(p.updatedAt) || tsMsAny(p.createdAt), p = [...projects].sort((a, b) => at(b) - at(a))[0];
+    if (!p) return;
+    if (!poolSeen || poolSeen.id !== p.id || Date.now() - poolSeen.when > 120000) {
+      const snap = await getDocs(collection(db, "projects", p.id, "tracks"));
+      poolSeen = { id: p.id, when: Date.now(), ...m.poolOf(snap.docs.map(x => x.data()).sort((a, b) => (a.order ?? 999) - (b.order ?? 999))), size: snap.size };
+    }
+    if (poolSeen.size) shown.pool = { ...poolSeen, name: p.name || "Untitled" };
+  };
+  const people = async () => {
+    const ids = who => getDocs(collection(db, "users", who, "friends")).then(s => s.docs.map(x => lowerEm(x.id)));
+    const mine = await ids(email), theirs = isMine ? null : new Set(await ids(target));
+    const list = mine.filter(em => !isHiddenAuthor(em) && em !== target && (isMine ? isOnlineProfile(profOf(em, profiles)) : theirs.has(em)));
+    if (!list.length && !isMine) return;
+    const row = em => ({ email: em, name: displayLabel(em, profiles), sub: handleOf(em, profiles), href: profileHref(em) });
+    shown.people = { title: isMine ? "Friends online" : `${list.length} mutual friend${list.length === 1 ? "" : "s"}`, note: isMine && !list.length ? (mine.length ? "Nobody's online right now." : "Friends you add show up here.") : "", list: list.slice(0, 6).map(row) };
+  };
+  const ask = async () => {
+    if (asked || !d.known || !here() || !wide.matches) return;
+    asked = true;
+    people().catch(() => {}).then(() => { shown.asked = true; paint(); });
+    if (!isMine) return;
+    const m = await sideCards, end = Date.now() + 8000;
+    while (!projectsLoaded && here() && Date.now() < end) await new Promise(r => setTimeout(r, 200));
+    pool(m).then(paint, () => {});
+  };
+  /* A column taller than the window sticks by its bottom, so all of it can be reached. */
+  const stick = () => [box, box.parentNode.querySelector(".pf-side")].forEach(x => x.style.setProperty("--stick", Math.min(76, window.innerHeight - x.offsetHeight - 110) + "px"));
+  if (window.ResizeObserver) { const o = new ResizeObserver(stick); o.observe(box); o.observe(box.parentNode.querySelector(".pf-side")); o.observe(document.documentElement); routeSubs.push(() => o.disconnect()); }
+  window.addEventListener("resize", stick); routeSubs.push(() => window.removeEventListener("resize", stick));
+  const change = () => { ask(); paint(); };
+  wide.addEventListener("change", change); routeSubs.push(() => wide.removeEventListener("change", change));
+  return more => { Object.assign(d, more); change(); };
+}
 function wireProfileSections(target, opts = {}) {
   const isMine = !!opts.isMine;
   /* v30.6.2: profile posts/comments need EVERYONE'S profile docs, not just
@@ -8382,9 +8449,11 @@ function wireProfileSections(target, opts = {}) {
      vanished on the profile page (the popup worked because it awaits
      loadProfiles()). Enrich the one map once; paintPosts repaints with it. */
   const profiles = opts.profiles || {};
+  const side = wireProfileSide(target, isMine, profiles);
   loadProfiles().then(m => {
     Object.assign(profiles, m);
     if (opts.profiles) Object.assign(opts.profiles, m);
+    side({ known: true });
     if (typeof paintPosts === "function") paintPosts();
     if (typeof paintSingles === "function") paintSingles();
   }).catch(() => {});
@@ -8431,6 +8500,7 @@ function wireProfileSections(target, opts = {}) {
     const livePinned30927 = (isMine ? ((myProfile && myProfile.pinnedPostId) || "") : "") || (profiles && profiles[target] && profiles[target].pinnedPostId) || (profiles && profiles[String(target).toLowerCase()] && profiles[String(target).toLowerCase()].pinnedPostId) || "";
     shown.sort((a, b) => (((livePinned30927 && String(b.id) === String(livePinned30927)) ? 1 : 0) - ((livePinned30927 && String(a.id) === String(livePinned30927)) ? 1 : 0)) || (postCreatedMs(b) - postCreatedMs(a)));
     registerPosts(shown);
+    side({ posts: shown, pinnedId: livePinned30927 });
     if (!shown.length) { postList.innerHTML = `<div class="empty">${isMine ? "Nothing posted yet — write your first thought above." : "No posts yet."}</div>`; return; }
     postList.innerHTML = shown.map(p => postCardHTML(p, profiles)).join("");
     wirePostCards(postList, profiles, paintPosts);
@@ -8477,6 +8547,7 @@ function wireProfileSections(target, opts = {}) {
   };
   const unsubSingles = onSnapshot(query(collection(db, "users", target, "singles"), orderBy("createdAt", "desc")), snap => {
     singles = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+    side({ singles });
     if (!snap.metadata.fromCache) {
       const alive = () => postListData.filter(postLooksAlive30922).length, before = alive();
       shelves.set(String(target).toLowerCase(), new Set(snap.docs.map(d => d.id)));
@@ -8597,8 +8668,9 @@ function renderPublicProfile(rawEmail) {
     const pending = asked && asked.status === "pending" ? asked.from : "";
     const [word, icon, act] = friend ? ["Friends", "usercheck", "unfriend"] : pending === email ? ["Requested", "usercheck", "cancel"] : pending ? ["Accept", "useradd", "accept"] : ["Add friend", "useradd", "add"];
     view.innerHTML = `
-      <div class="card flush rise">
-        ${profileTopHTML(pr, nm, target)}
+      <div class="card flush rise pf-page">
+        <div class="pf-top">${bannerHTML(pr)}</div>
+        <div class="pf-side">${profileHeadHTML(pr, nm, target)}
         ${profileFactsHTML(pr)}
         ${bare ? '<p class="note pf-missing">They haven\'t set up their profile yet.</p>' : ""}
         ${followLineHTML()}
@@ -8610,8 +8682,9 @@ function renderPublicProfile(rawEmail) {
             ${blocked ? "" : mutedBtnHTML(target, muted) + blockedBtnHTML(target, false)}
             ${access === "admin" && !bare ? `<button type="button" id="ppVerify">${pr.verified ? "Remove the tick" : "Give the tick"}</button>` : ""}</div></details>
         </div>
-        ${blocked ? `<p class="note pf-missing">You blocked them. You can't see each other's posts or message each other.</p>` : muted ? `<p class="note pf-missing">You muted them. Their posts and comments are hidden, and you won't get their alerts.</p>` : ""}
-        ${profileSectionsHTML(target, false)}
+        ${blocked ? `<p class="note pf-missing">You blocked them. You can't see each other's posts or message each other.</p>` : muted ? `<p class="note pf-missing">You muted them. Their posts and comments are hidden, and you won't get their alerts.</p>` : ""}</div>
+        <div class="pf-main">${profileSectionsHTML(target, false)}</div>
+        <aside class="pf-right" id="pfRight" aria-label="More from this profile"></aside>
       </div>`;
     wireProfileSections(target, { isMine: false, profiles: { [target]: pr } });
     wireFollowLine(target);
