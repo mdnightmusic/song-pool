@@ -1,3 +1,7 @@
+# SONG POOL v31.4.1 - note pop-up fix
+
+The pop-up from a feedback dot stays inside the seek line. No rules changes.
+
 # SONG POOL v31.4.0 - new player and album view
 
 **What's new:** the player is rebuilt (the strip, the full screen, queue, lyrics and feedback), and every project has an Album view next to the Details table. Which view someone picked is kept in their browser.

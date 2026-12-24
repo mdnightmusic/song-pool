@@ -1260,7 +1260,10 @@ function spShowPinPop(bar, wrap, f) {
   const at = Number(f.at) || 0;
   const dur = au && isFinite(au.duration) ? au.duration : 0;
   let left = dur ? (at / dur) * 100 : 50;
-  pop.style.left = Math.max(14, Math.min(86, left)) + "%";
+  /* centred on its dot, but never past either end of the line: the column beside it cuts off what sticks out */
+  const line = wrap.getBoundingClientRect(), half = pop.offsetWidth / 2;
+  const edge = line.width >= pop.offsetWidth ? [half, line.width - half] : [8 + half - line.left, window.innerWidth - 8 - half - line.left];
+  pop.style.left = Math.max(edge[0], Math.min(edge[1], line.width * left / 100)) + "px";
   const jump = pop.querySelector("[data-pinpopjump]");
   if (jump) jump.onclick = () => { if (au) { au.currentTime = at; paintSpBar(); } spHidePinPops(bar); };
   const del = pop.querySelector("[data-pinpopdel]");
@@ -5675,8 +5678,15 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.4.0";
+const APP_VERSION = "v31.4.1";
 const WHATS_NEW = [
+{
+  "version": "v31.4.1 - Note pop-up fix",
+  "date": "25 Dec 2026",
+  "items": [
+    "The note that opens from a dot on the seek line is no longer cut off at the edge."
+  ]
+},
 {
   "version": "v31.4.0 - New player and album view",
   "date": "25 Dec 2026",
