@@ -1,3 +1,15 @@
+# SONG POOL v31.1.0 - the feed
+
+**What's new:** the feed is the main page (`#/`); projects moved to `#/projects`. Posts can be edited, linked to (`#/post/<id>`), filtered, and played in order. The tracklist's remove button stays in view.
+
+**Also new:** a cleaner look across every page, drawn icons in place of emoji, tracks that fold up on phones, lock-screen controls, and home screen install (`manifest.webmanifest`, `sw.js` and the four icon files must sit next to `index.html`).
+
+**Each release:** change the version in `app.js`, the two `?v=` numbers in `index.html`, and `CACHE` plus the two `?v=` numbers in `sw.js`.
+
+**Rules (publish `firestore.rules`):** authors can edit the text of their own posts; new posts can't carry a future date, made-up counts or more than 2,000 characters. `storage.rules` is unchanged from v31.0.1.
+
+**Test:** post a thought, like it from a second account, scroll the feed, play a song and let the next one start.
+
 # SONG POOL v31.0.1 - setup & update
 
 **What to do, in this order:**
