@@ -10,6 +10,10 @@ if (fs.existsSync("android")) edit("android/app/src/main/AndroidManifest.xml", [
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 </manifest>`]]);
+/* Play then a quick pause could close the app: the plugin promised Android a foreground service, then cancelled it before it was one.
+   Started the plain way there's no such promise, and it still becomes one a moment later. */
+if (fs.existsSync("android") && !process.env.UNPATCHED) edit("node_modules/@capgo/capacitor-media-session/android/src/main/java/com/capgo/mediasession/MediaSessionPlugin.java", [
+  [/ContextCompat\.startForegroundService\(context, intent\);/, "try { context.startService(intent); } catch (IllegalStateException inBackground) { ContextCompat.startForegroundService(context, intent); }"]]);
 if (fs.existsSync("ios")) {
   edit("ios/App/App/Info.plist", [[/<dict>/, `<dict>
 	<key>UIBackgroundModes</key>

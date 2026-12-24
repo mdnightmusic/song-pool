@@ -6,6 +6,7 @@ on:
 permissions:
   contents: read
 env:
+  UNPATCHED: ${{ endsWith(github.ref_name, '-old') && '1' || '' }}
   TEST_SITE: https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}/
 jobs:
   android:
@@ -29,10 +30,10 @@ jobs:
           echo no | $T/avdmanager create avd -n p -k "system-images;android-35;google_apis;x86_64" -d pixel_6 >/dev/null
           nohup $ANDROID_HOME/emulator/emulator -avd p -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect >/tmp/emu.log 2>&1 &
           timeout 300 $ANDROID_HOME/platform-tools/adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { echo "::error::$(tail -8 /tmp/emu.log | tr '\n' ' ')"; exit 1; }
-      - run: $ANDROID_HOME/platform-tools/adb install android/app/build/outputs/apk/debug/app-debug.apk && node check-android.mjs
+      - run: $ANDROID_HOME/platform-tools/adb install android/app/build/outputs/apk/debug/app-debug.apk && timeout 420 node check-android.mjs
   iphone:
-    runs-on: macos-26
-    timeout-minutes: 40
+    runs-on: macos-26-intel
+    timeout-minutes: 60
     defaults: { run: { working-directory: phone } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
