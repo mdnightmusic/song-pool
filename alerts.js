@@ -13,7 +13,7 @@ const SAYS = {
   reshares: () => "reshared your post",
   follows: () => "started following you",
   friends: n => n.postKind === "accepted" ? "accepted your friend request" : "wants to be friends",
-  projects: n => n.postKind === "invite" ? "invited you to a project" : n.postKind === "accepted" ? "joined your project" : "added you to a project"
+  projects: n => n.postKind === "invite" ? "invited you to a project" : n.postKind === "accepted" ? "joined your project" : n.postKind === "split" ? "asked you to agree to your share of a song" : n.postKind === "agreed" ? "agreed to their share of a song" : "added you to a project"
 };
 const ICON = { posts: "edit", likes: "heart", comments: "comment", mentions: "at", reshares: "reshare", follows: "user", friends: "people", projects: "disc" };
 

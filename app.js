@@ -5738,8 +5738,19 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.7.0";
+const APP_VERSION = "v31.8.0";
 const WHATS_NEW = [
+{
+  "version": "v31.8.0 - A page for every song",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Every song has its own page.</b> Press Open on the tracklist, or its title in the album view.",
+    "<b>Versions.</b> Add new takes without losing old ones, and choose which is current.",
+    "<b>Votes.</b> Everyone on the project votes Keep, Maybe or Cut and sees the totals. The owner makes the call.",
+    "<b>Credits and shares.</b> Set who gets what, and each writer agrees to their own share with the date kept. Writers who aren't on the project get a link.",
+    "<b>Release details</b>, a list to copy into APRA AMCOS, and a split sheet to print."
+  ]
+},
 {
   "version": "v31.7.0 - Emails stay private",
   "date": "25 Dec 2026",
@@ -6609,12 +6620,14 @@ function route() {
   leaveFeed();
   clearRouteSubs();
   const p = parts();
-  const here = p.slice(0, 2).join("/"); /* v31.1.0: a new page opens at its top; the feed puts its own spot back */
+  const here = p.slice(0, p[2] === "song" ? 4 : 2).join("/"); /* v31.1.0: a new page opens at its top; the feed puts its own spot back */
   if (route.at !== undefined && route.at !== here) window.scrollTo({ top: 0, behavior: "instant" });
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
   const key = ["admin", "friends", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "projects" || seg === "p" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
+  if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
+  if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "projects") return renderHome();
   if (p[0] === "post" && p[1]) { /* a copied link: the post, with the feed behind it */
@@ -6639,7 +6652,11 @@ function route() {
 function onProjects(mode = "full") {
   if (!user || !access || !$("#view")) return;
   const p = parts();
-  if (p[0] === "p" && p[1]) {
+  if (p[0] === "p" && p[2] === "song" && p[3]) {
+    const pr = projects.find(q => q.id === p[1]);
+    if (songOpen && pr && songOpen.key === p[1] + "/" + p[3] && songOpen.role === roleOf(pr)) songOpen.paint(); else route();
+  }
+  else if (p[0] === "p" && p[1]) {
     if ($("#view").dataset.pid === p[1]) {
       if (mode === "full") { const keep = pj.filter; renderProject(p[1]); pj.filter = keep; paintTracks(); }
       else paintTeam(p[1]);
@@ -6694,6 +6711,7 @@ async function wipeProject(p) {
     try { await wipe((await docsOf(query(collection(db, "users", em, "singles"), where("projectId", "==", id)))).map(d => d.ref)); } catch (_) {}
   }));
   await Promise.all(Object.keys(p.invited || {}).map(em => uninvite(p, em).catch(() => {})));
+  try { const m = await songPage; for (const t of await docsOf(collection(db, "projects", id, "tracks"))) await m.wipeSong(songKit(), id, t.id); } catch (e) { console.warn("song pages:", e); }
   for (const list of ["songs", "tracks", "proposals"]) { try { await wipe((await docsOf(collection(db, "projects", id, list))).map(d => d.ref)); } catch (_) {} }
   await deleteDoc(doc(db, "projects", id));
 }
@@ -6733,7 +6751,7 @@ function watchInvites() {
   return onSnapshot(collection(db, "users", email, "invites"), snap => {
     invites = snap.docs.map(d => ({ ...d.data(), id: d.id })).sort((a, b) => tsOf(b) - tsOf(a));
     paintInvites();
-    const at = parts(); if (at[0] === "p" && at[1] && $("#view") && $("#view").dataset.pid !== at[1]) renderProject(at[1]); /* they opened the project's link */
+    const at = parts(); if (at[0] === "p" && at[1] && at[2] !== "song" && $("#view") && $("#view").dataset.pid !== at[1]) renderProject(at[1]); /* they opened the project's link */
     if (repaintChat) repaintChat();
   }, () => {});
 }
@@ -6893,7 +6911,7 @@ function paintPjView() {
   Promise.all([albumView, pj.people || (pj.people = loadProfiles())]).then(([m, people]) => {
     if (pj.id !== id || box !== $("#pjAlbum") || box.hidden) return;
     pj.album = m.paintAlbum(box, {
-      project: curProject() || p, artist: displayLabel(p.owner, people), tracks: pj.tracks, songs: pj.songs, canEdit: hasEditRole(p), esc, coverHTML, srcOf: audioSrcOf, titleOf: s => songLabel(s) || s.fileName || "Untitled",
+      project: curProject() || p, artist: displayLabel(p.owner, people), tracks: pj.tracks, songs: pj.songs, canEdit: hasEditRole(p), esc, coverHTML, srcOf: audioSrcOf, titleOf: s => songLabel(s) || s.fileName || "Untitled", pageOf: tid => `#/p/${id}/song/${tid}`,
       icons: { play: spIco(SP_PLAY), shuffle: spIco(SP_SHUFFLE) },
       playButton: (s, title) => spPlayBtnHTML(audioSrcOf(s), title, JSON.stringify({ q: "album", pid: id, sid: s.id }), coverOf(s) || safeUrl(p.coverURL || "")),
       play: b => { if (b.dataset.src !== spState.src) spShuffle = false; b.click(); },
@@ -6902,6 +6920,35 @@ function paintPjView() {
     });
     paintSpBar();
   }).catch(e => { console.warn("album view:", e); if (box === $("#pjAlbum")) { box.hidden = true; rest.hidden = false; document.querySelector(".pj-view").hidden = true; } });
+}
+/* v31.8.0: a page for each song. song-page.js draws it; this is what it's allowed to use. */
+const songPage = part("song-page"); songPage.catch(() => {});
+let songOpen = null;
+const songKit = () => ({
+  db, email, doc, collection, query, where, orderBy, limit, getDoc, getDocs, setDoc, addDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, serverTimestamp,
+  esc, toast, confirmClick, errText, safeUrl, copyLink, uid, bell, roleOf, later: fn => afterPress("song", fn),
+  run: async (b, fn) => { if (b) return run(b, fn); try { await fn(); } catch (e) { console.error(e); toast(errText(e), true); } }, /* no button: a field that saves when you leave it */
+  hasEditRole, nameOf: displayLabel, when: fmtWhen, ms: tsMsAny, clock: fmtClock, wire: wirePlayer, srcOf: audioSrcOf,
+  myName: () => myName || "", project: pid => projects.find(p => p.id === pid), profiles: loadProfiles, sub: off => routeSubs.push(off), splitsFor: (t, p) => splitsFor(t, splitRulesFor(p)),
+  playButton: (f, title, pid, cover) => spPlayBtnHTML(audioSrcOf(f), title, JSON.stringify({ q: "project", pid, sid: f.id }), coverOf(f) || cover || ""),
+  lyricsOf: f => (Array.isArray(f.lyrics) && f.lyrics.length ? f.lyrics.map(l => l.text).join("\n") : String(f.lyricsText || "")).trim(),
+  addVersion: async (p, t, file) => {
+    const len = await fileSeconds(file), ready = await prepareSongFile(file, `projects/${p.id}/songs`, null);
+    const ref = await addDoc(collection(db, "projects", p.id, "songs"), { ...ready, title: t.t || ready.fileName, trackId: t.id, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
+    if (roleOf(p) === "owner") await updateDoc(doc(db, "projects", p.id, "tracks", t.id), { cur: ref.id, ...(len ? { len: fmt(len) } : {}), updatedBy: email, updatedAt: serverTimestamp() });
+    toast("Version added.");
+  },
+  uploadArt: async (file, pid, el) => uploadCover(await prepareCover(file), `covers/projects/${pid}`, el),
+  playhead: src => { const au = $("#spAudio"); return au && spState.src === src && isFinite(au.currentTime) ? au.currentTime : null; },
+  playAt: (b, sec) => { if (!b) return; const go = () => { const au = $("#spAudio"); if (au) au.currentTime = sec; }, au = $("#spAudio"); if (au && spState.src === b.dataset.src && au.readyState) { go(); if (au.paused) b.click(); return; } b.click(); const a2 = $("#spAudio"); if (a2) a2.addEventListener("loadedmetadata", go, { once: true }); },
+  openLyrics: b => { if (!b) return; if (spState.src !== b.dataset.src) b.click(); setTimeout(() => { spOpenFull(true); spSetTab("lyrics"); }, 250); }
+});
+function renderSong(pid, tid) {
+  const view = $("#view"), p = projects.find(x => x.id === pid); view.dataset.pid = ""; songOpen = null;
+  if (!projectsLoaded) { view.innerHTML = '<div class="empty">Loading…</div>'; return; }
+  if (!p) return renderProject(pid);
+  view.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"), key = pid + "/" + tid;
+  songPage.then(m => { if (parts()[1] !== pid || parts()[3] !== tid || !view.isConnected || songOpen) return; view.replaceChildren(box); songOpen = { key, ...m.openSong(songKit(), box, pid, tid) }; }).catch(e => { view.innerHTML = `<div class="empty">${esc(errText(e))}</div>`; });
 }
 const COL_DEFAULTS = [40, 190, 158, 96, 66, 82, 70, 142, 190, 128, 56];
 const COL_KEY = "sp-track-cols-v7"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
@@ -7305,7 +7352,7 @@ function paintTracks() {
       const rowSongs = pj.songs.filter(s => s.trackId === row.id);
       const rowPlay = rowSongs.map(s => { const src = audioSrcOf(s); return src ? spPlayBtnHTML(src, songLabel(s), JSON.stringify({ q: "project", pid: p.id, sid: s.id })) : ""; }).join("");
       tr.innerHTML = `<td class="num">${i+1}</td>
-        <td class="title"><span class="titlecell"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title">${rowPlay}<button type="button" class="trkmore" aria-expanded="${openRows.has(row.id)}" aria-label="Details for ${esc(row.t || "track")}">${ico("down")}</button></span></td>
+        <td class="title"><span class="titlecell"><input data-k="t" value="${esc(row.t)}" ${locked ? "disabled" : ""} aria-label="Track title">${rowPlay}<a class="sg-open small" href="#/p/${esc(p.id)}/song/${esc(row.id)}" aria-label="Open the song page for ${esc(row.t || "track")}">Open</a><button type="button" class="trkmore" aria-expanded="${openRows.has(row.id)}" aria-label="Details for ${esc(row.t || "track")}">${ico("down")}</button></span></td>
         <td><input data-k="p" value="${esc(row.p)}" ${locked ? "disabled" : ""} aria-label="Producers"></td>
         <td><input data-k="f" value="${esc(row.f)}" placeholder="none" ${locked ? "disabled" : ""} aria-label="Feature"></td>
         <td style="width:64px"><input data-k="bpm" value="${esc(row.bpm)}" ${locked ? "disabled" : ""} aria-label="BPM"></td>
@@ -7362,7 +7409,7 @@ async function deleteTrackFlow(p, row, btn) {
   if (!confirmClick(btn, "Sure?")) return;
   const r = roleOf(p);
   if (r === "owner") {
-    try { await deleteDoc(doc(db, "projects", p.id, "tracks", row.id)); toast("Track removed."); }
+    try { await (await songPage).wipeSong(songKit(), p.id, row.id); await deleteDoc(doc(db, "projects", p.id, "tracks", row.id)); toast("Track removed."); }
     catch (err) { toast(errText(err), true); }
   } else {
     await submitProposal(p, { type: "delete", trackId: row.id, data: { t: row.t||"" }, summary: `Remove “${row.t || "track"}” from the pool` });
@@ -7668,7 +7715,7 @@ async function decideProposal(p, propId, approve) {
       const d = pr.data || {}; /* v31: lyric approvals read d, which didn't exist */
       if (pr.type === "add") await addDoc(collection(db, "projects", p.id, "tracks"), { ...pr.data, createdAt: serverTimestamp(), updatedBy: pr.by });
       else if (pr.type === "edit" && pr.trackId) await updateDoc(doc(db, "projects", p.id, "tracks", pr.trackId), { ...pr.data, updatedBy: pr.by, updatedAt: serverTimestamp() });
-      else if (pr.type === "delete" && pr.trackId) await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId));
+      else if (pr.type === "delete" && pr.trackId) { await (await songPage).wipeSong(songKit(), p.id, pr.trackId); await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId)); }
       else if (pr.type === "checklist") await updateDoc(doc(db, "projects", p.id), { checklist: pr.data.checklist || [], checklistTitle: pr.data.checklistTitle || checklistTitleFor(p) });
       else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || { artist: defaultArtistFor(p), artistPct: 50, artistFeatPct: 25, featPct: 25 } });
       else if (pr.type === "songfile") await addDoc(collection(db, "projects", p.id, "songs"), { ...pr.data, trackId: pr.trackId || null, createdAt: serverTimestamp() });
@@ -8398,7 +8445,7 @@ const safetyKit = () => part("safety").then(m => ({ m, x: {
   db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
   esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
   nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }),
-  leave: p => updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))),
+  leave: async p => { await (await songPage).takeBackVotes(songKit(), p.id).catch(() => {}); return updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))); },
   decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
   proveItsMe: async pw => {
     if (pw !== null) return reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw));
