@@ -1,3 +1,9 @@
+# SONG POOL v31.1.1 - updates
+
+**What's new:** Song Pool offers a Refresh when a newer version goes live while it's open, and Settings has a "Check for updates" button. It compares the `?v=` on `app.js` with the live `index.html`, so keep changing those numbers every release.
+
+**New files:** `updates.js` (the check), `scroll-hint.js` (arrows when the tracklist runs off the side, now that scroll bars are hidden) and `desktop-signin.js` (lets the Windows app sign in with Google through a normal browser). All sit next to `app.js`. No rules changes.
+
 # SONG POOL v31.1.0 - the feed
 
 **What's new:** the feed is the main page (`#/`); projects moved to `#/projects`. Posts can be edited, linked to (`#/post/<id>`), filtered, and played in order. The tracklist's remove button stays in view.

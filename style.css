@@ -598,11 +598,7 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .wn-box{display:flex;flex-direction:column;max-height:92vh}
 .wn-head{flex:none}
 .wn-foot{flex:none}
-.wn-body{overflow-y:scroll;overflow-x:hidden;flex:1 1 auto;min-height:0;scrollbar-width:thin;scrollbar-color:rgba(var(--acc-rgb),.45) transparent;-webkit-overflow-scrolling:touch}
-.wn-body::-webkit-scrollbar{width:9px}
-.wn-body::-webkit-scrollbar-track{background:rgba(242,242,233,.04)}
-.wn-body::-webkit-scrollbar-thumb{background:rgba(var(--acc-rgb),.45);border-radius:99px;border:2px solid #0c0c0e}
-.wn-body::-webkit-scrollbar-thumb:hover{background:rgba(var(--acc-rgb),.75)}
+.wn-body{overflow-y:scroll;overflow-x:hidden;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch}
 .pf-mini{display:inline-flex;align-items:center;gap:9px;pointer-events:none;min-width:0;max-width:100%}
 .pf-mini-av{flex:none;display:inline-flex}
 .pf-mini-txt{display:flex;flex-direction:column;min-width:0;line-height:1.2}
@@ -1704,6 +1700,7 @@ tr.cutrow td:first-child{background-image:linear-gradient(var(--cut),var(--cut))
 .feed-composer{background:var(--card);border-color:var(--line);padding:14px;margin-bottom:22px;display:flex;flex-direction:column}
 .feed-composer textarea{min-height:48px;height:48px;resize:none;order:-1}
 .feed-composer:not(.open)>:not(textarea){display:none!important}
+.feed-composer:not(.open) textarea{overflow:hidden}
 .feed-composer.open textarea{height:92px;resize:vertical}
 .feed-composer .c-kinds{margin:12px 0 0}
 .feed-bar{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center;justify-content:space-between;margin-bottom:16px}
@@ -2032,3 +2029,12 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 }
 .brandbig{font-family:"Space Grotesk",system-ui,sans-serif;font-size:clamp(40px,12.5vw,58px);letter-spacing:-.01em} .brandbig span{text-shadow:none}
 .post-reshareof,.post-reshareof:hover{border:1px solid var(--line);border-left-width:1px;background:none;box-shadow:none} .in-feed .post-reshareof,.in-feed .post-reshareof:hover{border:0}
+/* v31.1.1: "a new version is ready" */
+#upbar{position:fixed;z-index:390;top:calc(70px + var(--safe-t));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:8px;width:max-content;max-width:calc(100vw - 32px);padding:8px 8px 8px 16px;border-radius:14px;background:var(--card2);border:1px solid var(--line-strong);box-shadow:0 12px 40px rgba(0,0,0,.5);font-size:14px}
+#upbar span{margin-right:6px} #upbar button{margin:0;min-height:38px;padding:0 14px;flex:none} #upbar .upbar-later{background:none;border-color:transparent;color:var(--mute)}
+@media print{#upbar{display:none}}
+/* v31.1.1: no scroll bars anywhere. Everything still scrolls; scroll-hint.js marks what runs off the side */
+*{scrollbar-width:none} *::-webkit-scrollbar{display:none}
+.sh-nav{position:sticky;left:0;height:0;z-index:6} .sh-nav button{position:absolute;top:4px;width:32px;height:32px;min-height:0;margin:0;padding:0;display:grid;place-items:center;border-radius:50%;background:var(--card2);border:1px solid var(--line-strong);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.45)}
+.sh-nav .ic{width:16px;height:16px} .sh-nav .sh-left{left:8px} .sh-nav .sh-right{right:52px} .sh-nav.at-start .sh-left,.sh-nav.at-end .sh-right{display:none}
+@media print{.sh-nav{display:none}}
