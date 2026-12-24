@@ -19,6 +19,7 @@ rules_version = '2';
 //   covers/singles/{email}/{file}   approved read; owner writes
 //   covers/posts/{author}/{file}    approved read; author writes
 //   posts/{author}/audio/{file}     approved read; author writes
+//   posts/{author}/thought-media/{file}  approved read; author writes (50 MB)
 //   dms/{dmId}/{file}               the two DM participants only
 // ---------------------------------------------------------------------------
 
@@ -116,6 +117,13 @@ service firebase.storage {
     match /posts/{author}/audio/{file=**} {
       allow read: if approved();
       allow write: if isMe(author) && isAudio() && audioFile();
+    }
+
+    // --- photos and videos on thought posts (v31.0.0) ------------------------
+    match /posts/{author}/thought-media/{file=**} {
+      allow read: if approved();
+      allow write: if isMe(author) && audioFile()
+        && (request.resource == null || request.resource.contentType.matches("(image|video)/.*"));
     }
 
     // --- DM attachments (v31 exact participant check) -----------------------
