@@ -200,6 +200,27 @@ service cloud.firestore {
       allow delete: if approved() && em == mail();
     }
 
+    // ---- pages/{handle}: a public page. Anyone can open one they have the address
+    // of, signed in or not; nobody can list them. Only that handle's owner writes it.
+    match /pages/{h} {
+      allow get: if true;
+      allow create, update: if approved()
+        && h.matches("[a-z0-9_.]{3,30}")
+        && getAfter(/databases/$(database)/documents/users/$(me())).data.handle == h
+        && request.resource.data.keys().hasOnly(["data", "at"])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 60000
+        && request.resource.data.at == request.time;
+      allow delete: if approved()
+        && (get(/databases/$(database)/documents/users/$(me())).data.handle == h || isAdmin());
+    }
+    // The working copy. Yours alone.
+    match /pageDrafts/{em} {
+      allow read, delete: if approved() && em == me();
+      allow create, update: if approved() && em == me()
+        && request.resource.data.keys().hasOnly(["data", "at"])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 90000;
+    }
+
     // ---- splitInvites/{token}: a link that lets one person see and agree to their
     // share of one song. Knowing the long random token is what lets you open it.
     match /splitInvites/{tok} {

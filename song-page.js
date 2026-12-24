@@ -222,6 +222,7 @@ export function openSong(x, view, pid, tid) {
     const t = s.track, mine = owner(), f = facts();
     put($(".sg-release"), `<h2>Release details</h2>${mine ? `<div class="sg-form">${FIELDS.map(([k, l, type, ph]) => `<label>${l}<input data-f="${k}" type="${type}" value="${esc(t[k] || "")}" maxlength="80" placeholder="${ph || ""}"></label>`).join("")}</div><div class="sg-row"><button type="button" class="small" data-art>${t.art ? "Change artwork" : "Add artwork"}</button><input type="file" hidden accept="image/*" aria-label="Artwork">${t.art ? "" : `<span class="note">Uses the project cover until you add one.</span>`}</div>`
       : `<dl>${FIELDS.map(([k, l]) => `<dt>${l}</dt><dd>${esc(t[k] || "Not set")}</dd>`).join("")}</dl>`}
+      ${mine && current() ? `<h3>Your public page</h3><p class="note">Put the current version on the page anyone can open. Shares, votes and comments never go on it.</p><button type="button" class="small" data-page>Add to your page</button>` : ""}
       <h3>For APRA AMCOS</h3><p class="note">They take songs through their own Writer Portal. Tap a line to copy it across.</p>${s.sheet ? allAgreed() ? "" : `<p class="sg-warn">Not every writer has agreed yet.</p>` : `<p class="sg-warn">The shares aren't set yet.</p>`}
       <ul class="sg-copy">${f.map(([l, v], i) => `<li><button type="button" data-copy="${i}"><small>${esc(l)}</small><span>${esc(v)}</span></button></li>`).join("")}</ul>${s.sheet ? `<button type="button" class="small" data-pdf>Print or save the split sheet</button>` : ""}`, el => {
       el.querySelectorAll("[data-f]").forEach(i => { i.onchange = () => { const k = i.dataset.f; let v = i.value.trim();
@@ -230,6 +231,7 @@ export function openSong(x, view, pid, tid) {
         x.run(null, () => save({ [k]: v }, `${FIELDS.find(q => q[0] === k)[1]} ${v ? "set to " + v : "cleared"}`)); }; });
       const b = el.querySelector("[data-art]"), a = el.querySelector("[type=file]"); if (b) { b.onclick = () => a.click(); a.onchange = () => { const file = a.files[0]; a.value = ""; if (file) x.run(b, async () => save({ art: await x.uploadArt(file, pid, el) }, "Changed the artwork")); }; }
       el.querySelectorAll("[data-copy]").forEach(c => { c.onclick = async () => { try { await navigator.clipboard.writeText(f[+c.dataset.copy][1]); x.toast("Copied."); } catch (_) { x.toast("Couldn't copy. Select the text instead.", true); } }; });
+      const g = el.querySelector("[data-page]"); if (g) g.onclick = () => x.toPage(pid, tid);
       const p = el.querySelector("[data-pdf]"); if (p) p.onclick = printSheet;
     });
   }
