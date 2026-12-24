@@ -90,7 +90,7 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .setsw .pf-swatch.pf-swatch-none{height:30px;min-height:30px;padding:0 10px}
 .pf-swatch.setsw.pf-swatch-none{width:auto;height:30px;min-height:30px;border-radius:999px;padding:0 10px}
 .pf-avatar img{width:100%;height:100%;object-fit:cover;display:block}
-.pf-avatar.lg{width:104px;height:104px;font-size:34px;border-width:2px}
+
 .pf-avatar.md{width:48px;height:48px;font-size:17px}
 .pf-avatar.sm{width:34px;height:34px;font-size:12px}
 
@@ -114,60 +114,9 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .popup .p-row:hover{background:rgba(var(--acc-rgb),.08);color:var(--ink)}
 .popup .p-row.danger-item{color:var(--cut)}
 .popup .p-row.danger-item:hover{background:rgba(255,77,94,.1)}
-/* v30.8.8: live banner uses the OLD resize-bar aspect (636/118 — the
-   original 118px-tall crop frame at the 680px editor width), NOT the
-   1216/150 live-banner lock. The taller ratio lifts the banner bottom edge
-   clear of the name/social rows in the -52px overlap zone, and the crop
-   frame + editor preview share it, so saved focal+zoom renders identically
-   everywhere. Banner is ~226px tall at full card width; the 118px floor
-   keeps the avatar overlap inside the card on narrow phones. */
-.pf-banner{aspect-ratio:636/118;min-height:118px;background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));border-bottom:1px solid var(--line);
-  background-size:cover;background-position:center;position:relative;overflow:hidden}
-/* v30.9: banner crop/resizer — framed <img> + editor controls.
-   v30.8.8: frame restored to the ORIGINAL resize-bar ratio (636/118, the
-   first version's 118px frame) and the live banner now uses that same
-   ratio instead of 1216/150 — the drag preview stays pixel-true to the
-   profile while the banner reads taller/cleaner in the overlap zone. */
-.pf-banner-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}
-.pf-crop{margin-top:10px}
-.pf-crop-prev{aspect-ratio:636/118;min-height:64px;border:1px solid var(--line-strong);border-radius:var(--radius);background:linear-gradient(135deg,#23231f,#111113 55%,rgba(var(--acc-rgb),.28));position:relative;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
-.pf-crop-prev.hasimg{cursor:grab}
-.pf-crop-prev.hasimg.dragging{cursor:grabbing}
-.pf-crop-row{display:flex;align-items:center;gap:10px;margin-top:8px;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--mute);}
-.pf-crop-row input[type=range]{flex:1;accent-color:var(--acid);min-width:0}
-.pf-head{display:flex;gap:16px;align-items:flex-end;margin:-52px 18px 0;position:relative;z-index:2}
-.pf-head .pf-avatar{box-shadow:0 0 0 4px var(--card)}
-.pf-head .pf-meta{padding-bottom:4px;min-width:0}
-/* Name readability (v30.8.9): the head straddles the banner's bottom edge,
-   so bright banners can wash the name/handle out. NO frosted box — a soft
-   black text shadow sits tight under the glyphs themselves (name, @handle
-   and the verified badge), tracking the words wherever they wrap. No
-   rectangle, no edge, nothing to cut off, and nothing that can reach the
-   social chips below/right. Socials keep their own line under the
-   nameblock (see .pf-head .pf-meta .pf-socials), below the banner seam. */
-.pf-head .pf-nameblock{display:inline-block;max-width:100%;position:relative;
-  text-shadow:0 1px 2px rgba(0,0,0,.55),0 0 10px rgba(0,0,0,.38)}
-.pf-head .pf-nameblock .vtick{filter:drop-shadow(0 1px 2px rgba(0,0,0,.45)) drop-shadow(0 0 6px rgba(0,0,0,.30))}
-.pf-head .pf-meta b{font-family:var(--display);font-size:22px;overflow-wrap:anywhere}
-.pf-head .pf-meta div{font-family:var(--mono);font-size:12px;color:var(--mute);overflow-wrap:anywhere}
-/* The handle/email subline now lives in the nameblock as a <span> (the blur
-   chip wraps name+handle only) — give it its own line + the mono/muted look
-   the old <div class="pf-email"> carried. */
-.pf-head .pf-nameblock .pf-email{display:block;font-family:var(--mono);font-size:12px;color:var(--mute);overflow-wrap:anywhere}
-.pf-bio{margin:14px 18px 0;font-size:14px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
-.pf-facts{display:flex;flex-wrap:wrap;gap:8px 18px;margin:12px 18px 0;font-family:var(--mono);font-size:12.5px;color:var(--mute)}
-.pf-facts a{color:var(--acid);text-decoration:none}.pf-facts a:hover{text-decoration:underline}
-.imgprev{display:flex;gap:12px;align-items:center;margin-top:6px}
-.imgprev img{width:56px;height:56px;object-fit:cover;border:1px solid var(--line-strong)}
-.imgprev .bannerprev img{width:120px;height:56px}
+
 .filebtn{display:inline-flex;align-items:center;cursor:pointer}
-/* v7 profile revamp */
-.pf-strip{display:flex;gap:18px;flex-wrap:wrap;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(var(--acc-rgb),.05),transparent)}
-.pf-strip-label{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--mute);}
-.pf-strip-val{font-family:var(--display);font-weight:700;font-size:20px;line-height:1.1}
-.pf-strip-val span{font-size:13px;color:var(--mute)}
-.pf-preview{display:inline-flex;gap:10px;align-items:center}
-.pf-preview-label{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--mute);}
+
 .pf-swatches{display:inline-flex;gap:8px;flex-wrap:wrap;margin-top:6px}
 .pf-swatch{width:32px;height:32px;min-height:32px;border-radius:50%;border:2px solid var(--line-strong);cursor:pointer;padding:0;transition:.15s}
 .pf-swatch:hover{transform:scale(1.12)}
@@ -176,12 +125,8 @@ nav a.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weig
 .pm-comp{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);margin-top:6px;}
 .popup .p-row span{min-width:0}
 .popup .p-row small{display:block;color:var(--mute);font-family:var(--mono);font-size:12px;text-transform:none;letter-spacing:0}
-.pf-roleline{display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap}
-.pf-helper{font-family:var(--mono);font-size:12px;color:var(--mute);}
-.pf-bio-empty{color:var(--mute);font-style:italic}
-.pf-meters{margin:18px 18px 0;grid-template-columns:repeat(4,minmax(0,1fr))}
-@media (max-width:800px){.pf-meters{grid-template-columns:repeat(2,minmax(0,1fr))}.pf-strip{justify-content:flex-start}}
 
+.pf-helper{font-family:var(--mono);font-size:12px;color:var(--mute);}
 
 /* ---------- type ---------- */
 h2{font-family:var(--display);font-weight:700;font-size:34px;margin:28px 0 4px;letter-spacing:.2px;}
@@ -492,8 +437,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .wn-foot{display:flex;justify-content:flex-end;padding:0 20px 18px}
 
 /* stats strip on home (new v5 touch) */
-.statstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin:18px 0}
-.statstrip .m{margin:0}
+
 @keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 .rise{animation:rise .35s ease both}
 
@@ -503,10 +447,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .pf-who-txt{display:flex;flex-direction:column;line-height:1.25;min-width:0}
 .pf-pill .pf-name{line-height:1.25}
 .pf-pill .pf-sub{display:block;margin-top:3px;line-height:1.3}
-/* Profile head + popover: email gets its own breathing room under the name. */
-.pf-head .pf-meta b{display:block;line-height:1.15}
-.pf-head .pf-meta .pf-email{margin-top:5px;line-height:1.4}
-.pf-head .pf-meta div.pf-email{font-size:12.5px}
+
 .pm-who{min-width:0;flex:1}
 .pm-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.25}
 .pm-email{display:block;margin-top:4px;line-height:1.4;color:var(--mute);font-family:var(--mono);font-size:12px;overflow-wrap:anywhere}
@@ -514,29 +455,11 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 /* Friend / request / search rows: name, then email with a gap, then socials. */
 .row .grow b{line-height:1.3}
 .row small{display:block;margin-top:3px;line-height:1.4}
-/* Social icons — real brand logos (inline SVG) in acid-lime house chips. */
-.pf-socials{display:inline-flex;flex-wrap:wrap;gap:7px;margin-top:9px;vertical-align:middle}
-/* v30.8.8: on profile heads the socials get their OWN line under the
-   nameblock so the whole row sits below the banner seam (was straddling
-   it: icon on banner, handle on card). Block-level, full-width row. */
-.pf-head .pf-meta .pf-socials{display:flex;margin-top:10px}
-.pf-social{display:inline-flex;align-items:center;gap:7px;text-decoration:none;color:var(--ink)}
-.pf-social-ic{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;flex:none;
-  border:1px solid var(--line-strong);border-radius:10px;background:var(--card2);color:var(--ink);transition:.15s}
-.pf-social-ic svg{display:block;flex:none}
-.pf-social:hover .pf-social-ic{border-color:var(--acid);background:var(--acid);color:#0a0a0b;transform:translateY(-1px)}
-.pf-social-h{font-family:var(--mono);font-size:12px;color:var(--mute);overflow-wrap:anywhere}
-.pf-social:hover .pf-social-h{color:var(--acid)}
-.row .pf-socials{margin-top:6px}
-/* Main link on the profile page + editor preview: globe icon + real URL. */
-.pf-mainlink{display:inline-flex;align-items:center;gap:6px;color:var(--acid);vertical-align:middle}
-.pf-mainlink svg{display:block;flex:none}
-.pf-mainlink a{color:var(--acid);text-decoration:underline;text-underline-offset:2px;overflow-wrap:anywhere}
-.pf-mainlink a:hover{text-decoration:underline}
+
 /* v30.9.19: reshared state on the post-card reshare button */
 [data-reshare].on{background:var(--acid);border-color:var(--acid);color:#0a0a0b;font-weight:700}
 [data-reshare].on [data-rscount]{color:#0a0a0b}
-.pf-head .pf-meta .pf-mainlink{margin-top:6px;font-family:var(--mono);font-size:12.5px}
+
 /* What's New modal (v9, restyled v10: no thick white border — the panel now
    carries the same 1px line-strong edge + acid halo as every other dialog,
    with a gradient head, acid markers and a slim Close button). */
@@ -567,10 +490,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
    box — smaller on the big profile head, centred on the text line in
    the pill under any typeface. */
 .pf-verified{vertical-align:-.12em;margin-left:.18em}
-/* v30.6.2: nudge the profile-head tick down a touch — at -.06em it still
-   read high against the 22px display name; -.14em centres it on the cap line. */
-/* v30.8.14: head tick .72em -> .68em (ever so slightly smaller; gap comes from the .18em margin above). */
-.pf-head .pf-meta b .pf-verified,.pf-head .pf-meta .pf-verified{width:.68em;height:.68em;vertical-align:-.14em}
+
 .pf-pill .pf-name{line-height:1.3}
 .pf-pill .pf-name .pf-verified{vertical-align:-.14em}
 /* v30.8.13: badge hugs the name — in the reshare flex row the literal space
@@ -580,15 +500,7 @@ td.num{font-family:var(--mono);font-weight:700;font-size:14px;text-align:center;
 .rsby .rsname-line .pf-verified{margin-left:0}
 .post-comment .cchandle{color:var(--mute);font-family:var(--mono);font-size:12px}
 .post-comment .ccemail{color:var(--mute);font-size:12px;opacity:.75}
-button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0;color:inherit;cursor:pointer}
-/* Editor: the socials fields. */
-.pf-social-edit{border:1px solid var(--line);border-radius:var(--radius-sm);padding:14px 16px;margin:4px 0 16px;background:rgba(var(--acc-rgb),.03)}
-.pf-social-edit-h{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);margin-bottom:12px}
-.pf-soc-row{display:flex;align-items:center;gap:12px;margin-bottom:10px}
-.pf-soc-row:last-of-type{margin-bottom:2px}
-.pf-soc-lab{display:inline-flex;align-items:center;gap:9px;min-width:148px;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--ink)}
-.pf-soc-row input{flex:1;margin-top:0}
-@media (max-width:560px){.pf-soc-lab{min-width:118px}.pf-soc-row{gap:9px}}
+
 /* Public note link row + deep-link flash. */
 .note-linkrow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:10px}
 .note-link{font-family:var(--mono);font-size:12px;color:var(--acid);border:1px dashed var(--line-strong);border-radius:8px;
@@ -599,22 +511,7 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .wn-head{flex:none}
 .wn-foot{flex:none}
 .wn-body{overflow-y:scroll;overflow-x:hidden;flex:1 1 auto;min-height:0;-webkit-overflow-scrolling:touch}
-.pf-mini{display:inline-flex;align-items:center;gap:9px;pointer-events:none;min-width:0;max-width:100%}
-.pf-mini-av{flex:none;display:inline-flex}
-.pf-mini-txt{display:flex;flex-direction:column;min-width:0;line-height:1.2}
-.pf-mini-name{font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
-.pf-mini-sub{font-size:12px;color:var(--mute);font-family:var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:170px}
-.pf-mini-soc{display:inline-flex;flex-wrap:wrap;gap:5px;align-items:center}
-.pf-mini-soc .pf-socials{margin-top:0;gap:5px}
-.pf-mini-soc .pf-social-ic{width:26px;height:26px;border-radius:8px}
-.pf-mini-soc .pf-social-ic svg{width:12px;height:12px}
-.pf-preview{min-width:0}
 
-.pf-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 18px 0}
-.pf-tabs button{border-radius:999px}
-.pf-tabs button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
-.pf-sec{margin:18px 18px 0}
-.pf-sec-h{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);margin-bottom:12px}
 .postcard{border:1px solid var(--line);border-radius:var(--radius);background:rgba(242,242,233,.02);padding:14px 16px;margin-bottom:12px}
 .postcard .p-author{display:flex;gap:10px;align-items:center}
 .postcard .p-author .grow{flex:1;min-width:0}
@@ -663,11 +560,6 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .composer audio{width:100%;margin-top:8px}
 .pcard-cover{width:100%;height:130px;object-fit:cover;display:block;border-bottom:1px solid var(--line)}
 
-.pf-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 18px 0}
-.pf-tabs button{border-radius:999px}
-.pf-tabs button.on{background:var(--acid);color:#0a0a0b;border-color:var(--acid);font-weight:700}
-.pf-sec{margin:18px 18px 0}
-.pf-sec-h{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);margin-bottom:12px}
 .composer{border:1px solid var(--line);border-radius:var(--radius);background:rgba(var(--acc-rgb),.045);padding:16px;margin-bottom:18px}
 .composer .c-kinds{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:11px}
 .composer .c-kinds button{border-radius:999px;min-height:36px}
@@ -756,14 +648,12 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
   @page{size:A4 landscape;margin:10mm}
 }
 
-
 /* ---------- v12: upload progress (Storage) ---------- */
 .upbar{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:12.5px;color:var(--mute)}
 .upbar-name{flex:none;max-width:40vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .upbar-track{flex:1;height:8px;border:1px solid var(--line-strong);border-radius:99px;overflow:hidden;background:var(--bg2);min-width:80px}
 .upbar-track i{display:block;height:100%;background:linear-gradient(90deg,var(--acid-d),var(--acid));transition:width .2s}
 .upbar-pct{flex:none;font-family:var(--mono);color:var(--acid);font-weight:700}
-
 
 /* ---------- v14: global upload bar, cover row, custom player, bell, follows ----------
    The white native <audio controls> is gone everywhere — .sp-player is a
@@ -856,27 +746,13 @@ button.notifrow{font:inherit;text-align:left;width:100%;background:none;border:0
 .sp-bar audio{display:none}
 body.sp-on{padding-bottom:104px}
 @media (max-width:640px){.sp-bar{gap:8px;padding:7px 10px 7px 7px;bottom:10px}.sp-bar-title{max-width:110px}.sp-bar .sp-time{font-size:10.5px}}
-.pf-mute-row{display:inline-flex;gap:6px;flex-wrap:wrap}
 
 /* notification bell */
 .bellbtn{position:relative;background:#101216;border:2px solid var(--line);border-radius:var(--radius-sm);color:#fff;width:42px;height:42px;font-size:17px;cursor:pointer;display:flex;align-items:center;justify-content:center;transition:border-color .12s ease,color .12s ease}
 .bellbtn:hover{border-color:var(--acc,#d4ff00)}
 .bellbtn.has-unread{color:var(--acc,#d4ff00);border-color:var(--acc,#d4ff00)}
 .bellcount{position:absolute;top:-7px;right:-7px;background:var(--acc,#d4ff00);color:#0b0d10;font-size:10px;font-weight:900;min-width:19px;height:19px;border-radius:99px;display:flex;align-items:center;justify-content:center;padding:0 5px;border:2px solid #0b0d10}
-/* v30.6: no border on the notifications box — cleaner; the deep shadow
-   still lifts it off the page and the accent shows via unread rows/icons. */
-.notifpanel{background:#101216;border:none;border-radius:var(--radius-sm);box-shadow:0 18px 54px rgba(0,0,0,.75);max-height:min(480px,calc(100vh - 120px));overflow:auto;padding:12px}
-.notif-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px}
-.notifrow{display:flex;gap:10px;padding:9px 8px;border-radius:var(--radius-sm);border-bottom:1px solid var(--line);color:var(--ink);text-decoration:none;align-items:flex-start}
-.notifrow:hover{background:#15181e}
-.notifrow.unread{background:rgba(var(--acc-rgb),.07)}
-.notifrow.unread .notif-ic{color:var(--acc,#d4ff00)}
-.notif-ic{font-size:15px;color:var(--mute);flex:0 0 auto;width:22px;text-align:center;padding-top:1px}
 
-/* follow bits */
-.pf-followline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 20px 0}
-.followcounts{font-family:var(--mono);font-size:12.5px;color:var(--mute)}
-.followcounts .dotsep{margin:0 6px;color:var(--mute)}
 /* v20: follower/following list modal + clickable Song-files rows */
 .follbox .wn-head{display:flex;justify-content:space-between;align-items:flex-start;padding:18px 20px 0}
 .folltabs{display:flex;gap:8px;margin:0 0 12px}
@@ -889,23 +765,9 @@ body.sp-on{padding-bottom:104px}
 .followrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
 .followrow:last-child{border-bottom:0}
 .fl-h{font-family:var(--mono);font-size:12px;letter-spacing:.12em;color:var(--acc,#d4ff00);margin:14px 0 4px}
-.pf-notif-edit{margin-top:16px;border:2px solid var(--line);border-radius:var(--radius-sm);padding:12px;background:#0c0e11}
-.pf-notif-row{display:flex;gap:10px;align-items:flex-start;margin-top:9px;text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);cursor:pointer}
-.pf-notif-row input{width:17px;height:17px;margin-top:2px;accent-color:var(--acc,#d4ff00);flex:0 0 auto}
-.pf-notif-row small{display:block;color:var(--mute);font-size:12px;margin-top:1px}
+
 .who{display:flex;align-items:center;gap:10px}
 
-/* ---------- v27: profile spacing + singles tiles (Claude's diagnosis, finished) ----------
-   Causes fixed: (1) the in-page button rows used .exp-pad, which only pads
-   inside popups — Edit profile sat flush on the card border; (2) the generic
-   .m stat-tile style leaked onto the singles meta line, and the tile's play
-   button had no placement at all. All v27 rules sit LAST so they win over
-   the duplicated blocks above without touching them. */
-.pf-actions{display:flex;gap:10px;flex-wrap:wrap;padding:16px 18px 0}
-.pf-actions .button{display:inline-flex}
-.pf-actions .button button{height:100%}
-/* (v27 note: .pf-head keeps its original bottom alignment — centering it
-   pushed the email line onto the banner's bottom border in the preview.) */
 /* singles tiles: cover, overlaid round play, clean body */
 .songtile{position:relative;display:flex;flex-direction:column}
 .songtile .songtile-body{padding:10px 12px 12px;display:flex;flex-direction:column;gap:3px;flex:1}
@@ -988,7 +850,7 @@ body.sp-on{padding-bottom:104px}
 .rsdeleted .rsfoot{color:var(--cut)}
 
 /* ---------- v30 (cont.): settings panel + colour picker + prefs ---------- */
-.setpop{padding:0}
+
 .setpop-body{padding:6px 18px 14px}
 .setsec{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--acid);margin:16px 0 2px}
 .setsec:first-child{margin-top:8px}
@@ -1049,7 +911,7 @@ html.sp-compact .post-actions{margin-top:8px}
 .postpop-bar{margin-bottom:10px;display:flex;justify-content:flex-end}
 .postbox .post-comments{margin-top:14px}
 .fontbtn.on .fontbtn-sample{color:var(--acid)}
-.pf-handle{font-family:var(--mono);font-size:12px;color:var(--acid);font-weight:700}
+
 /* ---------- v30.6: Settings is a CENTRED POPUP over any page ----------
    The .exp wrap centres it (flex, full-viewport, dark backdrop) exactly
    like the post popup; the box is a wide .expbox that scrolls internally.
@@ -1301,7 +1163,6 @@ body.sp-full-open{overflow:hidden}
   .sp-volbox{display:none}
   .sp-bar{gap:7px}
 }
-
 
 /* v30.9.3: one player UI in full-screen, anchored resize/X, toast above the
    player, scrubber ball reaches the end, cleaner lyric editor, single-line
@@ -1660,9 +1521,6 @@ tr.maybe td:first-child{background-image:linear-gradient(var(--maybe),var(--mayb
 tr.cutrow td:first-child{background-image:linear-gradient(var(--cut),var(--cut))}
 
 /* profile */
-.pf-banner{width:100%}
-.meters.pf-meters{margin:18px 18px 0;grid-template-columns:repeat(auto-fit,minmax(130px,1fr))}
-.pf-meters .m{background:var(--card2)}
 
 /* messages */
 .threadrow{gap:2px;align-items:center}
@@ -1786,7 +1644,7 @@ body{background:var(--bg);-webkit-tap-highlight-color:transparent;overscroll-beh
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .ic{width:20px;height:20px;flex:none;display:inline-block;vertical-align:-.28em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
 .ic-on{fill:currentColor}
-.pf-facts .ic,.rs-head .ic{width:16px;height:16px;vertical-align:-.2em}
+.rs-head .ic{width:16px;height:16px;vertical-align:-.2em}
 h1,.view-h1{font-size:34px;font-weight:700;letter-spacing:-.025em;margin:36px 0 4px}
 h2,.card h2,.card h3,.note-card h3{font-size:19px;font-weight:650;letter-spacing:-.012em}
 .sub,.note{color:var(--mute);font-weight:400}
@@ -1842,7 +1700,7 @@ a:not([class]),button.link{text-underline-offset:3px}
 .pj-head .stamp{border:0!important;padding:0;font-weight:400;text-transform:lowercase;color:var(--dim)}
 .projcover-edit>.songcover,.projcover-edit>.emptycover{border:0;box-shadow:0 14px 40px rgba(0,0,0,.45)}
 .meters{gap:0 28px;margin:26px 0 30px}
-.m,.pf-meters .m{background:none;border:0;border-radius:0;padding:0;box-shadow:none}
+.m{background:none;border:0;border-radius:0;padding:0;box-shadow:none}
 .m .v,.m .v.warn-t{font-size:26px;font-weight:650;letter-spacing:-.02em;color:var(--ink);margin-top:2px}
 .m .h{font-size:12.5px;margin-top:2px} .bar{height:4px}
 .tray{border:0;background:rgba(255,178,36,.08);border-radius:var(--radius)} .tray h3{color:var(--ink)} .prop{background:rgba(255,255,255,.05)}
@@ -1891,14 +1749,10 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 
 /* composer and profile */
 .composer{background:none;border:0;padding:0}
-.composer .c-kinds button.on,.pf-tabs button.on{background:rgba(255,255,255,.14);color:var(--ink);font-weight:600}
-.composer .c-kinds button,.pf-tabs button{background:none;color:var(--mute);font-size:14px}
-.pf-tabs{gap:4px;margin-top:26px} .pf-tabs button{min-height:36px}
-#view>.card:has(.pf-banner){background:none;border-radius:0}
-.pf-banner{border:0;border-radius:var(--radius)} .emptycover,.pf-banner:empty{background:linear-gradient(145deg,#242428,#151517)}
-.pf-head{margin:-44px 18px 0} .pf-head .pf-avatar{box-shadow:0 0 0 5px var(--bg);background-color:#202318}
-.pf-head .pf-meta{padding-top:52px}
-.pf-meters{gap:18px 28px}
+.composer .c-kinds button.on{background:rgba(255,255,255,.14);color:var(--ink);font-weight:600}
+.composer .c-kinds button{background:none;color:var(--mute);font-size:14px}
+
+ .emptycover{background:linear-gradient(145deg,#242428,#151517)}
 
 /* messages, notes, friends */
 .dmgrid>div:first-child .card{background:none;padding:0} .dmgrid{gap:32px}
@@ -1955,14 +1809,13 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
   /* pop-ups rise from the bottom like an app */
   .exp{padding:calc(20px + var(--safe-t)) 0 0;align-items:flex-end}
   .expbox{width:100%;max-width:none;max-height:100%;border:0;border-radius:18px 18px 0 0;padding-bottom:var(--safe-b)} .expbox.popup{border-radius:16px;padding-bottom:0}
-  .pf-head{margin:-40px 4px 0} .pf-bio,.pf-facts,.meters.pf-meters,.pf-tabs{margin-left:4px;margin-right:4px} .pf-actions,.pf-followline{padding-left:4px;padding-right:4px} .pf-head .pf-meta{padding-top:44px}
-  .pf-avatar.lg{width:88px;height:88px;font-size:28px} .pf-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none} .pf-tabs button{flex:none;min-height:40px}
+
   .post-actions button.small,.rsrow button.small{min-height:44px;margin:-6px 0} .post-actions,.rsrow{gap:26px}
   .chatbox{background:none;border-radius:0}
 }
 
 /* tidy: selected tabs have no outline, text sits clear of what it follows */
-.filter button.on,.tabs button.on,.pf-tabs button.on,.composer .c-kinds button.on,.gate-tabs button.on{border-color:transparent}
+.filter button.on,.tabs button.on,.composer .c-kinds button.on,.gate-tabs button.on{border-color:transparent}
 .tools .tip{width:100%;max-width:none}
 .pcard .pm,.pj-kick{gap:4px} .post-reshareof .post-song+.rsbody,.post-song+.post-text{margin-top:12px}
 #trackTable .delcell{background:var(--bg)} #trackTable tr:hover td.delcell{background:#131314} #trackTable .delcell{box-shadow:3px 0 0 var(--bg)}
@@ -1971,7 +1824,7 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .cpick-more{margin-top:12px} .cpick-more summary{cursor:pointer;color:var(--mute);font-size:13.5px;min-height:32px}
 .cpick{background:none;border-color:var(--line)}
 .setsec,.expbox .kicker,.pm-comp{color:var(--mute)!important} .setrow-d,.p-row small{font-weight:400}
-#view>.card:has(.pf-banner){max-width:900px;margin:20px auto 0}
+
 .sp-tab{border:0;background:none;color:var(--mute)} .sp-tab.on{background:var(--fill);color:var(--ink)}
 .sp-bar.is-full{background:#101012}
 .sp-playbig{background:var(--ink)} .sp-navbig{border-color:transparent}
@@ -1981,8 +1834,7 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
   .pj-head{padding-top:14px}
   .tools .tip{display:none}
   /* project numbers on one line */
-  .meters:not(.pf-meters){grid-template-columns:repeat(4,auto);justify-content:space-between;gap:12px} .meters:not(.pf-meters) .h,.meters:not(.pf-meters) .bar,.pf-meters .h{display:none}
-  .meters.pf-meters{grid-template-columns:repeat(auto-fit,minmax(76px,auto));gap:14px 20px}
+
   /* folded track rows line up whether or not they have a song */
   .titlecell{min-height:40px} #trackTable tr::before{top:27px} #trackTable td:nth-child(11){top:8px}
   #trackTable tr.open td:nth-child(n+3):not(.delcell){margin-right:-46px} #trackTable tr.open{padding-bottom:18px} #trackTable tr.open td:nth-child(3){grid-column:1/-1}
@@ -2011,11 +1863,11 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 }
 
 /* finishing touches */
-.pf-avatar,.pf-head .pf-avatar{background-color:var(--bg);background-image:linear-gradient(rgba(var(--acc-rgb),.16),rgba(var(--acc-rgb),.16))} .pf-avatar[style*="background"]{background-image:none}
+.pf-avatar{background-color:var(--bg);background-image:linear-gradient(rgba(var(--acc-rgb),.16),rgba(var(--acc-rgb),.16))} .pf-avatar[style*="background"]{background-image:none}
 .sp-full-cover .emptycover,.sp-bar-cover .emptycover{width:100%;height:100%;border-radius:inherit}
 .sp-mode-wide{border-color:transparent;background:none} .sp-qrow,.sp-queue [class*="row"]{border-color:transparent}
 @media (max-width:800px){
-  .m .v,.m .v.warn-t{font-size:23px} .pf-sec{margin-left:4px;margin-right:4px}
+  .m .v,.m .v.warn-t{font-size:23px}
   .dmgrid{margin-top:14px} .dmgrid:has(#chatF){margin-top:0} .dmgrid:has(#chatF) .chatbox{margin-top:0;margin-bottom:0}
 }
 @media (max-width:640px){.sp-volrow{display:none}}
@@ -2038,3 +1890,85 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
 .sh-nav{position:sticky;left:0;height:0;z-index:6} .sh-nav button{position:absolute;top:4px;width:32px;height:32px;min-height:0;margin:0;padding:0;display:grid;place-items:center;border-radius:50%;background:var(--card2);border:1px solid var(--line-strong);color:var(--ink);box-shadow:0 4px 14px rgba(0,0,0,.45)}
 .sh-nav .ic{width:16px;height:16px} .sh-nav .sh-left{left:8px} .sh-nav .sh-right{right:52px} .sh-nav.at-start .sh-left,.sh-nav.at-end .sh-right{display:none}
 @media print{.sh-nav{display:none}}
+
+/* ---------- profiles ----------
+   Every size here is a share of the banner's width. So a banner that lines up
+   with the picture lines up on every screen, and in Edit profile too. */
+#view>.card:has(.pf-top){max-width:900px;margin:20px auto 0;padding:0;border:0;background:none;border-radius:0;overflow:visible}
+.pf-banner{position:relative;overflow:hidden;aspect-ratio:3/1;border-radius:var(--radius);background:linear-gradient(145deg,#242428,#151517)}
+.pf-banner.is-plain{aspect-ratio:5/1;background:linear-gradient(120deg,rgba(var(--acc-rgb),.28),rgba(var(--acc-rgb),.05))}
+.pf-banner-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.pf-banner.from-pic .pf-banner-img{filter:blur(28px) saturate(1.3) brightness(.7);transform:scale(1.25)}
+.pf-head{display:grid;grid-template-columns:23% minmax(0,1fr);column-gap:2.6%;margin:0 4%}
+.pf-head .pf-avatar{position:relative;width:100%;height:auto;aspect-ratio:1;margin-top:-62%;align-self:start;border:0;font-size:52px;box-shadow:0 0 0 5px var(--ring,var(--bg))}
+.pf-meta{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 16px;min-width:0;padding-top:12px}
+.pf-nameblock{flex:1 1 220px;min-width:0}
+.pf-nameblock b{display:block;font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2;overflow-wrap:anywhere}
+.pf-nameblock .keep{white-space:nowrap} .pf-nameblock .pf-verified,.pf-nameblock .pf-verified-svg{width:.72em;height:.72em} .pf-nameblock .pf-verified{margin-left:.22em;vertical-align:-.02em}
+.pf-email{display:flex;align-items:center;gap:8px;margin-top:3px;color:var(--mute);font-size:14px} .pf-email>span:first-child{overflow-wrap:anywhere}
+.pf-socials{display:flex;flex-wrap:wrap;gap:2px;margin:0 -10px}
+.pf-social{display:inline-flex;align-items:center;justify-content:center;flex:none;width:38px;height:38px;border-radius:50%;color:var(--mute);transition:background .15s,color .15s}
+.pf-social svg{display:block;width:18px;height:18px} .pf-social svg.wide{width:23px;height:23px} a.pf-social:hover{color:var(--ink);background:var(--fill)}
+.row .pf-socials{margin:4px 0 0 -7px} .row .pf-social{width:30px;height:30px} .row .pf-social svg{width:15px;height:15px} .row .pf-social svg.wide{width:19px;height:19px}
+.pf-bio,.pf-facts,.pf-missing,.pf-followline,.pf-actions,.pf-stats,.pf-tabs,.pf-sec{margin-left:4%;margin-right:4%}
+.pf-bio{margin-top:16px;max-width:62ch;font-size:15px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.pf-facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;color:var(--mute);font-size:14px}
+.pf-fact,.pf-mainlink{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%} .pf-facts svg{flex:none;width:16px;height:16px}
+.pf-fact span,.pf-mainlink a{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pf-mainlink a{color:var(--ink);text-decoration:none} .pf-mainlink a:hover{text-decoration:underline}
+.pf-missing{margin-top:12px;margin-bottom:0}
+.pf-followline{display:flex;flex-wrap:wrap;gap:4px 20px;margin-top:14px;color:var(--mute);font-size:14px}
+.pf-followline b{color:var(--ink);font-weight:650} .pf-followline button.link{color:inherit;font-weight:400;font-size:inherit;text-decoration:none} .pf-followline button.link:hover{text-decoration:underline}
+.pf-actions{display:flex;align-items:center;gap:8px;margin-top:18px}
+.pf-actions button{min-height:40px} .pf-friend{display:inline-flex;align-items:center;gap:7px} .pf-friend .ic{width:18px;height:18px}
+.pf-actions .post-more summary{width:40px;height:40px} .pf-actions .post-menu{right:auto;left:0}
+.iconbtn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:40px;height:40px;min-height:40px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute)}
+.iconbtn:hover{background:var(--fill);color:var(--ink)} .iconbtn .ic{width:20px;height:20px}
+.pf-stats{display:flex;gap:30px;margin-top:24px;color:var(--mute);font-size:13px} .pf-stats b{display:block;color:var(--ink);font-size:21px;font-weight:650;letter-spacing:-.02em}
+.pf-tabs{display:flex;gap:4px;margin-top:24px;overflow-x:auto;scrollbar-width:none}
+.pf-tabs button{flex:none;min-height:38px;border-color:transparent;border-radius:999px;background:none;color:var(--mute);font-size:14px} .pf-tabs button.on{background:rgba(255,255,255,.14);color:var(--ink);font-weight:600}
+.pf-sec{margin-top:18px}
+
+/* Edit profile */
+#profilePop .expbox{--ring:#161618} #profilePop .wn-head{align-items:center;padding:12px 14px 12px 4%;background:none} .pf-edit .exp-pad{padding:16px 4% 22px} #profilePop .pf-banner{border-radius:0}
+#pfCropPrev[data-own=true]{cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none} #pfCropPrev.dragging{cursor:grabbing} #pfCropPrev:focus-visible{outline:2px solid var(--acid);outline-offset:-2px}
+.pf-medias{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center} .pf-media{display:flex;align-items:center;gap:8px} .pf-media b{font-size:14px;font-weight:600} .pf-medias button{min-height:38px}
+.pf-edit .pf-zoom{display:flex;align-items:center;gap:10px;flex:1 1 220px;margin:0} .pf-zoom input{flex:1;min-width:0;margin:0;padding:0;accent-color:var(--acid)} .pf-zoom input:disabled{opacity:.35}
+.pf-edit h3{margin:26px 0 2px} .pf-edit .note{margin:8px 0 0} .pf-edit details{margin-top:18px} .pf-edit summary{cursor:pointer;color:var(--mute);font-size:14px;font-weight:600}
+.pf-edit .pf-soc-row{display:grid;grid-template-columns:34px 92px minmax(0,1fr);align-items:center;gap:8px;margin:8px 0 0} .pf-soc-row input{margin:0}
+.pf-save{position:sticky;bottom:0;z-index:3;display:flex;align-items:center;justify-content:flex-end;gap:14px;padding:12px 4%;background:#161618;border-top:1px solid var(--line)} .pf-save .msg{flex:1;margin:0}
+
+/* a press on a play button always lands on the button, never on the icon being swapped */
+[data-playbtn],.sp-play,.sp-playbig{touch-action:manipulation;-webkit-tap-highlight-color:transparent} [data-playbtn]>*,.sp-play>*,.sp-playbig>*,.sp-nav>*,.sp-mute>*{pointer-events:none}
+/* On/Off settings are switches. The word stays for screen readers. */
+.setlink.switch{position:relative;flex:none;width:46px;height:28px;min-height:28px;padding:0;border:0;border-radius:99px;background:rgba(255,255,255,.16);font-size:0;transition:background .18s}
+.setlink.switch::before{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:transform .18s} .setlink.switch.on{background:var(--acid)} .setlink.switch.on::before{transform:translateX(18px);background:#0a0a0b}
+/* messages at the bottom of the screen */
+#toast{background:#2b2b2f;color:var(--ink);font-weight:600;border-radius:12px;box-shadow:0 14px 44px rgba(0,0,0,.6)} #toast.bad{background:#43191e;color:#ffc4c9;box-shadow:0 14px 44px rgba(0,0,0,.6)}
+.toast-undo,.toast-undo:hover,#toast.bad .toast-undo{border:0;background:none;color:var(--acid);font-size:14px;font-weight:700}
+
+/* alerts */
+.notifpanel{position:fixed;z-index:98;display:flex;flex-direction:column;width:min(390px,calc(100vw - 24px));max-height:min(580px,calc(100vh - 110px));background:#161618;border-radius:16px;box-shadow:0 24px 70px rgba(0,0,0,.7);outline:none}
+.notif-head{display:flex;align-items:center;justify-content:space-between;padding:10px 8px 6px 18px;font-size:16px}
+.notif-list{overflow-y:auto;padding:0 8px 8px} .notif-list .empty{padding:34px 18px;border:0}
+.notifrow{display:flex;align-items:center;gap:13px;width:100%;padding:10px;border:0;border-radius:var(--radius-sm);background:none;color:var(--ink);font-size:14px;font-weight:400;line-height:1.4;text-align:left}
+.notifrow:hover{background:var(--fill)} .notifrow.unread::after{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--acid)}
+.notifrow .grow{flex:1;min-width:0} .notifrow b{font-weight:650} .notif-line{display:-webkit-box;overflow:hidden;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}
+.notifrow small{display:flex;white-space:nowrap;margin-top:1px;color:var(--mute);font-size:12.5px} .notifrow small span{min-width:0;overflow:hidden;text-overflow:ellipsis} .notifrow small time{flex:none} .notifrow small span+time::before{content:"·";margin:0 5px}
+.notif-who{position:relative;flex:none} .notif-who .pf-avatar{width:42px;height:42px;font-size:15px}
+.notif-ic{position:absolute;right:-5px;bottom:-4px;display:flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:50%;background:#161618;color:var(--acid)} .notif-ic .ic{width:13px;height:13px}
+
+@media (max-width:800px){
+  #view>.card:has(.pf-top){margin-top:0}
+  #view>.card>.pf-top{margin:0 calc(-1*max(16px,env(safe-area-inset-left,0px)))} #view .pf-banner{border-radius:0}
+  .pf-bio,.pf-facts,.pf-missing,.pf-followline,.pf-actions,.pf-stats,.pf-tabs,.pf-sec{margin-left:0;margin-right:0}
+  .pf-social,.iconbtn,.pf-actions .post-more summary{width:44px;height:44px;margin:0} .pf-actions button,.pf-tabs button{min-height:44px} .pf-socials{gap:0;margin:0 -13px}
+}
+@media (max-width:640px){
+  .pf-head{display:block} .pf-head .pf-avatar{display:flex;width:23%;margin-top:-14.26%;font-size:24px;box-shadow:0 0 0 3px var(--ring,var(--bg))}
+  .pf-meta{display:block;padding-top:10px} .pf-nameblock b{font-size:23px} .pf-meta .pf-socials{margin-top:6px}
+  .pf-actions{gap:6px} .pf-actions>button:not(.pf-friend),.pf-actions>.button{flex:1 1 0;min-width:0} .pf-actions .button button{width:100%} .pf-actions button{padding-left:10px;padding-right:10px}
+  .pf-friend{justify-content:center;width:44px;padding:0!important} .pf-friend[data-sure]{width:auto;padding:0 12px!important} .pf-friend span{display:none} .pf-friend.hot{flex:1 1 0!important;width:auto} .pf-friend.hot span{display:inline}
+  .pf-actions .post-menu{left:auto;right:0} .pf-stats{gap:0;justify-content:space-between}
+  .pf-edit .pf-soc-row{grid-template-columns:30px 78px minmax(0,1fr)}
+}
