@@ -13,11 +13,11 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential,
   createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification,
-  sendPasswordResetEmail, updateProfile, signOut
+  sendPasswordResetEmail, updateProfile, signOut, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
-  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, getCountFromServer, FieldPath, deleteField
+  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, increment, getCountFromServer, FieldPath, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
@@ -2750,10 +2750,21 @@ async function pickStartHandle(wanted) {
   if (!isValidHandle(base)) base = normHandle(base + "_sp") ; if (!isValidHandle(base)) base = "artist";
   const taken = new Set();
   try { (await getDocs(collection(db, "users"))).docs.forEach(d => { if (d.id === email) return; const u = d.data(); taken.add(effectiveHandle(u, d.id)); if (handleHoldDaysLeft(u) > 0) taken.add(prevHandleOf(u)); }); } catch (_) {}
-  if (!taken.has(base)) return base;
-  for (let i = 2; i < 500; i++) { const h = base.slice(0, 26) + i; if (!taken.has(h)) return h; }
+  const free = async h => !taken.has(h) && !await handleReserved(h);
+  if (await free(base)) return base;
+  for (let i = 2; i < 500; i++) { const h = base.slice(0, 26) + i; if (await free(h)) return h; }
   return base;
 }
+/* v31.6.0: every handle in use has a slip at handles/<handle>. One slip, one person, so two people
+   can't end up with the same one. Only its holder can open it: being refused means it's taken. */
+const handleRef = h => doc(db, "handles", h);
+async function handleReserved(h) {
+  try { const s = await getDoc(handleRef(h)); if (!s.exists()) return false; const d = s.data(); return d.by !== email && !(d.freeAt > 0 && d.freeAt <= Date.now()); }
+  catch (e) { return e.code === "permission-denied"; }
+}
+const holdHandle = (b, h) => b.set(handleRef(h), { by: email, at: serverTimestamp(), freeAt: 0 });
+/* The old one stays theirs for 30 days, then anyone can take it. */
+const letGoHandle = (b, h) => b.update(handleRef(h), { freeAt: Date.now() + HANDLE_COOLDOWN_MS });
 function isValidHandle(h) { return typeof h === "string" && HANDLE_RE.test(h) && !h.includes(".."); }
 async function findHandleOwner(handle, exact) {
   const target = String(handle || "").toLowerCase(); if (!target) return null;
@@ -2827,6 +2838,7 @@ async function assertHandleAvailable(raw) {
       }
     }
   } catch (_) {}
+  if (!takenMsg && await handleReserved(h)) takenMsg = "@" + h + " is already taken by someone else. Try another.";
   if (takenMsg) throw new Error(takenMsg);
   return h;
 }
@@ -3500,12 +3512,6 @@ function healReshareCountsIn(rootEl) {
         const derived = counts[id] || 0;
         const n = Math.max(stored, derived);
         if (n > 0) paintCount(id, n);
-        /* Heal the stored cache when the docs prove it wrong. */
-        if (ref && derived > stored) {
-          updateDoc(doc(db, "posts", id), { reshareCount: derived })
-            .then(() => { ref.reshareCount = derived; })
-            .catch(() => {});
-        }
       });
     };
     /* v30.9.20: finish runs ONCE, after the one-time all-reshares load —
@@ -3658,12 +3664,12 @@ function wirePostCards(rootEl, profiles, repaint) {
     } catch (_) {}
     return count;
   };
-  /* Write the true count to the post doc + repaint every on-screen copy. */
-  const writeReshareCount = async (postId, n) => {
+  /* My mark under a post I reshared. The rules only move the count along with one of these. */
+  const reshareMark = postId => doc(db, "posts", postId, "reshares", email);
+  const showReshareCount = (postId, n) => {
     const ref = postRefs.get(postId);
     if (ref) ref.reshareCount = n;
     document.querySelectorAll('[data-rscount="' + CSS.escape(postId) + '"]').forEach(x => { x.textContent = n; });
-    try { await updateDoc(doc(db, "posts", postId), { reshareCount: n }); } catch (_) {}
   };
   const paintReshareBtns = (postId, on) => {
     document.querySelectorAll('[data-reshare="' + CSS.escape(postId) + '"]').forEach(x => {
@@ -3679,14 +3685,15 @@ function wirePostCards(rootEl, profiles, repaint) {
     const mine = await myResharesOf(id).catch(() => []);
     if (mine.length) {
       try {
-        const batch = writeBatch(db);
+        const batch = writeBatch(db), mark = reshareMark(id), counted = (await getDoc(mark).catch(() => null))?.exists();
         mine.forEach(rid => batch.delete(doc(db, "posts", rid)));
+        if (counted) { batch.delete(mark); batch.update(doc(db, "posts", id), { reshareCount: increment(-1) }); }
         await batch.commit();
         mine.forEach(rid => postRefs.delete(rid));
         bell("drop", src.authorEmail, "reshares", { key: id });
         /* v30.9.20: rewrite the count from the docs, never blind maths. */
         const trueCount = await recountResharesOf(id).catch(() => Math.max(0, (displayReshareCount(src) || 0) - mine.length));
-        await writeReshareCount(id, trueCount);
+        showReshareCount(id, trueCount);
         paintReshareBtns(id, false); learn("unreshare", src);
         toast("Removed your reshare.");
       } catch (err) { toast(errText(err), true); }
@@ -3702,10 +3709,13 @@ function wirePostCards(rootEl, profiles, repaint) {
       createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
     };
     try {
-      const newRef = await addDoc(collection(db, "posts"), {
+      const newRef = doc(collection(db, "posts")), batch = writeBatch(db), mark = reshareMark(id), counted = (await getDoc(mark).catch(() => null))?.exists();
+      batch.set(newRef, {
         kind: "reshare", authorEmail: email, authorName: myName || email, text: "", title: "", reshareOf: snapshot,
         likes: [], commentCount: 0, createdAt: serverTimestamp()
       });
+      if (!counted) { batch.set(mark, { at: serverTimestamp() }); batch.update(doc(db, "posts", id), { reshareCount: increment(1) }); }
+      await batch.commit();
       postRefs.set(newRef.id, { id: newRef.id, kind: "reshare", authorEmail: email, reshareOf: snapshot, likes: [], commentCount: 0 });
       /* The alert opens their reshare. If they undo it, it opens your post instead. */
       bell("again", src.authorEmail, "reshares", { ...aboutPost(src, newRef.id), key: id, link: "#/post/" + id });
@@ -3714,7 +3724,7 @@ function wirePostCards(rootEl, profiles, repaint) {
          that actually exist (the v30.9.19 "RESHARED · 0" bug). */
       try {
         const trueCount = await recountResharesOf(id).catch(() => (Number(src.reshareCount) || 0) + 1);
-        await writeReshareCount(id, trueCount);
+        showReshareCount(id, trueCount);
       } catch (_) { /* count is a nicety; the reshare itself already landed */ }
       paintReshareBtns(id, true); learn("reshare", src);
       toast("Reshared to your profile.");
@@ -4682,12 +4692,17 @@ async function ensureProfile() {
        stored as "@name" used to fail here and leave the person's profile blank. */
     myName = data.displayName; myProfile = data;
     storedHandleRaw = data.handle;
-    try { await setDoc(ref, writeData, { merge: true }); }
+    try {
+      const b = writeBatch(db); b.set(ref, writeData, { merge: true });
+      if (fresh && data.handle) holdHandle(b, data.handle);
+      await b.commit();
+    }
     catch (err) {
       if (!existing.handle || existing.handle === data.handle) throw err;
       storedHandleRaw = existing.handle; /* older rules won't let sign-in tidy it: leave it, show it clean */
       await setDoc(ref, { ...writeData, handle: existing.handle }, { merge: true });
     }
+    if (!fresh && isValidHandle(data.handle)) keepMyHandle(data.handle);
     if (fresh) { clearSignup(email); if (wantedH && wantedH !== data.handle) toast(`@${wantedH} was taken, so you're @${data.handle}. You can change it in Edit profile.`); }
     /* v30.9.20: profile wins. Only when the profile has none yet do we
        fall back to the local cache (and seed the profile with it). */
@@ -4778,6 +4793,11 @@ async function ensureEmberFriend30923() {
   if (!pair[1].exists()) b.set(emberRef, { email, since: serverTimestamp(), auto: "ember" });
   await b.commit();
 }
+/* People from before slips existed get theirs the next time they sign in. */
+async function keepMyHandle(h) {
+  try { if ((await getDoc(handleRef(h))).exists()) return; const b = writeBatch(db); holdHandle(b, h); await b.commit(); }
+  catch (e) { console.warn("handle slip:", e.code || e); }
+}
 async function saveMyProfile(patch) {
   const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
   /* v30: @handle — Instagram rules (see normHandle). Validated + unique.
@@ -4851,7 +4871,10 @@ async function saveMyProfile(patch) {
   const oldMedia = storagePathsOf([myProfile || {}]);
   const cleanWrite = { ...clean };
   if (!handleChanged) delete cleanWrite.handle; /* unchanged: leave whatever is stored alone */
-  await setDoc(doc(db, "users", email), { email, ...cleanWrite, updatedAt: serverTimestamp() }, { merge: true });
+  const old = handleChanged && isValidHandle(curStoredHandle) ? await getDoc(handleRef(curStoredHandle)).catch(() => null) : null, b = writeBatch(db);
+  b.set(doc(db, "users", email), { email, ...cleanWrite, updatedAt: serverTimestamp() }, { merge: true });
+  if (handleChanged) { holdHandle(b, clean.handle); if (old && old.exists()) letGoHandle(b, curStoredHandle); }
+  await b.commit();
   if (handleChanged) storedHandleRaw = clean.handle;
   /* v31: a merge can't remove entries from a map, so a cleared social link came back. */
   await updateDoc(doc(db, "users", email), { socials: clean.socials });
@@ -5561,6 +5584,8 @@ function openSettingsPop(at) {
       <div id="setPeople"></div>
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
+      ${p.owner === true ? "" : `<div class="setsec">Account</div>
+      <div class="setrow"><div><div class="setrow-t">Delete my account</div><div class="setrow-d">Removes your profile and everything you've posted. It can't be undone.</div></div><button type="button" class="ghost danger" id="setGone">Delete</button></div>`}
     </div>`;
   wrap.appendChild(pop);
   document.body.appendChild(wrap);
@@ -5587,6 +5612,8 @@ function openSettingsPop(at) {
   const closeBtn = pop.querySelector("#setPopClose");
   if (closeBtn) closeBtn.onclick = close;
   pop.querySelector("#setFyClear").onclick = e => { if (confirmClick(e.currentTarget, "Clear it?")) tastes.then(t => { t().clear(); forYouAgain(); toast("Cleared. For you is starting fresh."); }).catch(err => toast(errText(err), true)); };
+  const goneBtn = pop.querySelector("#setGone");
+  if (goneBtn) goneBtn.onclick = () => { closeSettingsPop(); safetyKit().then(({ m, x }) => m.openDeleteAccount(x)).catch(err => toast(errText(err), true)); };
   pop.querySelector("#setUpdate").onclick = e => run(e.currentTarget, async () => {
     const say = pop.querySelector("#setUpMsg"); say.textContent = "Checking…";
     say.textContent = await (await part("updates")).checkNow();
@@ -5679,8 +5706,20 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.5.0";
+const APP_VERSION = "v31.6.0";
 const WHATS_NEW = [
+{
+  "version": "v31.6.0 - Safer Song Pool",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Report.</b> It's in the ⋯ menu on posts and profiles. Only the people who run Song Pool see it, and the person isn't told.",
+    "<b>Your @ is yours.</b> Two people can't end up with the same handle any more.",
+    "<b>Delete my account.</b> In Settings, at the bottom. It takes your posts, projects, notes and files with it.",
+    "<b>Reshare counts</b> are always the real number now.",
+    "<b>Deleting a project</b> also takes back the singles made from it on other people's profiles.",
+    "<b>Admins</b> get a Reports tab, and can remove a post."
+  ]
+},
 {
   "version": "v31.5.0 - A wider profile",
   "date": "25 Dec 2026",
@@ -6603,6 +6642,19 @@ async function uninvite(p, em) {
   await b.commit();
   bell("drop", em, "projects", { key: p.id });
 }
+/* A project I own goes, and everything of it goes first: feed posts and their reshares, singles
+   put on anyone's profile from it, invites, songs, tracks and suggestions. */
+async function wipeProject(p) {
+  const id = p.id, docsOf = async q => (await getDocs(q)).docs;
+  const wipe = async refs => { for (let i = 0; i < refs.length; i += 10) { const b = writeBatch(db); refs.slice(i, i + 10).forEach(r => b.delete(r)); await b.commit(); } };
+  try { await deleteFeedPostsCascade30922((await docsOf(query(collection(db, "posts"), where("projectId", "==", id)))).filter(d => d.data().kind === "project").map(d => d.id)); } catch (_) {}
+  await Promise.all([...new Set([p.owner, ...(p.members || [])])].map(async em => {
+    try { await wipe((await docsOf(query(collection(db, "users", em, "singles"), where("projectId", "==", id)))).map(d => d.ref)); } catch (_) {}
+  }));
+  await Promise.all(Object.keys(p.invited || {}).map(em => uninvite(p, em).catch(() => {})));
+  for (const list of ["songs", "tracks", "proposals"]) { try { await wipe((await docsOf(collection(db, "projects", id, list))).map(d => d.ref)); } catch (_) {} }
+  await deleteDoc(doc(db, "projects", id));
+}
 const answering = new Set(); /* after a yes, until the project itself turns up */
 async function answerInvite(pid, yes) {
   const i = invites.find(x => x.id === pid); if (!i || answering.has(pid)) return;
@@ -6885,29 +6937,7 @@ function wireProject(p) {
   if (del) del.onclick = async () => {
     if (!confirmClick(del, "Really delete? No undo")) return;
     try {
-      /* v30.9.22: the project goes, and so do its feed posts (kind=project
-         with this projectId), every reshare of those posts, and the singles
-         published from it (behind their posts). Without this the profile
-         kept showing an "Open project" card into a deleted project. */
-      const mine30922 = [];
-      try {
-        const pSnap = await getDocs(query(collection(db, "posts"), where("projectId", "==", id)));
-        pSnap.docs.forEach(d => { const p = { id: d.id, ...d.data() }; if (p.kind === "project") mine30922.push(p.id); });
-      } catch (_) {}
-      if (mine30922.length) {
-        try { await deleteFeedPostsCascade30922(mine30922); } catch (_) {}
-      }
-      { /* v31.0.1: runs even when the project itself was never posted to the feed */
-        /* singles published from this project live on the owner's shelf */
-        try {
-          const sSnap = await getDocs(collection(db, "users", p.owner, "singles"));
-          const deadSingles = sSnap.docs.filter(d => { const s = d.data(); return String(s.projectId || "") === String(id); });
-          for (const d of deadSingles) { try { await deleteDoc(doc(db, "users", p.owner, "singles", d.id)); } catch (_) {} }
-        } catch (_) {}
-      }
-      const now = projects.find(x => x.id === id) || p;
-      await Promise.all(Object.keys(now.invited || {}).map(em => uninvite(now, em).catch(() => {})));
-      await deleteDoc(doc(db, "projects", id));
+      await wipeProject(projects.find(x => x.id === id) || p);
       goProjectsDashboard(); toast("Project deleted.");
     }
     catch (err) { toast(errText(err), true); }
@@ -8312,8 +8342,29 @@ function postMenuHTML(post, opts, pinned) {
     ${mine && post.kind !== "reshare" ? `<button type="button" data-editpost="${id}">Edit text</button>` : ""}
     ${mine ? `<button type="button" data-pinpost="${id}">${pinned ? "Unpin from profile" : "Pin to profile"}</button><button type="button" class="danger" data-delpost="${id}">Delete</button>` : ""}
     ${!mine && opts.feed ? `<button type="button" data-feedless="${id}">Not interested</button><button type="button" data-feedfollow="${who}">Follow</button><button type="button" data-feedmute="${who}">Mute</button>` : ""}
+    ${mine ? "" : `<button type="button" data-report="${id}">Report</button>`}
   </div></details>`;
 }
+/* Safety (safety.js): Report, the reports list, Delete my account. Fetched when first used. */
+const safetyKit = () => part("safety").then(m => ({ m, x: {
+  db, user, email, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
+  esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
+  nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: em => updateDoc(doc(db, "allowlist", em), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }),
+  leave: p => updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))),
+  decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
+  proveItsMe: async pw => {
+    if (pw !== null) return reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw));
+    if (!window.songPoolApp) return reauthenticateWithPopup(user, new GoogleAuthProvider());
+    const t = await window.songPoolApp.googleSignIn(); return reauthenticateWithCredential(user, GoogleAuthProvider.credential(t.idToken, t.accessToken || null));
+  },
+  pause: () => { stopAll(); clearInterval(presenceTimer); presenceTimer = null; myProfile = { ...myProfile, showOnline: false }; },
+  gone: () => { try { Object.keys(localStorage).filter(k => k.startsWith("sp_")).forEach(k => localStorage.removeItem(k)); } catch (_) {} location.hash = ""; renderLogin(); toast("Your account is deleted."); }
+} }));
+document.addEventListener("click", e => {
+  const b = e.target.closest && e.target.closest("[data-report]"), p = b && postRefs.get(b.dataset.report); if (!p) return;
+  b.closest("details").open = false; const who = lowerEm(p.authorEmail);
+  safetyKit().then(({ m, x }) => m.openReport(x, { kind: "post", id: p.id, about: who, name: p.authorName || displayLabel(who, {}), text: p.text || p.title || "" })).catch(err => toast(errText(err), true));
+});
 document.addEventListener("click", e => document.querySelectorAll("details.post-more[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.post-more[open]").forEach(d => { d.open = false; }); });
 function wirePostMenus(rootEl) {
@@ -8680,6 +8731,7 @@ function renderPublicProfile(rawEmail) {
           <details class="post-more"><summary aria-label="More" title="More">⋯</summary><div class="post-menu">
             <button type="button" id="pfCopy">Copy profile link</button>
             ${blocked ? "" : mutedBtnHTML(target, muted) + blockedBtnHTML(target, false)}
+            <button type="button" id="pfReport">Report</button>
             ${access === "admin" && !bare ? `<button type="button" id="ppVerify">${pr.verified ? "Remove the tick" : "Give the tick"}</button>` : ""}</div></details>
         </div>
         ${blocked ? `<p class="note pf-missing">You blocked them. You can't see each other's posts or message each other.</p>` : muted ? `<p class="note pf-missing">You muted them. Their posts and comments are hidden, and you won't get their alerts.</p>` : ""}</div>
@@ -8690,6 +8742,7 @@ function renderPublicProfile(rawEmail) {
     wireFollowLine(target);
     wireMuteButtons(view, again); wireBlockButtons(view, again);
     $("#pfCopy").onclick = e => { e.currentTarget.closest("details").open = false; copyProfile(target, pr); };
+    $("#pfReport").onclick = e => { e.currentTarget.closest("details").open = false; safetyKit().then(({ m, x }) => m.openReport(x, { kind: "person", id: target, about: target, name: nm, text: pr.bio || "" })).catch(err => toast(errText(err), true)); };
     const verify = $("#ppVerify");
     if (verify) verify.onclick = () => run(verify, async () => {
       await updateDoc(doc(db, "users", target), { verified: pr.verified !== true, verifiedBy: email, verifiedAt: serverTimestamp() });
@@ -9545,7 +9598,9 @@ function renderAdmin() {
       <button type="button" data-atab="people" class="on">People</button>
       <button type="button" data-atab="verify">Ticks</button>
       <button type="button" data-atab="ban">Bans and tags</button>
+      <button type="button" data-atab="reports">Reports <small id="repN"></small></button>
     </div>
+    <div id="adminReports" style="display:none"><div class="card flush"><h3>Reports</h3><div id="reports"><div class="empty">Loading…</div></div></div></div>
     <div id="adminPeople">
     <div class="grid2">
       <div class="card flush"><h3>Access requests <small id="rc"></small></h3><div id="reqs"><div class="empty">Loading…</div></div></div>
@@ -9571,7 +9626,9 @@ function renderAdmin() {
     $("#adminPeople").style.display = b.dataset.atab === "people" ? "" : "none";
     $("#adminVerify").style.display = b.dataset.atab === "verify" ? "" : "none";
     $("#adminBan").style.display = b.dataset.atab === "ban" ? "" : "none";
+    $("#adminReports").style.display = b.dataset.atab === "reports" ? "" : "none";
   };
+  { const box = $("#reports"); safetyKit().then(({ m, x }) => { if (box.isConnected) routeSubs.push(m.wireReports(x, box, $("#repN"))); }).catch(e => { box.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }); }
   const reqEl = $("#reqs"), allowEl = $("#allow"); let allowed = [];
   let asks = {};
   const approve = async em => {
