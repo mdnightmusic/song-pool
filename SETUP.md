@@ -1,3 +1,11 @@
+# SONG POOL v31.6.0 - Safer Song Pool
+
+Report, reserved handles, account deletion.
+
+**New file:** `safety.js`. Upload it with the rest.
+
+**Rules:** publish `firestore.rules` BEFORE uploading the site. Without them, changing a handle, resharing and Report don't work.
+
 # SONG POOL v31.5.0 - a wider profile
 
 Profiles have three columns on a computer, two on a small laptop and one on a phone.

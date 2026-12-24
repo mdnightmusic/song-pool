@@ -1675,3 +1675,9 @@ a.ps-row:hover b,.ps-link:hover .ps-name{text-decoration:underline}
 .ps-counts{display:flex;gap:26px;margin-top:10px;color:var(--mute);font-size:12.5px} .ps-counts b{display:block;font-size:21px;font-weight:650;line-height:1.2} .ps-counts .k b{color:var(--keep,#7fe0a0)} .ps-counts .m b{color:var(--maybe,#ffb020)} .ps-counts .c b{color:var(--cut,#ff5c5c)}
 .ps-maybes{display:flex;flex-direction:column;gap:5px;margin-top:14px;font-size:14px} .ps-maybes small{color:var(--mute);font-size:12.5px}
 @media (min-width:1500px){ .wrap{max-width:1420px} }
+
+/* report, reports list, delete my account */
+.sf-box{max-width:480px} .sf-form{padding:16px 20px 22px;display:flex;flex-direction:column;gap:14px} .sf-form p{margin:0} .sf-form label{display:block}
+.sf-why{display:flex;flex-direction:column} .sf-why label{display:flex;align-items:center;gap:12px;min-height:44px;margin:0;color:var(--ink);font-size:15px;cursor:pointer} .sf-why input{width:18px;height:18px;min-height:0;margin:0;flex:none;padding:0;appearance:none;background:none;border:2px solid var(--dim);border-radius:50%} .sf-why input:checked{border:6px solid var(--acid)} #repN:not(:empty){margin-left:4px}
+.sf-warn{padding:12px 14px;border-radius:12px;background:rgba(255,178,36,.12)}
+.sf-report{align-items:flex-start;flex-wrap:wrap} .sf-report p{margin:6px 0 0;font-size:14px;overflow-wrap:anywhere} .sf-report .grow{flex:1 1 260px;min-width:0} .sf-quote{padding-left:12px;border-left:2px solid var(--line-strong);color:var(--mute)} .sf-acts{display:flex;flex-wrap:wrap;gap:8px} .sf-report small a{color:inherit}
