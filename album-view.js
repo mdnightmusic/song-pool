@@ -1,0 +1,38 @@
+/* Album view: a project shown like a record. It only draws; the page hands it the project,
+   its tracks and files, and playback goes through the same play buttons as everywhere else.
+   No database reads or writes here. */
+
+/* The record is what you've marked Keep. Nothing kept yet: everything that isn't cut. */
+export function albumTracks(tracks) {
+  const kept = tracks.filter(t => t.pick === "Keep");
+  return kept.length ? kept : tracks.filter(t => t.pick !== "Cut");
+}
+const secs = v => { const m = /^\s*(\d{1,3}):([0-5]?\d)\s*$/.exec(String(v || "")); return m ? +m[1] * 60 + +m[2] : 0; };
+const longTime = s => { const h = Math.floor(s / 3600), m = Math.round(s % 3600 / 60); return h ? `${h} hr ${m} min` : `${Math.max(1, m)} min`; };
+
+/* ctx: { project, artist, tracks, songs, canEdit, coverHTML, esc, srcOf, titleOf, icons, playButton, play, shuffle, wire }
+   Gives back the running order of what can be played: [{ id: songId, n: number on the record }]. */
+export function paintAlbum(box, ctx) {
+  const { project: p, esc } = ctx, list = albumTracks(ctx.tracks);
+  const rows = list.map(t => { const song = ctx.songs.find(s => s.trackId === t.id && ctx.srcOf(s)); return { id: t.id, title: t.t || "Untitled", feat: String(t.f || "").trim(), by: String(t.p || "").trim(), len: secs(t.len) ? String(t.len).trim() : "", song }; });
+  if (!ctx.tracks.length) ctx.songs.forEach(s => { if (ctx.srcOf(s)) rows.push({ id: s.id, title: ctx.titleOf(s), feat: "", by: "", len: "", song: s }); });
+  const total = rows.reduce((n, r) => n + secs(r.len), 0), ready = rows.filter(r => r.song).length;
+  const year = p.createdAt && p.createdAt.toDate ? p.createdAt.toDate().getFullYear() : "";
+  const facts = [year, `${rows.length} ${rows.length === 1 ? "track" : "tracks"}`, total ? longTime(total) : ""].filter(Boolean).join(" · ");
+  const html = `<div class="al-head"><div class="al-cover">${ctx.coverHTML(p, "al-img")}</div>
+      <div class="al-info"><h1>${esc(p.name)}</h1><p class="al-by">${esc(ctx.artist)}</p><p class="al-facts">${esc(facts)}</p>
+        <div class="al-acts"><button type="button" class="hot" data-alplay ${ready ? "" : "disabled"}>${ctx.icons.play}Play</button><button type="button" data-alshuffle ${ready ? "" : "disabled"}>${ctx.icons.shuffle}Shuffle</button></div></div></div>
+    ${rows.length ? `<ol class="al-list">${rows.map((r, i) => `<li class="al-row${r.song ? "" : " off"}" data-id="${esc(r.id)}"><span class="al-n"><span>${i + 1}</span>${r.song ? ctx.playButton(r.song, r.title) : ""}</span>
+      <span class="al-t"><b>${esc(r.title)}</b>${r.feat || r.by ? `<small>${esc([r.by, r.feat && "feat. " + r.feat].filter(Boolean).join(" · "))}</small>` : ""}</span><span class="al-len">${r.song ? esc(r.len) : "No audio yet"}</span></li>`).join("")}</ol>`
+      : `<p class="al-none">${ctx.canEdit ? "No tracks yet. Switch to Details to add some." : "No tracks yet."}</p>`}`;
+  const order = rows.map((r, i) => r.song && { id: r.song.id, n: i + 1 }).filter(Boolean);
+  if (box.dataset.html === html) return order; /* nothing changed: leave the page, focus and playing state alone */
+  box.dataset.html = html; box.innerHTML = html;
+  const buttons = () => [...box.querySelectorAll(".al-list [data-playbtn]")];
+  box.querySelector("[data-alplay]").onclick = () => { const b = buttons(); ctx.play(b.find(x => x.closest(".al-row").classList.contains("now")) || b[0]); };
+  box.querySelector("[data-alshuffle]").onclick = () => ctx.shuffle(buttons());
+  const ol = box.querySelector(".al-list");
+  if (ol) ol.onclick = e => { if (e.target.closest("button") || String(getSelection() || "")) return; const row = e.target.closest(".al-row"), b = row && row.querySelector("[data-playbtn]"); if (b) b.click(); };
+  ctx.wire(box);
+  return order;
+}
