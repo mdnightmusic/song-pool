@@ -4,8 +4,10 @@ rules_version = '2';
 // v31: DM attachments now require your email to be EXACTLY one of the two
 //   people in the "emailA__emailB" conversation id (split on "__"),
 //   instead of appearing anywhere inside it.
+// v31.0.1: every upload needs an approved, un-banned account; covers must be
+//   images; song files must be sent as MP3.
 // v29: firestore. prefix on every cross-database lookup (root-cause fix
-//   for non-owner uploads). Own-path writes need only signedIn() + isMe().
+//   for non-owner uploads).
 //   The first publish may ask to grant Storage read access to Firestore —
 //   accept it.
 // Publish: Firebase console -> Storage -> Rules -> paste all -> Publish.
@@ -39,7 +41,8 @@ service firebase.storage {
     function approved() {
       return signedIn()
         && (isSiteOwner()
-            || firestore.exists(/databases/(default)/documents/allowlist/$(me())));
+            // One read only: Storage allows two documents per check. Not on the list = refused.
+            || firestore.get(/databases/(default)/documents/allowlist/$(me())).data.get("banned", false) != true);
     }
     function proj(pid) {
       return firestore.get(/databases/(default)/documents/projects/$(pid)).data;
@@ -59,7 +62,7 @@ service firebase.storage {
     }
     function isProjEditor(pid) {
       return isSiteOwner()
-        || (approved() && (isProjOwner(pid) || inList(pid, "editors")));
+        || (approved() && (isProjOwner(pid) || inList(pid, "editors") || inList(pid, "admins")));
     }
     function isMe(em) {
       return signedIn() && em.lower() == me();
@@ -69,7 +72,7 @@ service firebase.storage {
     }
     function isAudio() {
       return request.resource == null
-        || request.resource.contentType in ["audio/mpeg", "audio/mp3", "audio/MPEG", "application/octet-stream"];
+        || request.resource.contentType in ["audio/mpeg", "audio/mp3"];
     }
     function isImage() {
       return request.resource == null || request.resource.contentType.matches("image/.*");
@@ -86,50 +89,50 @@ service firebase.storage {
     // --- singles audio ------------------------------------------------------
     match /users/{em}/singles/{file=**} {
       allow read: if approved();
-      allow write: if isMe(em) && isAudio() && audioFile();
+      allow write: if isMe(em) && approved() && isAudio() && audioFile();
     }
 
     // --- avatar / banner ----------------------------------------------------
     match /users/{em}/profile/{file=**} {
       allow read: if approved();
-      allow write: if isMe(em) && isImage() && smallFile();
+      allow write: if isMe(em) && approved() && isImage() && smallFile();
     }
 
     // --- covers -------------------------------------------------------------
     match /covers/projects/{pid}/{file=**} {
       allow read: if isProjMember(pid);
-      allow write: if isProjEditor(pid) && smallFile();
+      allow write: if isProjEditor(pid) && isImage() && smallFile();
     }
     match /covers/songs/{pid}/{file=**} {
       allow read: if isProjMember(pid);
-      allow write: if isProjEditor(pid) && smallFile();
+      allow write: if isProjEditor(pid) && isImage() && smallFile();
     }
     match /covers/singles/{em}/{file=**} {
       allow read: if approved();
-      allow write: if isMe(em) && smallFile();
+      allow write: if isMe(em) && approved() && isImage() && smallFile();
     }
     match /covers/posts/{author}/{file=**} {
       allow read: if approved();
-      allow write: if isMe(author) && smallFile();
+      allow write: if isMe(author) && approved() && isImage() && smallFile();
     }
 
     // --- song-post audio ----------------------------------------------------
     match /posts/{author}/audio/{file=**} {
       allow read: if approved();
-      allow write: if isMe(author) && isAudio() && audioFile();
+      allow write: if isMe(author) && approved() && isAudio() && audioFile();
     }
 
     // --- photos and videos on thought posts (v31.0.0) ------------------------
     match /posts/{author}/thought-media/{file=**} {
       allow read: if approved();
-      allow write: if isMe(author) && audioFile()
+      allow write: if isMe(author) && approved() && audioFile()
         && (request.resource == null || request.resource.contentType.matches("(image|video)/.*"));
     }
 
     // --- DM attachments (v31 exact participant check) -----------------------
     match /dms/{dmId}/{file=**} {
       allow read: if approved() && inDm(dmId);
-      allow write: if inDm(dmId) && smallFile();
+      allow write: if approved() && inDm(dmId) && smallFile();
     }
 
     // Everything else: denied.

@@ -13,7 +13,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect,
   createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification,
-  sendPasswordResetEmail, signOut
+  sendPasswordResetEmail, updateProfile, signOut
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
@@ -100,7 +100,7 @@ const AUTH_MSG = {
   "auth/wrong-password": "Wrong email or password.", "auth/user-not-found": "Wrong email or password.",
   "auth/invalid-email": "That email address doesn't look right.",
   "auth/email-already-in-use": "That email already has an account. Try signing in instead.",
-  "auth/weak-password": "Password needs at least 6 characters.",
+  "auth/weak-password": "That password is too easy to guess. Try a longer one.",
   "auth/too-many-requests": "Too many tries. Wait a few minutes and try again.",
   "auth/popup-closed-by-user": "The Google window was closed before finishing.",
   "auth/cancelled-popup-request": "The Google window was closed before finishing.",
@@ -110,7 +110,7 @@ const AUTH_MSG = {
 };
 const authErr = e => AUTH_MSG[e.code] || e.message || "Something went wrong.";
 const errText = e => e && e.code === "permission-denied"
-  ? "Not allowed. Publish the firestore.rules file from this download in Firebase (Firestore → Rules → Publish), then try again."
+  ? "You don't have permission to do that." + (access === "admin" ? " If this should work, check that the latest firestore.rules is published in Firebase." : "")
   : (e && e.message) || String(e);
 const secs = v => { v = String(v || "").trim(); if (!v) return null; const m = v.match(/^(\d+):(\d{1,2})$/); if (m) return +m[1]*60 + +m[2]; const n = parseFloat(v); return isNaN(n) ? null : Math.round(n*60); };
 const fmt = s => { s = Math.round(s); return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0"); };
@@ -215,7 +215,7 @@ function tagBadgeHTML(pr, em) {
    word, never the raw address). Emails stay private — used only to find
    people by @handle to add as friends. */
 function headSubline(em, pr) {
-  const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : handleOf(em, pr ? { [em]: pr } : {});
+  const h = storedHandle(pr) ? "@" + storedHandle(pr) : handleOf(em, pr ? { [em]: pr } : {});
   return h || (String(em || "").split("@")[0] || "");
 }
 /* v30.8 Batch 1: self-DM is blocked entirely. A thread with yourself can
@@ -422,10 +422,10 @@ function storageErrText(e) {
     return "Upload didn't finish (" + (c || "unknown") + "). Detail: " + raw;
   return raw;
 }
-function uploadTo(path, file, onProg) {
+function uploadTo(path, file, onProg, type) {
   return new Promise((resolve, reject) => {
     if (!storage) { showUploadError(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload.")); return reject(new Error("Storage isn't wired up yet — check firebase-config.js (storageBucket) and reload.")); }
-    const task = uploadBytesResumable(sref(storage, path), file, { contentType: file.type || "application/octet-stream" });
+    const task = uploadBytesResumable(sref(storage, path), file, { contentType: type || file.type || "application/octet-stream" });
     /* v14: paint 0% immediately so small cover uploads never sit invisible,
        ALWAYS resolve the bar (done or error), and let the download-URL
        fetch fail loudly instead of parking forever after 100%. */
@@ -660,7 +660,7 @@ async function prepareSongFile(file, pathPrefix, slotEl) {
   if (file.size > SONG_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — song uploads cap at ${fmtSize(SONG_MAX)} (Storage free tier). Export a shorter/lower-bitrate version and try again.`);
   if (!storageReady()) return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, dataUrl: await fileToDataUrlRaw(file), legacy: true };
   const path = `${pathPrefix}/${uid()}_${safeName(file.name || "song.mp3")}`;
-  const url = await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t));
+  const url = await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t), "audio/mpeg"); /* v31.0.1: some systems leave an MP3's type blank; the rules need it */
   /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
   return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, audioUrl: url, storagePath: path };
 }
@@ -674,7 +674,7 @@ async function uploadCover(prepped, pathPrefix, slotEl) {
   if (!prepped) return "";
   if (!storageReady()) return await fileToDataUrlRaw(prepped.blob);
   const path = `${pathPrefix}/${uid()}_${safeName(prepped.fileName || "cover.jpg")}`;
-  const url = await uploadTo(path, prepped.blob, (d, t) => paintUpBar(slotEl, prepped.fileName || "cover", d, t));
+  const url = await uploadTo(path, prepped.blob, (d, t) => paintUpBar(slotEl, prepped.fileName || "cover", d, t), prepped.fileType);
   /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
   return url;
 }
@@ -2636,6 +2636,19 @@ function normHandle(s) {
   h = h.replace(/[^a-z0-9_.]/g, "").replace(/\.{2,}/g, ".").replace(/^[._]+|[._]+$/g, "");
   return h.slice(0, 30);
 }
+/* v31.0.1: the one way to read a stored handle. Older profiles can hold "@name"
+   or capitals; every screen treats those as plain "name". */
+function storedHandle(p) { const h = normHandle((p && p.handle) || ""); return isValidHandle(h) ? h : ""; }
+/* First handle for a brand-new profile: the one they asked for, or the closest free one. */
+async function pickStartHandle(wanted) {
+  let base = normHandle(wanted); if (!isValidHandle(base)) base = normHandle(email.split("@")[0]);
+  if (!isValidHandle(base)) base = normHandle(base + "_sp") ; if (!isValidHandle(base)) base = "artist";
+  const taken = new Set();
+  try { (await getDocs(collection(db, "users"))).docs.forEach(d => { if (d.id === email) return; const u = d.data(); taken.add(effectiveHandle(u, d.id)); if (handleHoldDaysLeft(u) > 0) taken.add(prevHandleOf(u)); }); } catch (_) {}
+  if (!taken.has(base)) return base;
+  for (let i = 2; i < 500; i++) { const h = base.slice(0, 26) + i; if (!taken.has(h)) return h; }
+  return base;
+}
 function isValidHandle(h) { return typeof h === "string" && HANDLE_RE.test(h) && !h.includes(".."); }
 async function findHandleOwner(handle) {
   const target = String(handle || "").toLowerCase(); if (!target) return null;
@@ -2643,7 +2656,7 @@ async function findHandleOwner(handle) {
     const snap = await getDocs(collection(db, "users"));
     for (const d of snap.docs) {
       const u = d.data();
-      const existing = String(u.handle || "").toLowerCase();
+      const existing = storedHandle(u);
       const legacy = String(u.email || d.id).split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
       if (existing === target || legacy === target) return u.email || d.id;
     }
@@ -2709,7 +2722,7 @@ async function assertHandleAvailable(raw) {
 }
 function handleOf(em, profiles = {}) {
   const pr = profOf(em, profiles);
-  if (pr && isValidHandle(String(pr.handle || "").toLowerCase())) return "@" + String(pr.handle).toLowerCase();
+  if (storedHandle(pr)) return "@" + storedHandle(pr);
   /* legacy fallback: tidied email local-part */
   const local = String(em || "").split("@")[0].replace(/[^a-z0-9_]/gi, "").toLowerCase();
   if (local) return "@" + local;
@@ -3960,7 +3973,7 @@ const DEFAULT_SPLIT_RULES = { artist: "", artistPct: 50, artistFeatPct: 25, feat
 function defaultArtistFor(p) {
   if (p && p.splitRules && String(p.splitRules.artist || "").trim()) return String(p.splitRules.artist).trim();
   const pr = (p && p.owner && p.owner === email && myProfile) ? myProfile : null;
-  const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? String(pr.handle).toLowerCase() : normHandle(handleOf(p && p.owner ? p.owner : email).replace(/^@/, ""));
+  const h = storedHandle(pr) || normHandle(handleOf(p && p.owner ? p.owner : email).replace(/^@/, ""));
   return h || "artist";
 }
 function rulePct(v, dflt) {
@@ -4085,7 +4098,7 @@ function applyAppFont(key) {
     const st = document.documentElement.style;
     st.setProperty("--display", f.stack);
     st.setProperty("--sans", f.stack);
-    st.setProperty("--mono", f.mono);
+    st.setProperty("--mono", f.stack); /* v31.0.1: small text follows the chosen typeface */
   } catch (_) {}
   return f.key;
 }
@@ -4205,6 +4218,7 @@ async function setBlocked(target, on) {
   if (on) {
     try { await deleteDoc(doc(db, "users", email, "friends", target)); } catch (_) {}
     try { await deleteDoc(doc(db, "users", target, "friends", email)); } catch (_) {}
+    try { await deleteDoc(doc(db, "friendRequests", friendReqId(email, target))); } catch (_) {}
     unhideDm(target);
   }
   refreshMyBlocked();
@@ -4667,24 +4681,30 @@ async function resolveAccess() {
     try { await setDoc(ref, { email, role: "admin", addedBy: email, addedAt: serverTimestamp() }); snap = await getDoc(ref); } catch (_) {}
   }
   /* v30.9.18: banned accounts are kept out entirely (Admin > Ban panel). */
-  if (snap.exists() && snap.data().banned === true) return null;
+  allowEntry = snap.exists() ? snap.data() : {}; accountBanned = allowEntry.banned === true;
+  if (accountBanned) return null;
   return snap.exists() ? snap.data().role : null;
 }
+let allowEntry = {}, accountBanned = false, storedHandleRaw = "";
 async function ensureProfile() {
   try {
     const ref = doc(db, "users", email);
     const snap = await getDoc(ref);
     const existing = snap.exists() ? snap.data() : {};
     const photo = safeUrl(existing.photoURL) || safeUrl(user.photoURL);
+    /* v31.0.1: a new profile starts with the name and handle asked for at sign-up. */
+    const fresh = !snap.exists(), pend = fresh ? pendingSignup(email) : {};
+    const wantedH = fresh ? normHandle(allowEntry.wantedHandle || pend.handle || "") : "";
+    const startHandle = storedHandle(existing) || (fresh ? await pickStartHandle(wantedH) : normHandle(email.split("@")[0]));
     const data = {
       email,
-      displayName: existing.displayName || user.displayName || email.split("@")[0],
+      displayName: existing.displayName || (fresh && (allowEntry.wantedName || pend.name)) || user.displayName || email.split("@")[0],
       /* v30: @handle — seeded from the stored value, else the email
          local-part (tidied). Users can claim their own in Edit profile.
          v30.1: carry the 30-day clock fields through sign-in untouched —
          a seeded starter handle has no clock, so the first manual change
          stays immediate, and a plain sign-in never restarts a cooldown. */
-      handle: existing.handle && isValidHandle(String(existing.handle).toLowerCase()) ? String(existing.handle).toLowerCase() : normHandle(email.split("@")[0]),
+      handle: startHandle,
       handleChangeAt: handleChangedAtOf(existing),
       prevHandle: existing.prevHandle || "",
       prevHandleAt: prevHandleAtOf(existing),
@@ -4753,8 +4773,17 @@ async function ensureProfile() {
     const hadStoredAppAccent = !!(existing && isHex6(existing.appAccent));
     if (!hadStoredAppAccent) delete writeData.appAccent;
     if (!hadStoredPrefs) delete writeData.sprefs;
-    await setDoc(ref, writeData, { merge: true });
+    /* v31.0.1: the profile is usable even if this write is refused. A handle
+       stored as "@name" used to fail here and leave the person's profile blank. */
     myName = data.displayName; myProfile = data;
+    storedHandleRaw = data.handle;
+    try { await setDoc(ref, writeData, { merge: true }); }
+    catch (err) {
+      if (!existing.handle || existing.handle === data.handle) throw err;
+      storedHandleRaw = existing.handle; /* older rules won't let sign-in tidy it: leave it, show it clean */
+      await setDoc(ref, { ...writeData, handle: existing.handle }, { merge: true });
+    }
+    if (fresh) { clearSignup(email); if (wantedH && wantedH !== data.handle) toast(`@${wantedH} was taken, so you're @${data.handle}. You can change it in Edit profile.`); }
     /* v30.9.20: profile wins. Only when the profile has none yet do we
        fall back to the local cache (and seed the profile with it). */
     if (isHex6(data.appAccent)) {
@@ -4788,7 +4817,7 @@ async function ensureProfile() {
        Rules already let either side of the friendship write both docs; a
        failed write is silent and simply retries next sign-in. */
     try { await ensureEmberFriend30923(); } catch (_) {}
-  } catch (_) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; refreshMyMuted(); refreshMyBlocked(); }
+  } catch (_) { if (!myProfile || !myProfile.email) { myName = user.displayName || email; myProfile = { email, displayName: myName, photoURL: safeUrl(user.photoURL) }; } refreshMyMuted(); refreshMyBlocked(); }
 }
 /* v30.9.23: make Ember and the signed-in user friends (both docs), once.
    Idempotent + self-healing: reads both sides first, writes only what is
@@ -4850,7 +4879,7 @@ async function saveMyProfile(patch) {
      A missing handle keeps the stored one, or derives one from the
      display name so new accounts show a sensible @ from day one. */
   const wantedHandle = patch.handle !== undefined ? await assertHandleAvailable(patch.handle)
-    : isValidHandle(String(myProfile.handle || "").toLowerCase()) ? String(myProfile.handle).toLowerCase()
+    : storedHandle(myProfile) ? storedHandle(myProfile)
     : normHandle(myName || wantedName);
   /* v30.1: stamp the 30-day clock on an actual change only. The replaced
      handle becomes prevHandle (held for its ex-holder for 30 days — the
@@ -4865,7 +4894,7 @@ async function saveMyProfile(patch) {
      write entirely (handled below where clean is built) so a legacy
      Timestamp-shaped stamp can never mismatch the rules type check. */
   const handleClock = handleChanged
-    ? { handleChangeAt: stampMs(cleanNow), prevHandle: curStoredHandle, prevHandleAt: stampMs(cleanNow), manualChanges: manualChangesOf(myProfile) + 1 }
+    ? { handleChangeAt: stampMs(cleanNow), prevHandle: storedHandleRaw || curStoredHandle, prevHandleAt: stampMs(cleanNow), manualChanges: manualChangesOf(myProfile) + 1 }
     : null;
   /* v30.8: display names may repeat — only the @handle is unique. This
      keeps the empty/length/@ guards; nothing is written on a bad name. */
@@ -4920,7 +4949,10 @@ async function saveMyProfile(patch) {
   /* v26: replacing or removing a profile pic/banner deletes the OLD Storage
      file too (ref-checked, ours only — external URLs are left alone). */
   const oldMedia = storagePathsOf([myProfile || {}]);
-  await setDoc(doc(db, "users", email), { email, ...clean, updatedAt: serverTimestamp() }, { merge: true });
+  const cleanWrite = { ...clean };
+  if (!handleChanged) delete cleanWrite.handle; /* unchanged: leave whatever is stored alone */
+  await setDoc(doc(db, "users", email), { email, ...cleanWrite, updatedAt: serverTimestamp() }, { merge: true });
+  if (handleChanged) storedHandleRaw = clean.handle;
   /* v31: a merge can't remove entries from a map, so a cleared social link came back. */
   await updateDoc(doc(db, "users", email), { socials: clean.socials, notifyMuted: clean.notifyMuted });
   myName = clean.displayName; myProfile = { ...myProfile, ...clean };
@@ -5419,48 +5451,95 @@ function renderSetupNeeded() {
     <p>Open <code>firebase-config.js</code>, paste in the config from your Firebase project, then reload this page.</p>
     <p class="note">Full steps are in <code>SETUP.md</code>.</p></div></div>`;
 }
-function renderLogin() {
-  let signup = false;
+/* What someone typed on the sign-up form, kept until they're approved and
+   their profile is created. Never holds the password. */
+const signupKey = em => "sp_signup_" + String(em || "").trim().toLowerCase();
+function pendingSignup(em) { try { return JSON.parse(localStorage.getItem(signupKey(em)) || "null") || {}; } catch (_) { return {}; } }
+function clearSignup(em) { try { localStorage.removeItem(signupKey(em)); } catch (_) {} }
+function pwToggle(btn, inputs) {
+  btn.onclick = () => {
+    const show = inputs[0].type === "password";
+    inputs.forEach(i => { i.type = show ? "text" : "password"; });
+    btn.textContent = show ? "Hide" : "Show"; btn.setAttribute("aria-pressed", String(show));
+  };
+}
+/* Live @handle box: tidies as you type and says what's wrong. */
+function wireHandleBox(input, hint, onEdit) {
+  const paint = () => {
+    const h = input.value;
+    hint.textContent = !h ? "Letters, numbers, _ and . only. You can change it later."
+      : isValidHandle(h) ? "You'll be @" + h + ". If it's taken, you'll get the closest free one."
+      : "Needs at least 3 characters, and can't start or end with a dot.";
+    hint.classList.toggle("bad", !!h && !isValidHandle(h));
+  };
+  input.addEventListener("input", () => {
+    input.value = input.value.toLowerCase().replace(/[^a-z0-9_.]/g, "").replace(/\.{2,}/g, ".").slice(0, 30);
+    if (onEdit) onEdit(); paint();
+  });
+  paint(); return paint;
+}
+function renderLogin(mode = "in", keepEmail = "") {
+  const up = mode === "up";
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div>
-    <p class="sub">Private workspace · approved team only</p>
-    <div class="card">
-      <button id="g" class="big">Continue with Google</button>
+    <p class="sub">${up ? "Join the workspace" : "Private workspace · approved team only"}</p>
+    <div class="card gate-card">
+      <div class="gate-tabs"><button type="button" class="${up ? "" : "on"}" id="tabIn" aria-pressed="${!up}">Sign in</button><button type="button" class="${up ? "on" : ""}" id="tabUp" aria-pressed="${up}">Create account</button></div>
+      ${up ? `<ol class="gate-steps"><li class="on"><b>1</b>Your details</li><li><b>2</b>Verify email</li><li><b>3</b>Get approved</li></ol>` : ""}
+      <button id="g" class="big" type="button">${up ? "Sign up with Google" : "Continue with Google"}</button>
       <div class="or">or use email</div>
       <form id="f">
-        <label>Email<input id="em" type="email" required autocomplete="email"></label>
-        <label>Password<input id="pw" type="password" required minlength="6" autocomplete="current-password"></label>
-        <button id="go" class="big hot">Sign in</button>
+        ${up ? `<label>Artist or display name<input id="suName" required maxlength="60" autocomplete="nickname" placeholder="The name people will see"></label>
+        <label>Handle<span class="handlebox"><i aria-hidden="true">@</i><input id="suHandle" required maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="suHandleHint"></span></label>
+        <p class="gate-hint" id="suHandleHint"></p>` : ""}
+        <label>Email<input id="em" type="email" required autocomplete="email" value="${esc(keepEmail)}"></label>
+        <label for="pw">Password</label>
+        <span class="pwbox"><input id="pw" type="password" required minlength="${up ? 8 : 6}" autocomplete="${up ? "new-password" : "current-password"}"><button type="button" id="pwShow" aria-pressed="false" aria-label="Show password">Show</button></span>
+        ${up ? `<p class="gate-hint">At least 8 characters.</p>
+        <label>Confirm password<input id="pw2" type="password" required autocomplete="new-password"></label>` : ""}
+        <p id="msg" class="msg" role="status"></p>
+        <button id="go" class="big hot">${up ? "Create account" : "Sign in"}</button>
       </form>
-      <div class="links">
-        <button type="button" class="link" id="tg">New here? Create an account</button>
-        <button type="button" class="link" id="fg">Forgot password?</button>
-      </div><p id="msg" class="msg"></p>
+      ${up ? `<p class="gate-hint gate-foot">Song Pool is invite-only. Once your email is verified, an admin approves your account before you can get in.</p>`
+        : `<div class="links"><button type="button" class="link" id="fg">Forgot password?</button></div>`}
     </div></div>`;
-  const msg = (t, bad = true) => { const m = $("#msg"); m.textContent = t; m.className = "msg" + (bad ? " bad" : " ok"); };
+  const msg = (t, bad = true) => { const m = $("#msg"); if (!m) return; m.textContent = t; m.className = "msg" + (bad ? " bad" : " ok"); };
+  $("#tabIn").onclick = () => { if (up) renderLogin("in", $("#em").value.trim()); };
+  $("#tabUp").onclick = () => { if (!up) renderLogin("up", $("#em").value.trim()); };
   $("#g").onclick = e => run(e.currentTarget, async () => {
     const provider = new GoogleAuthProvider();
     try { await signInWithPopup(auth, provider); }
     catch (err) { if (err.code === "auth/popup-blocked") return signInWithRedirect(auth, provider); msg(authErr(err)); }
   });
-  $("#tg").onclick = () => {
-    signup = !signup;
-    $("#go").textContent = signup ? "Create account" : "Sign in";
-    $("#tg").textContent = signup ? "Already have an account? Sign in" : "New here? Create an account";
-    $("#pw").autocomplete = signup ? "new-password" : "current-password"; msg("", false);
-  };
+  pwToggle($("#pwShow"), [$("#pw"), $("#pw2")].filter(Boolean));
+  if (up) {
+    const nameEl = $("#suName"), hEl = $("#suHandle"); let picked = false;
+    const paintHint = wireHandleBox(hEl, $("#suHandleHint"), () => { picked = !!hEl.value; });
+    nameEl.addEventListener("input", () => { if (!picked) { hEl.value = normHandle(nameEl.value); paintHint(); } });
+  }
   $("#f").onsubmit = ev => { ev.preventDefault(); run($("#go"), async () => {
+    const em = $("#em").value.trim(), pw = $("#pw").value;
     try {
-      if (signup) { const c = await createUserWithEmailAndPassword(auth, $("#em").value.trim(), $("#pw").value); await sendEmailVerification(c.user); }
-      else await signInWithEmailAndPassword(auth, $("#em").value.trim(), $("#pw").value);
-    } catch (err) { msg(authErr(err)); }
+      if (!up) { await signInWithEmailAndPassword(auth, em, pw); return; }
+      const name = $("#suName").value.trim().slice(0, 60), handle = normHandle($("#suHandle").value);
+      if (!name) return msg("Add the name people will see.");
+      if (!isValidHandle(handle)) return msg("Pick a handle with at least 3 letters or numbers.");
+      if (pw.length < 8) return msg("Use a password with at least 8 characters.");
+      if (pw !== $("#pw2").value) return msg("Those passwords don't match.");
+      const c = await createUserWithEmailAndPassword(auth, em, pw);
+      try { localStorage.setItem(signupKey(em), JSON.stringify({ name, handle })); } catch (_) {}
+      try { await updateProfile(c.user, { displayName: name }); } catch (_) {}
+      await sendEmailVerification(c.user);
+    } catch (err) { if ($("#msg")) msg(authErr(err)); else toast(authErr(err), true); }
   }); };
-  $("#fg").onclick = async () => {
+  const fg = $("#fg");
+  if (fg) fg.onclick = async () => {
     const e = $("#em").value.trim(); if (!e) return msg("Type your email in the box above first.");
     try { await sendPasswordResetEmail(auth, e); msg("If that email has an account, a reset link is on its way.", false); } catch (err) { msg(authErr(err)); }
   };
 }
 function renderVerify() {
-  root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card" style="margin-top:20px">
+  root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card gate-card" style="margin-top:20px">
+    <ol class="gate-steps"><li class="done"><b>✓</b>Your details</li><li class="on"><b>2</b>Verify email</li><li><b>3</b>Get approved</li></ol>
     <h1>Check your inbox</h1>
     <p>We sent a verification link to <b>${esc(user.email)}</b>. Click it, then come back and press the button below. (Check spam if it isn't there.)</p>
     <button id="ok" class="big hot">I've verified, continue</button>
@@ -5478,16 +5557,35 @@ async function renderNoAccess(seq) {
   let requested = false;
   try { requested = (await getDoc(doc(db, "access_requests", email))).exists(); } catch (_) {}
   if (seq !== authSeq) return;
-  root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card" style="margin-top:20px">
-    <h1>You're not on the list yet</h1><p>You're signed in as <b>${esc(email)}</b>, but this workspace is invite-only.</p>
-    ${requested ? '<p class="msg ok">Request sent. Once an admin approves you, press Refresh.</p>' : '<button id="rq" class="big hot">Request access</button><p id="msg" class="msg"></p>'}
-    <div class="links"><button class="link" id="rf">Refresh</button><button class="link" id="out">Sign out / use another account</button></div></div></div>`;
-  const rq = $("#rq");
-  if (rq) rq.onclick = e => run(e.currentTarget, async () => {
-    try { await setDoc(doc(db, "access_requests", email), { email, name: (user.displayName || "").slice(0,100), requestedAt: serverTimestamp() }); renderNoAccess(authSeq); }
-    catch (err) { const m = $("#msg"); m.textContent = errText(err); m.className = "msg bad"; }
-  });
-  $("#rf").onclick = () => onAuth(auth.currentUser);
+  const pend = pendingSignup(email);
+  const send = async (name, handle) => setDoc(doc(db, "access_requests", email), { email, name: String(name || "").trim().slice(0, 60), handle: isValidHandle(handle) ? handle : "", requestedAt: serverTimestamp() });
+  /* Came through the sign-up form: they've already answered everything, so send it. */
+  if (!requested && pend.name && !accountBanned) { try { await send(pend.name, pend.handle); requested = true; } catch (_) {} if (seq !== authSeq) return; }
+  const startName = pend.name || user.displayName || "";
+  root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card gate-card" style="margin-top:20px">
+    ${accountBanned ? `<h1>This account is blocked</h1><p>An admin has blocked <b>${esc(email)}</b> from this workspace.</p>`
+      : requested ? `<ol class="gate-steps"><li class="done"><b>✓</b>Your details</li><li class="done"><b>✓</b>Verify email</li><li class="on"><b>3</b>Get approved</li></ol>
+    <h1>Waiting for approval</h1><p>Your request is in for <b>${esc(email)}</b>. An admin needs to approve it before you can get in. Check back later and press the button below.</p>
+    <button id="rf" class="big hot">Check again</button>`
+      : `<h1>Request access</h1><p>You're signed in as <b>${esc(email)}</b>. Song Pool is invite-only, so an admin approves each account.</p>
+    <form id="rqF"><label>Artist or display name<input id="suName" required maxlength="60" autocomplete="nickname" value="${esc(startName)}"></label>
+      <label>Handle<span class="handlebox"><i aria-hidden="true">@</i><input id="suHandle" required maxlength="30" autocomplete="off" autocapitalize="none" spellcheck="false" value="${esc(pend.handle || normHandle(startName))}"></span></label>
+      <p class="gate-hint" id="suHandleHint"></p><p id="msg" class="msg" role="status"></p>
+      <button id="rq" class="big hot">Request access</button></form>`}
+    <div class="links">${requested || accountBanned ? "" : '<button class="link" id="rf">I\'ve been approved</button>'}<button class="link" id="out">Sign out / use another account</button></div></div></div>`;
+  const f = $("#rqF");
+  if (f) {
+    wireHandleBox($("#suHandle"), $("#suHandleHint"));
+    f.onsubmit = ev => { ev.preventDefault(); run($("#rq"), async () => {
+      const m = t => { const el = $("#msg"); el.textContent = t; el.className = "msg bad"; };
+      const name = $("#suName").value.trim(), handle = normHandle($("#suHandle").value);
+      if (!name) return m("Add the name people will see.");
+      if (!isValidHandle(handle)) return m("Pick a handle with at least 3 letters or numbers.");
+      try { await send(name, handle); try { localStorage.setItem(signupKey(email), JSON.stringify({ name, handle })); } catch (_) {} renderNoAccess(authSeq); }
+      catch (err) { m(errText(err)); }
+    }); };
+  }
+  if ($("#rf")) $("#rf").onclick = e => run(e.currentTarget, () => onAuth(auth.currentUser));
   $("#out").onclick = () => signOut(auth);
 }
 function renderFatal(e) {
@@ -5520,7 +5618,7 @@ function profileEditorHTML() {
     <form id="pfEditF">
       <label>Display name<input id="pfName" maxlength="60" value="${esc(myName)}" required></label>
         <p class="note" style="margin-top:-4px">Your stage name — spaces fine, shown big on your profile.</p>
-      <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc((p.handle || handleOf(email)) || "")}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
+      <label>@ Handle<input id="pfHandle" maxlength="30" value="${esc(storedHandle(p) || normHandle(handleOf(email)))}" placeholder="e.g. khaylymcondon" autocomplete="off" spellcheck="false"></label>
         <div id="pfHandleWarn" class="msg bad" style="display:none"></div>
       <label>Bio<textarea id="pfBio" rows="3" maxlength="280" placeholder="Who are you, what do you make?">${esc(p.bio || "")}</textarea></label>
       <label>Location<input id="pfLoc" maxlength="60" value="${esc(p.location || "")}" placeholder="e.g. Gold Coast, AU"></label>
@@ -6204,10 +6302,10 @@ function openSettingsPop() {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.0.0";
+const APP_VERSION = "v31.0.1";
 const WHATS_NEW = [
 {
-  "version": "v31.0.0 - Faster uploads, a proper phone layout, and a big bug sweep",
+  "version": "v31.0.1 - Faster uploads, a proper phone layout, and a big bug sweep",
   "date": "25 Dec 2026",
   "items": [
     "<b>Drop in a whole batch of MP3s.</b> Pick several files, or drag them anywhere onto a project. Each one goes to the track with the same name. On your own projects, new names become new tracks with the length filled in.",
@@ -6217,7 +6315,11 @@ const WHATS_NEW = [
     "<b>Mutes, blocks and 'Show me as online' stay put.</b> They used to reset when you reloaded, and unmuting or unblocking didn't always stick.",
     "<b>Editing the tracklist keeps your place.</b> Saving one box no longer kicks you out of the next one, and a teammate's edit won't wipe what you're typing.",
     "<b>Uploads fixed.</b> Photos and videos on thoughts work, and so do uploads from emails with a dash or plus sign.",
-    "<b>Also fixed:</b> approving lyrics, a false error when changing someone's role, online dots that never showed, confirm buttons that didn't ask, forms that failed without saying why, and sending a public note no longer un-publishes it."
+    "<b>Also fixed:</b> approving lyrics, a false error when changing someone's role, online dots that never showed, confirm buttons that didn't ask, forms that failed without saying why, and sending a public note no longer un-publishes it.",
+    "<b>A cleaner look.</b> The header runs the full width with no box around it, and buttons, cards and labels are calmer everywhere.",
+    "<b>A proper sign-up page.</b> New people pick their name and @handle, confirm their password, and see where they are: details, email check, approval.",
+    "<b>Handles saved with an @ or capitals work.</b> Those accounts could sign in to a blank profile. Now they load normally.",
+    "<b>Safer accounts.</b> Blocking someone now stops their messages, comments, follows and friend requests at the database. Friendships need an accepted request, and you can re-add someone after unfriending them."
   ]
 },
 {
@@ -6806,7 +6908,7 @@ function renderLayout() {
         <a href="#/notes" data-nav="notes">Notes</a>
         ${access === "admin" ? '<a href="#/admin" data-nav="admin">Admin</a>' : ""}
       </nav>
-      <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications">🔔<span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
+      <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
@@ -7318,6 +7420,8 @@ function wireProject(p) {
       } catch (_) {}
       if (mine30922.length) {
         try { await deleteFeedPostsCascade30922(mine30922); } catch (_) {}
+      }
+      { /* v31.0.1: runs even when the project itself was never posted to the feed */
         /* singles published from this project live on the owner's shelf */
         try {
           const sSnap = await getDocs(collection(db, "users", p.owner, "singles"));
@@ -8034,7 +8138,7 @@ let teamProfilesPromise = null, teamProfilesFor = "";
      it lists everyone on a project.) */
 function teamSublabel(m, profiles) {
   const pr = profOf(m, profiles);
-  const h = pr && isValidHandle(String(pr.handle || "").toLowerCase()) ? "@" + String(pr.handle).toLowerCase() : "";
+  const h = storedHandle(pr) ? "@" + storedHandle(pr) : "";
   if (h) return h;
   /* No profile loaded yet / legacy handle: fall back to the tidied
      local-part handle (same rule handleOf uses) — never the email. */
@@ -8189,6 +8293,12 @@ function paintTeam(id) {
 
 /* ---------- PEOPLE: search, friends ---------- */
 function friendReqId(a, b) { return [a, b].sort().join("__"); }
+async function sendFriendRequest(to) {
+  const ref = doc(db, "friendRequests", friendReqId(email, to));
+  /* v31.0.1: an accepted request left over from an old friendship blocks a new one, so clear it first. */
+  try { const old = await getDoc(ref); if (old.exists() && old.data().status === "accepted") await deleteDoc(ref); } catch (_) {}
+  await setDoc(ref, { from: email, to, participants: [email, to], status: "pending", createdAt: serverTimestamp() });
+}
 async function loadProfiles() {
   const map = {};
   try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => map[d.id] = d.data()); } catch (_) {}
@@ -8196,10 +8306,10 @@ async function loadProfiles() {
 }
 function renderFriends() {
   $("#view").innerHTML = `
-    <h1>Friends</h1><p class="sub">Find teammates by display name or email · add friends · message or share projects · online dots show who's around</p>
+    <h1>Friends</h1><p class="sub">Find people by name or @handle, then message them or share a project.</p>
     <div class="grid2">
       <div class="card flush"><h3>Search people</h3>
-        <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Display name or email…" aria-label="Search people by display name or email" autocomplete="off"><button>Search</button></form>
+        <form id="searchF" class="inline" style="margin-top:0"><input id="q" placeholder="Name or @handle" aria-label="Search people by name or handle" autocomplete="off"><button>Search</button></form>
         <div id="suggest" class="suggest" style="display:none"></div>
         <div id="results"><div class="empty">Start typing — matches appear as you type, or press Search.</div></div>
         <p class="note">Profile settings live in the pill at the top-right, not here. <button type="button" class="link" id="editProfFromFriends">Edit your profile</button></p>
@@ -8225,6 +8335,8 @@ function renderFriends() {
   try {
   await deleteDoc(doc(db, "users", email, "friends", other));
   try { await deleteDoc(doc(db, "users", other, "friends", email)); } catch (_) {}
+  /* v31.0.1: the old accepted request goes too. Left behind, it stopped either person sending a new one. */
+  try { await deleteDoc(doc(db, "friendRequests", friendReqId(email, other))); } catch (_) {}
   if (other === EMBER_EMAIL) {
   try { await updateDoc(doc(db, "users", email), { unfriendEmber: true, updatedAt: serverTimestamp() }); if (myProfile) myProfile.unfriendEmber = true; } catch (_) {}
   }
@@ -8265,7 +8377,7 @@ function renderFriends() {
     let all = {};
     try { const snap = await getDocs(collection(db, "users")); snap.docs.forEach(d => all[d.id] = d.data()); } catch (err) { out.innerHTML = `<p class="msg bad">${esc(errText(err))}</p>`; return; }
     Object.assign(profiles, all);
-    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName||"").toLowerCase().includes(q) || u.email.includes(q))).slice(0, 30);
+    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName||"").toLowerCase().includes(q) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000") || u.email.includes(q))).slice(0, 30);
     if (!hits.length) { out.innerHTML = '<div class="empty">No one matches. They need an approved account first (Admin approves sign-ups).</div>'; return; }
     out.innerHTML = hits.map(u => {
       const em = u.email.toLowerCase(); const isFriend = myFriends.has(em);
@@ -8280,7 +8392,7 @@ function renderFriends() {
     }).join("");
     out.querySelectorAll("[data-add]").forEach(b => b.onclick = e => run(e.currentTarget, async () => {
       const other = b.dataset.add;
-      try { await setDoc(doc(db, "friendRequests", friendReqId(email, other)), { from: email, to: other, participants: [email, other], status: "pending", createdAt: serverTimestamp() }); toast("Friend request sent."); }
+      try { await sendFriendRequest(other); toast("Friend request sent."); }
       catch (err) { toast(errText(err), true); }
     }));
     out.querySelectorAll("[data-accept2]").forEach(b => b.onclick = e => run(e.currentTarget, () => acceptFriend(b.dataset.accept2)));
@@ -8293,11 +8405,11 @@ function renderFriends() {
     const q = qEl.value.trim().toLowerCase();
     if (!q) { sugEl.style.display = "none"; sugEl.innerHTML = ""; return; }
     const all = await ensureDir();
-    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName || "").toLowerCase().includes(q) || (u.email || "").toLowerCase().includes(q))).slice(0, 8);
+    const hits = Object.values(all).filter(u => u.email !== email && ((u.displayName || "").toLowerCase().includes(q) || effectiveHandle(u, u.email).includes(normHandle(q) || "\u0000") || (u.email || "").toLowerCase().includes(q))).slice(0, 8);
     if (!hits.length) { sugEl.style.display = "none"; return; }
     /* v10: suggestion tap opens their public profile (search still runs on
        Enter/Search; the small "view" affordance is the personlink href). */
-    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || u.email)}</b><small>${esc(u.email)}</small></span><span class="pf-helper" style="margin-left:auto">view ›</span></button>`).join("");
+    sugEl.innerHTML = hits.map(u => `<button type="button" class="s-row" data-sug="${esc(u.email.toLowerCase())}">${avatarHTML(u, u.displayName || u.email, "sm")}<span style="min-width:0"><b>${esc(u.displayName || "@" + effectiveHandle(u, u.email))}</b><small>@${esc(effectiveHandle(u, u.email))}</small></span><span class="pf-helper" style="margin-left:auto">View</span></button>`).join("");
     sugEl.style.display = "";
     sugEl.querySelectorAll("[data-sug]").forEach(b => b.onclick = () => { sugEl.style.display = "none"; location.hash = profileHref(b.dataset.sug); });
   };
@@ -8432,7 +8544,7 @@ function singleTileHTML(s, isMine) {
 }
 function noteCardHTML(n, profiles = {}) {
   return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
-    <div class="meta">🌐 public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || n.ownerName || n.ownerEmail)} · ${esc(fmtWhen(n.createdAt))}</div>
+    <div class="meta">🌐 public · by ${esc((profiles[n.ownerEmail] && profiles[n.ownerEmail].displayName) || (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))} · ${esc(fmtWhen(n.createdAt))}</div>
     <h4>${esc(n.title || "Untitled")}</h4>
     <div class="prev">${esc(n.body || "")}</div></a>`;
 }
@@ -8648,6 +8760,15 @@ function renderPublicProfile(rawEmail) {
   const view = $("#view"); view.dataset.pid = "";
   const back = `<a class="back" href="#/friends">← Friends</a>`;
   if (!target || target === email) { location.hash = "#/profile"; return; }
+  if (!/^[^@\s]+@[^@\s]+$/.test(target)) { /* v31.0.1: a handle, with or without the @ */
+    view.innerHTML = `${back}<div class="empty">Loading profile…</div>`;
+    const from = location.hash;
+    findHandleOwner(normHandle(target)).then(em => {
+      if (location.hash !== from) return;
+      if (em) location.replace(profileHref(em)); else view.innerHTML = `${back}<div class="card flush"><h3>Profile not found</h3><p class="note">Nobody here uses <b>@${esc(normHandle(target))}</b>.</p></div>`;
+    });
+    return;
+  }
   view.innerHTML = `${back}<div class="empty">Loading profile…</div>`;
   (async () => {
     let pr = null;
@@ -8713,7 +8834,7 @@ function renderPublicProfile(rawEmail) {
     if (fcG) fcG.onclick = () => openFollowList(target, "following");
     const addB = $("#ppAdd");
     if (addB) addB.onclick = e => run(e.currentTarget, async () => {
-      try { await setDoc(doc(db, "friendRequests", friendReqId(email, target)), { from: email, to: target, participants: [email, target], status: "pending", createdAt: serverTimestamp() }); toast("Friend request sent."); renderPublicProfile(target); }
+      try { await sendFriendRequest(target); toast("Friend request sent."); renderPublicProfile(target); }
       catch (err) { toast(errText(err), true); }
     });
     const accB = $("#ppAccept");
@@ -9055,7 +9176,8 @@ function renderMessages(openWith = null) {
     batch.set(dmRef, { participants: [email, active].sort(), lastMessage: msg.type === "note" ? "📝 " + (msg.noteTitle || "note") : last, updatedAt: serverTimestamp() }, { merge: true });
     const mref = doc(collection(db, "dms", id, "messages"));
     batch.set(mref, { ...msg, from: email, createdAt: serverTimestamp() });
-    await batch.commit();
+    try { await batch.commit(); }
+    catch (e) { throw e && e.code === "permission-denied" ? new Error("That didn't send. This person may not be accepting messages from you.") : e; }
   }
   /* v30.8.12: delete a conversation for ME only — per-user hide in
      localStorage, no shared-doc delete. The other person keeps their
@@ -9277,7 +9399,7 @@ function renderNotes(openId = null) {
     notes.sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || tsOf(b) - tsOf(a));
     el.innerHTML = notes.length ? notes.map(n => `
       <article class="note-card ${n.pinned ? "pinned" : ""}" data-note="${esc(n.id)}">
-        <div class="meta">${n.pinned ? "📌 pinned · " : ""}${n.visibility === "public" ? "🌐 public" : n.visibility === "shared" ? "✉ shared with " + esc(n.sharedWith || "") : isDraft(n) ? "📝 draft" : "🔒 private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · 📁 <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerName || n.ownerEmail)}${n.createdAt && n.createdAt.toDate ? " · " + esc(n.createdAt.toDate().toLocaleString()) : ""}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(n.updatedAt.toDate().toLocaleString()) : ""}</div>
+        <div class="meta">${n.pinned ? "📌 pinned · " : ""}${n.visibility === "public" ? "🌐 public" : n.visibility === "shared" ? "✉ shared with " + esc(n.sharedWith || "") : isDraft(n) ? "📝 draft" : "🔒 private"} · ${esc(catOf(n))}${n.projectId && projName(n.projectId) ? ` · 📁 <a href="#/p/${esc(n.projectId)}">${esc(projName(n.projectId))}</a>` : ""} · by ${esc(n.ownerEmail === email ? "you" : (n.ownerName && !n.ownerName.includes("@") ? n.ownerName : "a teammate"))}${n.updatedAt && n.updatedAt.toDate ? " · edited " + esc(fmtWhen(n.updatedAt)) : n.createdAt && n.createdAt.toDate ? " · " + esc(fmtWhen(n.createdAt)) : ""}</div>
         <h3>${esc(n.title)}</h3>
         <div class="note-body">${esc(n.body)}</div>
         ${tagsOf(n).length ? `<div class="note-tags">${tagsOf(n).map(t => `<button type="button" class="tag" data-tag="${esc(t)}">#${esc(t)}</button>`).join("")}</div>` : ""}
@@ -9569,15 +9691,17 @@ function renderAdmin() {
     $("#adminBan").style.display = b.dataset.atab === "ban" ? "" : "none";
   };
   const reqEl = $("#reqs"), allowEl = $("#allow"); let allowed = [];
+  let asks = {};
   const approve = async em => {
-    const b = writeBatch(db);
-    if (!allowed.some(a => a.email === em)) b.set(doc(db, "allowlist", em), { email: em, role: "member", addedBy: email, addedAt: serverTimestamp() });
+    const b = writeBatch(db), ask = asks[em] || {}, wantedHandle = normHandle(ask.handle || "");
+    if (!allowed.some(a => a.email === em)) b.set(doc(db, "allowlist", em), { email: em, role: "member", addedBy: email, addedAt: serverTimestamp(), wantedName: String(ask.name || "").slice(0, 60), wantedHandle: isValidHandle(wantedHandle) ? wantedHandle : "" });
     b.delete(doc(db, "access_requests", em)); await b.commit();
   };
   routeSubs.push(onSnapshot(collection(db, "access_requests"), snap => {
-    const items = snap.docs.map(d => d.data()).sort((a,b) => a.email.localeCompare(b.email));
+    const items = snap.docs.map(d => ({ ...d.data(), email: d.id })).sort((a,b) => a.email.localeCompare(b.email));
+    asks = Object.fromEntries(items.map(r => [r.email, r]));
     $("#rc").textContent = items.length ? `(${items.length})` : "";
-    reqEl.innerHTML = items.length ? items.map(r => `<div class="row"><div class="grow"><b>${esc(r.email)}</b>${r.name ? `<small>${esc(r.name)}</small>` : ""}</div>
+    reqEl.innerHTML = items.length ? items.map(r => `<div class="row"><div class="grow"><b>${esc(r.email)}</b>${r.name || r.handle ? `<small>${esc(r.name || "")}${r.handle ? " @" + esc(normHandle(r.handle)) : ""}</small>` : ""}</div>
       <button class="small ok" data-act="approve" data-email="${esc(r.email)}">Approve</button><button class="small" data-act="dismiss" data-email="${esc(r.email)}">Dismiss</button></div>`).join("") : '<div class="empty">No one waiting.</div>';
   }, e => { reqEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));
   routeSubs.push(onSnapshot(collection(db, "allowlist"), snap => {
