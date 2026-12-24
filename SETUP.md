@@ -1,3 +1,9 @@
+# SONG POOL v32.0.0 - Works offline
+
+**Rules:** no change.
+
+**To switch on song downloads (once):** in Google Cloud Shell, with `storage-cors.json` uploaded there, run `gcloud storage buckets update gs://song-pool.firebasestorage.app --cors-file=storage-cors.json`. The Download buttons appear by themselves after that.
+
 # SONG POOL v31.9.0 - Your own page
 
 **Rules:** publish `firestore.rules` AND `storage.rules` BEFORE uploading the site. Upload the new `u` folder too.

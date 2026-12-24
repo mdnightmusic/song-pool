@@ -21,18 +21,19 @@ export function paintAlbum(box, ctx) {
   const facts = [year, `${rows.length} ${rows.length === 1 ? "track" : "tracks"}`, total ? longTime(total) : ""].filter(Boolean).join(" · ");
   const html = `<div class="al-head"><div class="al-cover">${ctx.coverHTML(p, "al-img")}</div>
       <div class="al-info"><h1>${esc(p.name)}</h1><p class="al-by">${esc(ctx.artist)}</p><p class="al-facts">${esc(facts)}</p>
-        <div class="al-acts"><button type="button" class="hot" data-alplay ${ready ? "" : "disabled"}>${ctx.icons.play}Play</button><button type="button" data-alshuffle ${ready ? "" : "disabled"}>${ctx.icons.shuffle}Shuffle</button></div></div></div>
+        <div class="al-acts"><button type="button" class="hot" data-alplay ${ready ? "" : "disabled"}>${ctx.icons.play}Play</button><button type="button" data-alshuffle ${ready ? "" : "disabled"}>${ctx.icons.shuffle}Shuffle</button><button type="button" data-aldl hidden>Download</button></div></div></div>
     ${rows.length ? `<ol class="al-list">${rows.map((r, i) => `<li class="al-row${r.song ? "" : " off"}" data-id="${esc(r.id)}"><span class="al-n"><span>${i + 1}</span>${r.song ? ctx.playButton(r.song, r.title) : ""}</span>
-      <span class="al-t">${ctx.pageOf && ctx.tracks.length ? `<b><a href="${esc(ctx.pageOf(r.id))}">${esc(r.title)}</a></b>` : `<b>${esc(r.title)}</b>`}${r.feat || r.by ? `<small>${esc([r.by, r.feat && "feat. " + r.feat].filter(Boolean).join(" · "))}</small>` : ""}</span><span class="al-len">${r.song ? esc(r.len) : "No audio yet"}</span></li>`).join("")}</ol>`
+      <span class="al-t">${ctx.pageOf && ctx.tracks.length ? `<b><a href="${esc(ctx.pageOf(r.id))}">${esc(r.title)}</a></b>` : `<b>${esc(r.title)}</b>`}${r.feat || r.by ? `<small>${esc([r.by, r.feat && "feat. " + r.feat].filter(Boolean).join(" · "))}</small>` : ""}</span><span class="al-len">${r.song ? (ctx.kept && ctx.kept(r.song) ? `<i class="al-kept" title="Downloaded" aria-label="Downloaded">↓</i>` : "") + esc(r.len) : "No audio yet"}</span></li>`).join("")}</ol>`
       : `<p class="al-none">${ctx.canEdit ? "No tracks yet. Switch to Details to add some." : "No tracks yet."}</p>`}`;
   const order = rows.map((r, i) => r.song && { id: r.song.id, n: i + 1 }).filter(Boolean);
-  if (box.dataset.html === html) return order; /* nothing changed: leave the page, focus and playing state alone */
+  const dl = () => { if (ctx.download) ctx.download(box.querySelector("[data-aldl]"), rows.filter(r => r.song)); };
+  if (box.dataset.html === html) { dl(); return order; } /* nothing changed: leave the page, focus and playing state alone */
   box.dataset.html = html; box.innerHTML = html;
   const buttons = () => [...box.querySelectorAll(".al-list [data-playbtn]")];
   box.querySelector("[data-alplay]").onclick = () => { const b = buttons(); ctx.play(b.find(x => x.closest(".al-row").classList.contains("now")) || b[0]); };
   box.querySelector("[data-alshuffle]").onclick = () => ctx.shuffle(buttons());
   const ol = box.querySelector(".al-list");
   if (ol) ol.onclick = e => { if (e.target.closest("button,a") || String(getSelection() || "")) return; const row = e.target.closest(".al-row"), b = row && row.querySelector("[data-playbtn]"); if (b) b.click(); };
-  ctx.wire(box);
+  ctx.wire(box); dl();
   return order;
 }

@@ -16,13 +16,49 @@ import {
   sendPasswordResetEmail, updateProfile, signOut, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, addDoc, collection, Timestamp,
-  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch, arrayUnion, arrayRemove, increment, getCountFromServer, FieldPath, deleteField
+  getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, clearIndexedDbPersistence, terminate, waitForPendingWrites, DocumentSnapshot,
+  doc, getDoc, getDocs, setDoc as fbSet, updateDoc as fbUpdate, deleteDoc as fbDelete, addDoc as fbAdd, collection, Timestamp,
+  query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch as fbBatch, arrayUnion, arrayRemove, increment, getCountFromServer, FieldPath, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
+
+/* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
+   there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
+   plain ones, and let go once the write is safely on this device. mustLand is for work that has to be certain. */
+let mustLand = 0;
+function sent(p) {
+  if (mustLand) return p;
+  let early = false, off, slow; const go = new Promise(r => { off = () => { early = true; r(); }; if (!navigator.onLine) off(); else { addEventListener("offline", off, { once: true }); slow = setTimeout(off, 9000); } });
+  p.catch(e => { if (early) toast("Something you did while offline couldn't be saved: " + errText(e), true); }).finally(() => { removeEventListener("offline", off); clearTimeout(slow); });
+  return Promise.race([p, go]);
+}
+const setDoc = (...a) => sent(fbSet(...a)), updateDoc = (...a) => sent(fbUpdate(...a)), deleteDoc = r => sent(fbDelete(r));
+const addDoc = (c, d) => { const r = doc(c); return sent(fbSet(r, d)).then(() => r); };
+const writeBatch = d => { const b = fbBatch(d), commit = b.commit.bind(b); b.commit = () => sent(commit()); return b; };
+const needNet = () => { if (!navigator.onLine) throw new Error("You're offline. This one needs a connection."); };
+/* A time the server hasn't stamped yet reads as about now, not as nothing: a message sent offline stays at the bottom. */
+if (DocumentSnapshot && DocumentSnapshot.prototype.data) { const plain = DocumentSnapshot.prototype.data; DocumentSnapshot.prototype.data = function (o) { return plain.call(this, { serverTimestamps: "estimate", ...o }); }; }
+const kept = { get: k => { try { return localStorage.getItem(k) || ""; } catch (_) { return ""; } }, set: (k, v) => { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch (_) {} } };
+const keepOffline = () => kept.get("sp_offline") !== "0";
+let off = null; /* offline.js, once it's in */
+/* sp_kept says whose copy is on this device. "clear" means wipe it before anything opens it. */
+async function openStore(fb) {
+  const d = keepOffline() ? initializeFirestore(fb, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) }) : getFirestore(fb);
+  if (kept.get("sp_kept") === "clear") for (let i = 0; i < 8; i++) { try { await clearIndexedDbPersistence(d); kept.set("sp_kept", ""); break; } catch (_) { await new Promise(r => setTimeout(r, 250)); } } /* another tab may still be closing its copy */
+  return d;
+}
+async function forgetDevice() { kept.set("sp_kept", "clear"); kept.set("sp_bin", ""); try { await (off || await part("offline")).wipe(); } catch (e) { console.warn("offline:", e); } await Promise.race([terminate(db).catch(() => {}), new Promise(r => setTimeout(r, 2000))]); location.reload(); }
+async function leaveAccount(b) {
+  const done = await Promise.race([waitForPendingWrites(db).then(() => true, () => true), new Promise(r => setTimeout(() => r(false), navigator.onLine ? 4000 : 300))]);
+  if (!done && b && !confirmClick(b, "Lose unsent changes?")) return toast("Some of what you wrote hasn't been sent yet. Get back online first, or press again to sign out without it.", true);
+  await signOut(auth);
+}
+function netBar() { document.body.classList.toggle("is-offline", !navigator.onLine); } /* shows the Offline tag beside the bell */
+addEventListener("offline", () => { netBar(); if (access) toast("You're offline. What you write sends when you're back."); }); addEventListener("online", () => { netBar(); if (!user || !access) return; if (oldProfile) ensureProfile(); const bin = kept.get("sp_bin"); if (bin) { kept.set("sp_bin", ""); deleteStoredPaths(JSON.parse(bin)).catch(() => {}); } });
+let oldProfile = false; /* my profile came from this device's copy: ask again when there's a connection */
 
 /* ---------- helpers ---------- */
 /* Loads one of the separate feature files, with the same ?v= as this file so the two always match. */
@@ -603,6 +639,7 @@ async function refCountStoragePaths(paths) {
   return new Set([...want].filter(p => !liveRefs.has(p)));
 }
 async function deleteStoredPaths(paths) {
+  if (!navigator.onLine) { const l = [...paths]; if (l.length) kept.set("sp_bin", JSON.stringify([...JSON.parse(kept.get("sp_bin") || "[]"), ...l])); return l; } /* later, when what still uses them can be checked */
   const dead = [...await refCountStoragePaths(paths)];
   await Promise.all(dead.map(p => deleteStored(p)));
   return dead;
@@ -752,6 +789,7 @@ const fmtWhen = ts => {
 };
 const AUDIO_MIME_OK = t => /audio\/mpeg/i.test(String(t || "")) || /\.mp3$/i.test(String(t || ""));
 async function prepareSongFile(file, pathPrefix, slotEl) {
+  needNet();
   if (!file) throw new Error("No file selected.");
   if (!AUDIO_MIME_OK(file.type) && !AUDIO_MIME_OK(file.name)) throw new Error("MP3 only for now — export your track as .mp3 and try again.");
   if (file.size > SONG_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — song uploads cap at ${fmtSize(SONG_MAX)} (Storage free tier). Export a shorter/lower-bitrate version and try again.`);
@@ -768,6 +806,7 @@ async function prepareCover(file) {
   return { blob, fileName: file.name || "cover.jpg", fileType: blob.type || "image/jpeg", fileSize: blob.size };
 }
 async function uploadCover(prepped, pathPrefix, slotEl) {
+  needNet();
   if (!prepped) return "";
   if (!storageReady()) return await fileToDataUrlRaw(prepped.blob);
   const path = `${pathPrefix}/${uid()}_${safeName(prepped.fileName || "cover.jpg")}`;
@@ -1103,7 +1142,7 @@ function spLoadItem(item, autoplay) {
   bar.hidden = false;
   document.body.classList.add("sp-on");
   if (au.dataset.src !== item.src) {
-    au.src = item.src; au.dataset.src = item.src;
+    au.src = (off && off.localOf(item.src)) || item.src; au.dataset.src = item.src;
     ["#spSeek", "#spSeekFull"].forEach(sel => { const s = bar.querySelector(sel); if (s) { s.value = "0"; s.style.setProperty("--fill", "0%"); } });
   }
   au.volume = spVolStored();
@@ -4568,7 +4607,7 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
   renderSetupNeeded();
 } else {
   const fb = initializeApp(firebaseConfig);
-  auth = getAuth(fb); db = getFirestore(fb); storage = getStorage(fb);
+  auth = getAuth(fb); storage = getStorage(fb); netBar();
   /* v30.9.20: boot paints the DEFAULT house green only — a signed-out
      login screen must never wear the last sign-in's app accent. The
      signed-in accent/prefs paint from the profile once it loads (and
@@ -4576,8 +4615,8 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
   try { applyAppAccent("#c8ff16"); } catch (_) {}
   if (/^#\/desktop(\/|$)/.test(location.hash)) part("desktop-signin").then(d => d.renderDesktopSignIn(root, brand(), authErr)).catch(renderFatal);
   else {
-    onAuthStateChanged(auth, onAuth);
-    window.addEventListener("hashchange", route);
+    openStore(fb).then(d => { db = d; onAuthStateChanged(auth, onAuth);
+    window.addEventListener("hashchange", route); }).catch(renderFatal);
   }
 }
 function stopAll() { if (unsubProjects) { unsubProjects(); unsubProjects = null; } navUnsub.forEach(u => u()); navUnsub = []; clearRouteSubs(); }
@@ -4589,6 +4628,7 @@ async function onAuth(u) {
   projects = []; projectsLoaded = projectsSure = false; shelves.clear();
   /* v30.9.20: signed out = default green. The boot/login/verify screens
      never wear the previous session's app accent. */
+  const had = kept.get("sp_kept"); if (had && had !== "clear" && had !== (u && u.uid)) return forgetDevice();
   if (!u) { try { applyAppAccent("#c8ff16"); } catch (_) {} return renderLogin(); }
   if (!u.emailVerified) return renderVerify();
   email = mail = (u.email || "").toLowerCase();
@@ -4596,6 +4636,7 @@ async function onAuth(u) {
   try { access = await resolveAccess(); } catch (e) { if (seq !== authSeq) return; return renderFatal(e); }
   if (seq !== authSeq) return;
   if (!access) return renderNoAccess(seq);
+  kept.set("sp_kept", u.uid); if (!off) part("offline").then(async m => { await m.start(email); off = m; repaintDownloads(); }).catch(e => console.warn("offline:", e));
   await ensureProfile();
   startProjects(); route();
   /* v9: first-run What's New — one modal per new release, then never again
@@ -4612,7 +4653,7 @@ async function resolveAccess() {
   /* v30.9.19: cache every allowlist role (admin-set) so profile tags render
      correctly for ANY signed-in viewer, not just the admin themself. */
   try { const _all = await getDocs(collection(db, "allowlist")); allowlistRoles = {}; _all.docs.forEach(d => { const r = d.data(); if (r && r.email) allowlistRoles[idOfEntry(r)] = r.role || "member"; }); } catch (_) {}
-  if (!snap.exists()) {
+  if (!snap.exists() && !snap.metadata.fromCache) {
     try { await setDoc(ref, { email: mail, role: "admin", addedBy: mail, addedAt: serverTimestamp() }); snap = await getDoc(ref); } catch (_) {}
   }
   /* v30.9.18: banned accounts are kept out entirely (Admin > Ban panel). */
@@ -4627,6 +4668,7 @@ async function ensureProfile() {
   try {
     const ref = doc(db, "users", email);
     const snap = await getDoc(ref);
+    oldProfile = !!(snap.metadata && snap.metadata.fromCache); if (oldProfile && !snap.exists()) throw new Error("offline");
     const existing = snap.exists() ? snap.data() : {};
     const photo = safeUrl(existing.photoURL) || safeUrl(user.photoURL);
     /* v31.0.1: a new profile starts with the name and handle asked for at sign-up. */
@@ -4635,7 +4677,7 @@ async function ensureProfile() {
     const startHandle = storedHandle(existing) || (fresh ? await pickStartHandle(wantedH) : normHandle(nameBit(email) || existing.displayName));
     /* Blocks, mutes and alert settings: where only I can read them. Older profiles still carry their own. */
     const priv = await getDoc(privateRef()).catch(() => null);
-    myPrivate = fresh || !!(priv && priv.exists());
+    myPrivate = fresh || oldProfile || !!(priv && priv.exists());
     if (priv && priv.exists()) PRIVATE_LISTS.forEach(k => { existing[k] = priv.data()[k] || {}; });
     const data = {
       email,
@@ -4725,6 +4767,7 @@ async function ensureProfile() {
        stored as "@name" used to fail here and leave the person's profile blank. */
     myName = data.displayName; myProfile = data;
     storedHandleRaw = data.handle;
+    if (oldProfile) { applyAppAccent(isHex6(data.appAccent) ? data.appAccent : "#c8ff16"); applySprefs(data.sprefs); return; } /* offline: nothing to write */
     try {
       const b = writeBatch(db); b.set(ref, writeData, { merge: true });
       if (fresh && data.handle) holdHandle(b, data.handle);
@@ -4833,6 +4876,7 @@ async function keepMyHandle(h) {
   catch (e) { console.warn("handle slip:", e.code || e); }
 }
 async function saveMyProfile(patch) {
+  needNet();
   const wantedName = String(patch.displayName ?? myName).trim().slice(0, 60) || myName;
   /* v30: @handle — Instagram rules (see normHandle). Validated + unique.
      A missing handle keeps the stored one, or derives one from the
@@ -5182,7 +5226,7 @@ function startProjects() {
   unsubProjects = onSnapshot(q, snap => {
     const prev = pj.id ? projects.find(x => x.id === pj.id) : null;
     projects = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a,b) => tsOf(b) - tsOf(a));
-    projectsLoaded = true; projectsSure = !snap.metadata.fromCache;
+    projectsLoaded = true; projectsSure = !snap.metadata.fromCache; if (projectsSure && off) off.sweep(projects.map(p => p.id)).catch(() => {});
     projects.forEach(p => answering.delete(p.id));
     // If YOUR role on the open project was just promoted/demoted by the owner,
     // repaint the whole page so editable fields appear/disappear immediately.
@@ -5308,7 +5352,7 @@ function renderVerify() {
     await user.getIdToken(true); await onAuth(user);
   });
   $("#re").onclick = async () => { try { await sendEmailVerification(user); msg("Sent again.", false); } catch (err) { msg(authErr(err)); } };
-  $("#out").onclick = () => signOut(auth);
+  $("#out").onclick = e => leaveAccount(e.currentTarget);
 }
 async function renderNoAccess(seq) {
   let requested = false;
@@ -5343,7 +5387,7 @@ async function renderNoAccess(seq) {
     }); };
   }
   if ($("#rf")) $("#rf").onclick = e => run(e.currentTarget, () => onAuth(auth.currentUser));
-  $("#out").onclick = () => signOut(auth);
+  $("#out").onclick = e => leaveAccount(e.currentTarget);
 }
 function renderFatal(e) {
   console.error(e);
@@ -5351,7 +5395,7 @@ function renderFatal(e) {
     <h1>Couldn't load</h1><p class="msg bad">${esc(errText(e))}</p>
     <p class="note">Usual causes: Firestore database not created yet, the new rules from <code>firestore.rules</code> haven't been published, or this domain isn't in Firebase → Authentication → Settings → Authorized domains.</p>
     <div class="links"><button class="link" id="rf">Try again</button><button class="link" id="out">Sign out</button></div></div></div>`;
-  $("#rf").onclick = () => onAuth(auth.currentUser); $("#out").onclick = () => signOut(auth);
+  $("#rf").onclick = () => onAuth(auth.currentUser); $("#out").onclick = e => leaveAccount(e.currentTarget);
 }
 
 /* ---------- layout + routing ---------- */
@@ -5547,7 +5591,7 @@ function openProfileMenu() {
     } catch (err) { toast(errText(err), true); }
   });
   pop.querySelectorAll("a[href]").forEach(a => a.onclick = cleanup);
-  $("#pmOut").onclick = () => { cleanup(); hideSpBar(true); signOut(auth); };
+  $("#pmOut").onclick = async e => { const b = e.currentTarget; await leaveAccount(b); if (!auth.currentUser) { cleanup(); hideSpBar(true); } };
 }
 /* ---------- v30: settings pop (top-right, from the pill menu) ----------
    One panel, everything about how YOUR account looks and behaves:
@@ -5618,6 +5662,9 @@ function openSettingsPop(at) {
       <p class="setnote" style="padding:10px 0 2px">Everything here saves as you tap, on all your devices. To stop alerts from one person, use the bell on their profile.</p>
       <div class="setsec">Muted and blocked people</div>
       <div id="setPeople"></div>
+      <div class="setsec">Offline</div>
+      <div class="setrow"><div><div class="setrow-t">Keep my things on this device</div><div class="setrow-d">Open your projects, notes and recent messages with no connection. What you write sends when you're back. Signing out removes it all.</div></div><button type="button" class="setlink switch${keepOffline() ? " on" : ""}" aria-label="Keep my things on this device" id="setOffline" aria-pressed="${keepOffline() ? "true" : "false"}">${keepOffline() ? "On" : "Off"}</button></div>
+      <div id="setDl"></div>
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
       ${p.owner === true ? "" : `<div class="setsec">Account</div>
@@ -5650,6 +5697,11 @@ function openSettingsPop(at) {
   pop.querySelector("#setFyClear").onclick = e => { if (confirmClick(e.currentTarget, "Clear it?")) tastes.then(t => { t().clear(); forYouAgain(); toast("Cleared. For you is starting fresh."); }).catch(err => toast(errText(err), true)); };
   const goneBtn = pop.querySelector("#setGone");
   if (goneBtn) goneBtn.onclick = () => { closeSettingsPop(); safetyKit().then(({ m, x }) => m.openDeleteAccount(x)).catch(err => toast(errText(err), true)); };
+  if (off) off.settings(pop.querySelector("#setDl"), dlKit());
+  pop.querySelector("#setOffline").onclick = e => run(e.currentTarget, async () => {
+    if (!keepOffline()) { kept.set("sp_offline", ""); return location.reload(); }
+    needNet(); await waitForPendingWrites(db); kept.set("sp_offline", "0"); await forgetDevice(); /* off: what's here goes too */
+  });
   pop.querySelector("#setUpdate").onclick = e => run(e.currentTarget, async () => {
     const say = pop.querySelector("#setUpMsg"); say.textContent = "Checking…";
     say.textContent = await (await part("updates")).checkNow();
@@ -5742,8 +5794,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v31.9.0";
+const APP_VERSION = "v32.0.0";
 const WHATS_NEW = [
+{
+  "version": "v32.0.0 - Works offline",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Open Song Pool with no connection.</b> Projects, notes and messages you've already opened are still there.",
+    "<b>Keep writing.</b> Messages, notes and feedback you write offline send when you're back.",
+    "<b>Your things stay yours.</b> Signing out removes everything from the device. You can turn this off in Settings.",
+    "<b>Downloading songs</b> to play offline is built in, and appears once it's switched on for Song Pool."
+  ]
+},
 {
   "version": "v31.9.0 - Your own page",
   "date": "25 Dec 2026",
@@ -6490,7 +6552,7 @@ function renderLayout() {
         <a href="#/notes" data-nav="notes">${ico("note")}<span>Notes</span></a>
         ${access === "admin" ? `<a href="#/admin" data-nav="admin">${ico("shield")}<span>Admin</span></a>` : ""}
       </nav>
-      <div class="who"><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
+      <div class="who"><span id="netBar" role="status">Offline</span><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
@@ -6720,6 +6782,7 @@ async function uninvite(p, em) {
 /* A project I own goes, and everything of it goes first: feed posts and their reshares, singles
    put on anyone's profile from it, invites, songs, tracks and suggestions. */
 async function wipeProject(p) {
+  needNet();
   const id = p.id, docsOf = async q => (await getDocs(q)).docs;
   const wipe = async refs => { for (let i = 0; i < refs.length; i += 10) { const b = writeBatch(db); refs.slice(i, i + 10).forEach(r => b.delete(r)); await b.commit(); } };
   try { await deleteFeedPostsCascade30922((await docsOf(query(collection(db, "posts"), where("projectId", "==", id)))).filter(d => d.data().kind === "project").map(d => d.id)); } catch (_) {}
@@ -6932,12 +6995,16 @@ function paintPjView() {
       playButton: (s, title) => spPlayBtnHTML(audioSrcOf(s), title, JSON.stringify({ q: "album", pid: id, sid: s.id }), coverOf(s) || safeUrl(p.coverURL || "")),
       play: b => { if (b.dataset.src !== spState.src) spShuffle = false; b.click(); },
       shuffle: buttons => { const fresh = buttons.filter(b => b.dataset.src !== spState.src), list = fresh.length ? fresh : buttons; spShuffle = true; list[Math.floor(Math.random() * list.length)].click(); paintSpBar(); },
-      wire: el => wirePlayer(el)
+      wire: el => wirePlayer(el), kept: s => !!off && off.has(audioSrcOf(s)), download: (b, list) => { if (off) off.button(b, list.map(r => dlFile(p, r.song, r.title)).filter(f => /^https:/.test(f.src)), dlKit()); }
     });
     paintSpBar();
   }).catch(e => { console.warn("album view:", e); if (box === $("#pjAlbum")) { box.hidden = true; rest.hidden = false; document.querySelector(".pj-view").hidden = true; } });
 }
 /* v31.8.0: a page for each song. song-page.js draws it; this is what it's allowed to use. */
+/* Downloads: what one song needs kept with it, and the button for it. */
+const dlFile = (p, f, title) => ({ src: audioSrcOf(f), title, pid: p.id, project: p.name || "Untitled", cover: coverOf(f) || safeUrl(p.coverURL || "") });
+const dlKit = () => ({ esc, toast, confirmClick, changed: repaintDownloads });
+function repaintDownloads() { if (!off) return; if (pj.id) paintPjView(); const b = $("[data-dlsong]"); if (b && b._files) off.button(b, b._files, dlKit()); }
 const songPage = part("song-page"); songPage.catch(() => {});
 let songOpen = null;
 const songKit = () => ({
@@ -6948,6 +7015,7 @@ const songKit = () => ({
   myName: () => myName || "", project: pid => projects.find(p => p.id === pid), profiles: loadProfiles, sub: off => routeSubs.push(off), splitsFor: (t, p) => splitsFor(t, splitRulesFor(p)),
   playButton: (f, title, pid, cover) => spPlayBtnHTML(audioSrcOf(f), title, JSON.stringify({ q: "project", pid, sid: f.id }), coverOf(f) || cover || ""),
   lyricsOf: f => (Array.isArray(f.lyrics) && f.lyrics.length ? f.lyrics.map(l => l.text).join("\n") : String(f.lyricsText || "")).trim(),
+  download: (b, p, f, title) => { b._files = [dlFile(p, f, title)].filter(d => /^https:/.test(d.src)); if (off) off.button(b, b._files, dlKit()); },
   toPage: (pid, tid) => { pageSong = pid + "/" + tid; location.hash = "#/page"; },
   addVersion: async (p, t, file) => {
     const len = await fileSeconds(file), ready = await prepareSongFile(file, `projects/${p.id}/songs`, null);
@@ -7445,7 +7513,7 @@ async function deleteTrackFlow(p, row, btn) {
   if (!confirmClick(btn, "Sure?")) return;
   const r = roleOf(p);
   if (r === "owner") {
-    try { await (await songPage).wipeSong(songKit(), p.id, row.id); await deleteDoc(doc(db, "projects", p.id, "tracks", row.id)); toast("Track removed."); }
+    try { needNet(); await (await songPage).wipeSong(songKit(), p.id, row.id); await deleteDoc(doc(db, "projects", p.id, "tracks", row.id)); toast("Track removed."); }
     catch (err) { toast(errText(err), true); }
   } else {
     await submitProposal(p, { type: "delete", trackId: row.id, data: { t: row.t||"" }, summary: `Remove “${row.t || "track"}” from the pool` });
@@ -7751,7 +7819,7 @@ async function decideProposal(p, propId, approve) {
       const d = pr.data || {}; /* v31: lyric approvals read d, which didn't exist */
       if (pr.type === "add") await addDoc(collection(db, "projects", p.id, "tracks"), { ...pr.data, createdAt: serverTimestamp(), updatedBy: pr.by });
       else if (pr.type === "edit" && pr.trackId) await updateDoc(doc(db, "projects", p.id, "tracks", pr.trackId), { ...pr.data, updatedBy: pr.by, updatedAt: serverTimestamp() });
-      else if (pr.type === "delete" && pr.trackId) { await (await songPage).wipeSong(songKit(), p.id, pr.trackId); await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId)); }
+      else if (pr.type === "delete" && pr.trackId) { needNet(); await (await songPage).wipeSong(songKit(), p.id, pr.trackId); await deleteDoc(doc(db, "projects", p.id, "tracks", pr.trackId)); }
       else if (pr.type === "checklist") await updateDoc(doc(db, "projects", p.id), { checklist: pr.data.checklist || [], checklistTitle: pr.data.checklistTitle || checklistTitleFor(p) });
       else if (pr.type === "splitRules") await updateDoc(doc(db, "projects", p.id), { splitRules: pr.data.splitRules || { artist: defaultArtistFor(p), artistPct: 50, artistFeatPct: 25, featPct: 25 } });
       else if (pr.type === "songfile") await addDoc(collection(db, "projects", p.id, "songs"), { ...pr.data, trackId: pr.trackId || null, createdAt: serverTimestamp() });
@@ -8480,6 +8548,7 @@ async function entryRefOf(who) {
 /* Banning someone takes their public page down too. */
 async function pageDown(who) { try { const u = await getDoc(doc(db, "users", who)), h = u.exists() && storedHandle(u.data()); if (isValidHandle(h)) await deleteDoc(doc(db, "pages", h)); } catch (e) { console.warn("page:", e); } }
 const safetyKit = () => part("safety").then(m => ({ m, x: {
+  certain: async fn => { needNet(); mustLand++; try { return await fn(); } finally { mustLand--; } }, /* no "saved for later" here */
   db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
   esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
   nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
