@@ -11,7 +11,7 @@
 
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
-  getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential,
+  getAuth, initializeAuth, indexedDBLocalPersistence, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential,
   createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification,
   sendPasswordResetEmail, updateProfile, signOut, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -4610,7 +4610,7 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
   renderSetupNeeded();
 } else {
   const fb = initializeApp(firebaseConfig);
-  auth = getAuth(fb); storage = getStorage(fb); netBar();
+  auth = inPhoneApp ? initializeAuth(fb, { persistence: indexedDBLocalPersistence }) : getAuth(fb); /* the usual way waits for a pop-up helper that never loads in an iPhone app */ storage = getStorage(fb); netBar();
   /* v30.9.20: boot paints the DEFAULT house green only — a signed-out
      login screen must never wear the last sign-in's app accent. The
      signed-in accent/prefs paint from the profile once it loads (and
@@ -5798,8 +5798,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.1.0";
+const APP_VERSION = "v32.1.1";
 const WHATS_NEW = [
+{
+  "version": "v32.1.1 - Phone app fixes",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>The iPhone app</b> no longer gets stuck on its first screen.",
+    "<b>The Android app</b> no longer closes when play and pause are pressed quickly."
+  ]
+},
 {
   "version": "v32.1.0 - Calls",
   "date": "25 Dec 2026",
