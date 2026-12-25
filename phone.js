@@ -7,7 +7,7 @@ const cap = window.Capacitor, P = cap.Plugins, android = cap.getPlatform() === "
 const mine = versionOf((document.querySelector('script[type="module"][src*="app.js"]') || {}).outerHTML || "");
 document.documentElement.classList.add("is-phone-app");
 
-const get = async u => { const r = await fetch(u, { cache: "no-store" }); if (!r.ok) throw new Error("The update didn't download. Try again."); return r; };
+const get = async (u, tries = 3) => { const r = await fetch(u, { cache: "no-store" }).catch(e => { if (tries < 2) throw e; }); if (!r) { await new Promise(done => setTimeout(done, 1500)); return get(u, tries - 1); } /* one dropped file on a weak signal used to end the whole update */ if (!r.ok) throw new Error("The update didn't download. Try again."); return r; };
 const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(",")[1]); f.onerror = no; f.readAsDataURL(blob); });
 let going = null;
 export const update = () => going || (going = (async () => {
