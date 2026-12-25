@@ -1,3 +1,7 @@
+# SONG POOL v32.4.0 - Ember is marked as an AI
+
+**Rules:** publish `firestore.rules` before this version. It adds Ember's switch and list, which only the owner can see. She stays off until the owner turns her on.
+
 # SONG POOL v32.3.3 - More templates
 
 **Rules:** no change since v32.3.0.

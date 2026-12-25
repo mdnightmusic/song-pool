@@ -335,6 +335,7 @@ function subLabel(em, profiles = {}) {
    set only by admins (Admin > Ban panel). Falls back to allowlist access for
    the signed-in user themselves when no tag is stored (old docs stay fine). */
 function tagTextOf(pr, em) {
+  if (em && dmKey(em) === EMBER_EMAIL) return "AI"; /* always, whatever is stored */
   const t = pr && typeof pr.tag === "string" ? pr.tag.trim().toUpperCase() : "";
   if (t === "AI" || t === "ADMIN" || t === "MEMBER") return t;
   /* v30.9.19: no stored tag — fall back to the allowlist role so admins read ADMIN
@@ -347,6 +348,8 @@ function tagTextOf(pr, em) {
   if (em && dmKey(em) === dmKey(email) && access === "admin") return "ADMIN";
   return "MEMBER";
 }
+/* Next to an AI's name wherever it speaks: posts, comments, chats and lists of people. */
+const aiChip = (pr, em) => tagTextOf(pr, em) === "AI" ? '<span class="badge ai by-name" title="An AI, not a person">AI</span>' : "";
 function tagBadgeHTML(pr, em) {
   const t = tagTextOf(pr, em), chip = (cls, word) => `<span class="badge ${cls}">${word}</span>`;
   /* `owner` can only ever be true on the site owner's own profile: the rules refuse it anywhere else. */
@@ -5208,7 +5211,7 @@ function displayLabel(em, profiles = {}) {
 }
 function displayNameHTML(em, profiles = {}) {
   const pr = profOf(em, profiles);
-  return `${esc(displayLabel(em, profiles))}${verifiedTick(pr)}`;
+  return `${esc(displayLabel(em, profiles))}${verifiedTick(pr)}${aiChip(pr, em)}`;
 }
 /* ---------- v10: clickable people ----------
    Every other user (you excluded) links through to their public profile
@@ -5802,8 +5805,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.3.3";
+const APP_VERSION = "v32.4.0";
 const WHATS_NEW = [
+{
+  "version": "v32.4.0 - Ember is marked as an AI",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>Ember has an AI tag</b> next to her name on posts, comments and chats, so it's always clear.",
+    "<b>An open post now closes</b> when you go to another page.",
+    "<b>Comments are tidier</b>, without the odd gap under the time.",
+    "<b>The chat menu</b> stays on one line in every font."
+  ]
+},
 {
   "version": "v32.3.3 - More templates",
   "date": "25 Dec 2026",
@@ -6779,7 +6792,7 @@ function route() {
   /* v30: reshare tap-through lands on #/profile/<email>/post/<id> — stash
      the target, render the author's profile, then scroll + flash to it. */
   /* v30.6: Settings is a centred popup, not a route. Navigating must
-     never sweep #postPop or #settingsPop (both are .exp.open layers over
+     never sweep #settingsPop (an .exp.open layer over
      the page underneath) — closeSettingsPop runs only from its own
      Close/Escape/backdrop handlers, and openSettingsPop sweeps before
      opening. The #/settings deep-link branch below opens the popup over
@@ -6789,7 +6802,7 @@ function route() {
   clearRouteSubs();
   const p = parts();
   const here = p.slice(0, p[2] === "song" ? 4 : 2).join("/"); /* v31.1.0: a new page opens at its top; the feed puts its own spot back */
-  if (route.at !== undefined && route.at !== here) window.scrollTo({ top: 0, behavior: "instant" });
+  if (route.at !== undefined && route.at !== here) { window.scrollTo({ top: 0, behavior: "instant" }); closePostPopup(); } /* an open post belongs to the page it was opened on */
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
   const key = ["admin", "friends", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" ? "projects" : "feed";
@@ -6801,7 +6814,7 @@ function route() {
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "projects") return renderHome();
   if (p[0] === "post" && p[1]) { /* a copied link: the post, with the feed behind it */
-    history.replaceState(null, "", "#/"); renderFeed(); openPostPopup(p[1]); return;
+    history.replaceState(null, "", "#/"); route.at = ""; renderFeed(); openPostPopup(p[1]); return;
   }
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
   if (p[0] === "profile") {
@@ -9131,7 +9144,7 @@ function renderMessages(openWith = null) {
       /* v30.9.28: typing bubble in the row + green online dot (presence). */
       const typingRow = !isSelfRow && typingOn(t, other);
       const sub2 = typingRow ? `<small class="typing-inline">${typingDotsHTML()} typing…</small>` : sub ? `<small>${esc(sub)}</small>` : "";
-      return `<div class="threadrow${unreadRow ? " unread" : ""}" data-key="${esc(other)}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
+      return `<div class="threadrow${unreadRow ? " unread" : ""}" data-key="${esc(other)}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}${aiChip(pr, other)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>');
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
@@ -9208,6 +9221,7 @@ function renderMessages(openWith = null) {
           <div class="sharedd-menu" id="shareDdMenu" role="listbox" style="display:none"></div>
         </div>
       </div>
+      ${active === EMBER_EMAIL ? '<p class="chat-ai">Ember is an AI. To answer, she sends this chat to Cloudflare\'s AI, which doesn\'t keep it or learn from it.</p>' : ""}
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
         <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)" aria-label="Attach a file">${ico("clip")}</button>
@@ -9906,6 +9920,7 @@ function renderNotes(openId = null) {
 
 /* ---------- ADMIN (as before) ---------- */
 function renderAdmin() {
+  const iAmOwner = !!(myProfile && myProfile.owner === true);
   $("#view").innerHTML = `
     <h1>Admin</h1><p class="sub">Who is allowed in</p>
     <div class="tabs" id="adminTabs">
@@ -9913,7 +9928,9 @@ function renderAdmin() {
       <button type="button" data-atab="verify">Ticks</button>
       <button type="button" data-atab="ban">Bans and tags</button>
       <button type="button" data-atab="reports">Reports <small id="repN"></small></button>
+      ${iAmOwner ? '<button type="button" data-atab="ember">Ember</button>' : ""}
     </div>
+    ${iAmOwner ? '<div id="adminEmber" style="display:none"><div class="card flush"><h3>Ember, the AI member</h3><div id="emberBox"><div class="empty">Loading…</div></div></div></div>' : ""}
     <div id="adminReports" style="display:none"><div class="card flush"><h3>Reports</h3><div id="reports"><div class="empty">Loading…</div></div></div></div>
     <div id="adminPeople">
     <div class="grid2">
@@ -9941,7 +9958,9 @@ function renderAdmin() {
     $("#adminVerify").style.display = b.dataset.atab === "verify" ? "" : "none";
     $("#adminBan").style.display = b.dataset.atab === "ban" ? "" : "none";
     $("#adminReports").style.display = b.dataset.atab === "reports" ? "" : "none";
+    if (iAmOwner) $("#adminEmber").style.display = b.dataset.atab === "ember" ? "" : "none";
   };
+  if (iAmOwner) { const box = $("#emberBox"); Promise.all([safetyKit(), part("ember-card")]).then(([{ x }, m]) => { if (box.isConnected) routeSubs.push(m.wireEmber({ ...x, orderBy, limit }, box)); }).catch(e => { box.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }); }
   { const box = $("#reports"); safetyKit().then(({ m, x }) => { if (box.isConnected) routeSubs.push(m.wireReports(x, box, $("#repN"))); }).catch(e => { box.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }); }
   const reqEl = $("#reqs"), allowEl = $("#allow"); let allowed = [];
   let asks = {};
