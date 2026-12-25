@@ -5798,8 +5798,15 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.2.0";
+const APP_VERSION = "v32.2.1";
 const WHATS_NEW = [
+{
+  "version": "v32.2.1 - Tidy up",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Download</b> only shows when there's a song to download."
+  ]
+},
 {
   "version": "v32.2.0 - Security check",
   "date": "25 Dec 2026",
