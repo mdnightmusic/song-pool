@@ -1,8 +1,8 @@
 /* Song Pool: keeps a copy of the app's own files so it opens without a wait, or with no signal.
    Always asks the network first, so an update is never hidden. Songs, messages and
    account data go straight to Firebase and are never kept here. */
-const CACHE = "songpool-v32.1.1";
-const SHELL = ["./", "style.css?v=32.1.1", "app.js?v=32.1.1", "alerts.js?v=32.1.1", "for-you.js?v=32.1.1", "safety.js?v=32.1.1", "profile-side.js?v=32.1.1", "player.css?v=32.1.1", "song-page.js?v=32.1.1", "song-page.css?v=32.1.1", "page-builder.js?v=32.1.1", "page-builder.css?v=32.1.1", "page-view.js?v=32.1.1", "offline.js?v=32.1.1", "phone.js?v=32.1.1", "call-core.js?v=32.1.1", "call-ui.js?v=32.1.1", "call.css?v=32.1.1", "phone-files.js?v=32.1.1", "updates.js?v=32.1.1", "scroll-hint.js?v=32.1.1", "album-view.js?v=32.1.1", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
+const CACHE = "songpool-v32.2.0";
+const SHELL = ["./", "style.css?v=32.2.0", "app.js?v=32.2.0", "alerts.js?v=32.2.0", "for-you.js?v=32.2.0", "safety.js?v=32.2.0", "profile-side.js?v=32.2.0", "player.css?v=32.2.0", "song-page.js?v=32.2.0", "song-page.css?v=32.2.0", "page-builder.js?v=32.2.0", "page-builder.css?v=32.2.0", "page-view.js?v=32.2.0", "offline.js?v=32.2.0", "phone.js?v=32.2.0", "call-core.js?v=32.2.0", "call-ui.js?v=32.2.0", "call.css?v=32.2.0", "listen.html", "listen.js?v=32.2.0", "phone-files.js?v=32.2.0", "updates.js?v=32.2.0", "scroll-hint.js?v=32.2.0", "album-view.js?v=32.2.0", "firebase-config.js", "manifest.webmanifest", "icon-192.png", "icon-512.png"];
 const COVERS = "songpool-covers"; /* covers of downloaded songs: offline.js fills it */
 const LIBRARY = /^https:\/\/(www\.gstatic\.com\/firebasejs|fonts\.googleapis\.com|fonts\.gstatic\.com)\//; /* fixed versions */
 self.addEventListener("install", e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
@@ -15,6 +15,7 @@ self.addEventListener("fetch", e => {
   if (req.destination === "image" && !navigator.onLine && !req.url.startsWith(self.registration.scope)) { e.respondWith(caches.open(COVERS).then(c => c.match(req.url)).then(hit => hit || fetch(req))); return; }
   if (!req.url.startsWith(self.registration.scope)) return;
   if (new URL(req.url).pathname.startsWith(new URL("u/", self.registration.scope).pathname)) return; /* public pages always come fresh, and are never the app's own start page */
+  if (new URL(req.url).pathname.endsWith("/listen.html")) return; /* a frame, not a page to start from */
   const page = req.mode === "navigate";
   e.respondWith(fetch(req).then(res => keep(page ? "./" : req, res)).catch(async err => {
     const hit = await caches.match(page ? "./" : req);

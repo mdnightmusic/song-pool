@@ -29,7 +29,8 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     function signedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      return request.auth != null && request.auth.token.email != null
+        && request.auth.token.email_verified == true; // v32.2.0: same as firestore.rules
     }
     function mail() {
       return request.auth.token.email.lower();
@@ -73,14 +74,20 @@ service firebase.storage {
       return signedIn() && ((isSiteOwner() && em.lower() == mail()) || em.lower() == me());
     }
     function inDm(dmId) {
-      return signedIn() && me() in dmId.lower().split('__');
+      return signedIn() && dmId.split('__').size() == 2 && me() in dmId.lower().split('__');
     }
     function isAudio() {
       return request.resource == null
         || request.resource.contentType in ["audio/mpeg", "audio/mp3"];
     }
     function isImage() {
-      return request.resource == null || request.resource.contentType.matches("image/.*");
+      return request.resource == null
+        || (request.resource.contentType.matches("image/.*") && notAPage());
+    }
+    // v32.2.0: files that open as a web page (an SVG can carry code) aren't pictures.
+    function notAPage() {
+      return request.resource == null
+        || !request.resource.contentType.lower().matches(".*(svg|html|xml|javascript).*");
     }
     function audioFile() { return request.resource == null || request.resource.size <= 50 * 1024 * 1024; }
     function smallFile() { return request.resource == null || request.resource.size <= 10 * 1024 * 1024; }
@@ -131,6 +138,7 @@ service firebase.storage {
     match /posts/{author}/thought-media/{file=**} {
       allow read: if approved();
       allow write: if isMe(author) && approved() && audioFile()
+        && notAPage()
         && (request.resource == null || request.resource.contentType.matches("(image|video)/.*"));
     }
 
@@ -148,7 +156,7 @@ service firebase.storage {
     // --- DM attachments (v31 exact participant check) -----------------------
     match /dms/{dmId}/{file=**} {
       allow read: if approved() && inDm(dmId);
-      allow write: if approved() && inDm(dmId) && smallFile();
+      allow write: if approved() && inDm(dmId) && smallFile() && notAPage();
     }
 
     // Everything else: denied.
