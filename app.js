@@ -1099,8 +1099,9 @@ function spLockScreen(item, bar, au) {
   const ms = navigator.mediaSession;
   if (!ms || typeof MediaMetadata === "undefined") return;
   try {
-    const cover = safeUrl(item.cover);
-    ms.metadata = new MediaMetadata({ title: item.title || "song", artist: item.label || "Song Pool", album: "Song Pool", artwork: cover ? [{ src: cover }] : [{ src: new URL("icon-512.png", document.baseURI).href, sizes: "512x512", type: "image/png" }] });
+    const cover = safeUrl(item.cover), proj = item.projectId ? projects.find(x => x.id === item.projectId) : null;
+    const who = proj ? proj.owner : item.singleOwner, artist = who && (proj || spProfiles[who]) ? displayLabel(who, spProfiles) : item.label;
+    ms.metadata = new MediaMetadata({ title: item.title || "song", artist: artist || "Song Pool", album: (proj && proj.name) || "Song Pool", artwork: cover ? [{ src: cover }] : [{ src: new URL("icon-512.png", document.baseURI).href, sizes: "512x512", type: "image/png" }] });
     const act = (name, fn) => { try { ms.setActionHandler(name, fn); } catch (_) {} };
     act("play", () => { au.play().catch(() => {}); }); act("pause", () => au.pause());
     act("previoustrack", () => bar.querySelector("#spPrev").click()); act("nexttrack", () => bar.querySelector("#spNext").click());
@@ -5798,8 +5799,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.2.1";
+const APP_VERSION = "v32.2.2";
 const WHATS_NEW = [
+{
+  "version": "v32.2.2 - Right artist",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Albums show the artist</b> under each song, not the producers.",
+    "<b>Song pages</b> list producers as “Produced by”.",
+    "<b>Your lock screen</b> now shows the artist and the project."
+  ]
+},
 {
   "version": "v32.2.1 - Tidy up",
   "date": "25 Dec 2026",
@@ -7030,6 +7040,7 @@ function paintPjView() {
   const id = p.id;
   Promise.all([albumView, pj.people || (pj.people = loadProfiles())]).then(([m, people]) => {
     if (pj.id !== id || box !== $("#pjAlbum") || box.hidden) return;
+    spProfiles = { ...spProfiles, ...people };
     pj.album = m.paintAlbum(box, {
       project: curProject() || p, artist: displayLabel(p.owner, people), tracks: pj.tracks, songs: pj.songs, canEdit: hasEditRole(p), esc, coverHTML, srcOf: audioSrcOf, titleOf: s => songLabel(s) || s.fileName || "Untitled", pageOf: tid => `#/p/${id}/song/${tid}`,
       icons: { play: spIco(SP_PLAY), shuffle: spIco(SP_SHUFFLE) },
