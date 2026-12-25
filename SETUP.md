@@ -1,3 +1,7 @@
+# SONG POOL v32.5.1 - Tidier note in Ember's chat
+
+**Rules:** nothing to publish. They're the same as v32.4.0.
+
 # SONG POOL v32.5.0 - Change your password
 
 **Rules:** nothing to publish. They're the same as v32.4.0.
