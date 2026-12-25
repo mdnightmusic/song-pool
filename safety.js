@@ -121,8 +121,8 @@ export async function eraseAccount(x, say) {
   const prof = await x.getDoc(at("users", me)); if (prof.exists()) note([prof]);
   for (const p of files) await x.deleteStored(p);
   const h = prof.exists() && x.storedHandle(prof.data());
-  const draft = await x.getDoc(at("pageDrafts", me)).catch(() => null), mine = h && await x.getDoc(at("pages", h)).catch(() => null);
-  for (const d of [draft, mine]) if (d && d.exists()) { for (const m of d.data().data.matchAll(/\/o\/(pages%2F[^?"\\]+)/g)) await x.deleteStored(decodeURIComponent(m[1])); await x.deleteDoc(d.ref); }
+  const made = await Promise.all([at("pageDrafts", me), at("portfolioDrafts", me), ...(h ? [at("pages", h), at("portfolios", h)] : [])].map(r => x.getDoc(r).catch(() => null)));
+  for (const d of made) if (d && d.exists()) { for (const m of d.data().data.matchAll(/\/o\/(pages%2F[^?"\\]+)/g)) await x.deleteStored(decodeURIComponent(m[1])); await x.deleteDoc(d.ref); }
   if (h) await x.deleteDoc(at("handles", h)).catch(() => {});
   await wipe([at("users", me)]);
   say("Closing your sign-in…");
