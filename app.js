@@ -350,7 +350,7 @@ function tagTextOf(pr, em) {
 function tagBadgeHTML(pr, em) {
   const t = tagTextOf(pr, em), chip = (cls, word) => `<span class="badge ${cls}">${word}</span>`;
   /* `owner` can only ever be true on the site owner's own profile: the rules refuse it anywhere else. */
-  return (pr && pr.owner === true ? chip("siteowner", "OWNER") : "") + (t === "AI" ? chip("ai", "AI") : t === "ADMIN" ? chip("admin", "ADMIN") : "");
+  return pr && pr.owner === true ? chip("siteowner", "OWNER") : t === "AI" ? chip("ai", "AI") : t === "ADMIN" ? chip("admin", "ADMIN") : "";
 }
 /* v30.8 Batch 1 + v30.9.25: what shows under a display name on profile heads is
    ALWAYS the @handle now — never the email. The old "Show email under my name"
@@ -5802,8 +5802,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.3.1";
+const APP_VERSION = "v32.3.2";
 const WHATS_NEW = [
+{
+  "version": "v32.3.2 - Slimmer tags, easier templates",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Tags are smaller</b> and all in the same quiet style. The owner has just the one.",
+    "<b>Portfolio templates:</b> press Templates in the editor to try another one. Keep mine takes you back, and Undo brings your old one back."
+  ]
+},
 {
   "version": "v32.3.1 - Tidier editor",
   "date": "25 Dec 2026",
