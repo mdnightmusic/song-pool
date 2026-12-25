@@ -1,3 +1,7 @@
+# SONG POOL v32.3.3 - More templates
+
+**Rules:** no change since v32.3.0.
+
 # SONG POOL v32.3.2 - Slimmer tags, easier templates
 
 **Rules:** no change since v32.3.0.

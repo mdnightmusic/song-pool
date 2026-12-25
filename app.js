@@ -5802,8 +5802,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.3.2";
+const APP_VERSION = "v32.3.3";
 const WHATS_NEW = [
+{
+  "version": "v32.3.3 - More templates",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Four new portfolio templates:</b> DJ, Band, Singer-songwriter and Rapper.",
+    "<b>Template pictures</b> now show the whole opening of each one, whatever size your window is.",
+    "<b>New sections to add:</b> mixes, DJ sets, band members, one big lyric, and five new openings.",
+    "<b>Delete portfolio</b> is in the editor under Settings and under Publish. It asks first."
+  ]
+},
 {
   "version": "v32.3.2 - Slimmer tags, easier templates",
   "date": "25 Dec 2026",
@@ -7151,7 +7161,7 @@ const pageKit = () => ({ ...songKit(), mail, seg: myPathSeg(), version: VERSION,
   }
 });
 /* v32.3.0: the portfolio. portfolio-editor.js makes it, portfolio-view.js draws it, portfolio/ shows it to the world. */
-const portfolioKit = () => ({ ...pageKit(), portView: () => part("portfolio-view"), portKit: () => part("portfolio-kit"),
+const portfolioKit = () => ({ ...pageKit(), portView: () => part("portfolio-view"), portKit: () => part("portfolio-kit"), needNet, deleteFile: deleteStored,
   uploadDoc: async (file, el) => { if (!myHandle()) throw new Error("Pick a @handle in Edit profile first."); if (file.type !== "application/pdf") throw new Error("That needs to be a PDF."); if (file.size > 10 * 1024 * 1024) throw new Error("That PDF is over 10 MB."); needNet(); return uploadTo(`${pageFolder()}/${uid()}_${safeName(file.name || "file.pdf")}`, file, (d, t) => paintUpBar(el, file.name, d, t), "application/pdf"); }
 });
 const COL_DEFAULTS = [40, 190, 158, 96, 66, 82, 70, 142, 190, 128, 56];
