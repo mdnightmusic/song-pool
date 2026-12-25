@@ -5808,8 +5808,15 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.5.0";
+const APP_VERSION = "v32.5.1";
 const WHATS_NEW = [
+{
+  "version": "v32.5.1 - Tidier note in Ember's chat",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>The note in Ember's chat</b> is split over two lines, so it's easier to read."
+  ]
+},
 {
   "version": "v32.5.0 - Change your password",
   "date": "26 Dec 2026",
@@ -9234,7 +9241,7 @@ function renderMessages(openWith = null) {
           <div class="sharedd-menu" id="shareDdMenu" role="listbox" style="display:none"></div>
         </div>
       </div>
-      ${active === EMBER_EMAIL ? '<p class="chat-ai">Ember is an AI, and she isn\'t always on. She logs in now and then, so a reply can take a few hours, sometimes longer. To answer, she sends this chat to Cloudflare\'s AI, which doesn\'t keep it or learn from it.</p>' : ""}
+      ${active === EMBER_EMAIL ? '<p class="chat-ai">Ember is an AI, and she isn\'t always on. She logs in now and then, so a reply can take a few hours, sometimes longer.<br>To answer, she sends this chat to Cloudflare\'s AI, which doesn\'t keep it or learn from it.</p>' : ""}
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
         <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)" aria-label="Attach a file">${ico("clip")}</button>
