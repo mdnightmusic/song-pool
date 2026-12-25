@@ -69,6 +69,18 @@ const VERSION = new URL(import.meta.url).search;
 /* A piece of the app, loaded when it's needed. One failed download (a bad moment, or an update going out) gets a second try. */
 const part = name => import(`./${name}.js${VERSION}`).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => import(`./${name}.js${VERSION}&again`)));
 const $ = (sel, rootEl = document) => rootEl.querySelector(sel);
+/* Pictures that don't load, and links inside things you can press. Done here so the page's HTML never carries code:
+   the policy in index.html refuses any that does. */
+document.addEventListener("error", e => {
+  const i = e.target; if (!i || i.tagName !== "IMG") return;
+  if (i.dataset.ini !== undefined) i.parentNode.textContent = i.dataset.ini;
+  else if (i.dataset.bad) { const n = document.createElement("span"); n.className = i.dataset.bad; n.setAttribute("aria-hidden", "true"); n.textContent = "♪"; i.replaceWith(n); }
+  else if (i.dataset.bad === "") i.remove();
+}, true);
+document.addEventListener("click", e => {
+  const t = e.target.closest && e.target.closest("[data-alone],[data-go]"); if (!t) return;
+  if (t.dataset.go) location.hash = t.dataset.go; else e.stopPropagation();
+}, true);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const root = $("#app");
 document.title = APP_NAME;
@@ -307,7 +319,7 @@ function avatarColour(pr) {
 const avatarPaint = pr => { const c = avatarColour(pr); return c && `--av:${c};--avink:${brightness(c) > .18 ? "#0a0a0b" : "#fff"}`; };
 function avatarHTML(pr, label, cls = "") {
   const url = pr && safeUrl(pr.photoURL), ini = esc(initials(label));
-  return `<span class="pf-avatar${pr && pr.accent === "" ? " pf-av-none" : ""} ${esc(cls)}"${isMe(pr) ? ' data-myav="1"' : ""} style="${avatarPaint(pr)}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" data-ini="${ini}" onerror="this.parentNode.textContent=this.dataset.ini">` : ini}</span>`;
+  return `<span class="pf-avatar${pr && pr.accent === "" ? " pf-av-none" : ""} ${esc(cls)}"${isMe(pr) ? ' data-myav="1"' : ""} style="${avatarPaint(pr)}" aria-hidden="true">${url ? `<img src="${esc(url)}" alt="" referrerpolicy="no-referrer" data-ini="${ini}">` : ini}</span>`;
 }
 function avatarFor(em, profiles = {}, cls = "") {
   const pr = profOf(em, profiles);
@@ -481,7 +493,7 @@ function mainLinkHTML(p) {
   const href = linkHref(p && p.link);
   if (!href) return "";
   const label = href.replace(/^https?:\/\//i, "").replace(/\/$/, "") || String(p.link || "");
-  return `<span class="pf-mainlink">${SOCIAL_SVG.website}<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}" onclick="event.stopPropagation()">${esc(label)}</a></span>`;
+  return `<span class="pf-mainlink">${SOCIAL_SVG.website}<a href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(href)}" data-alone>${esc(label)}</a></span>`;
 }
 function cleanSocials(raw) {
   const src = (raw && typeof raw === "object") ? raw : {};
@@ -1871,7 +1883,6 @@ function spLyricsHighlight() {
    instantly ("Failed to fetch") in the live signed-in session. The
    loaded-track ranged read stays as a secondary lane. Both lanes share
    spRunWhisperOnBuffer (decode + Whisper). */
-let spWhisperPipe = null;
 let spTranscribing = false;
 let spTranscribeStatus = "";
 let spTrackBytesCache = null; /* key -> Promise: dedupes repeat taps while a read runs */
@@ -2180,6 +2191,27 @@ async function spOnlineAudioToPcm16k(ab) {
   }
   return { pcm: pcm, sampleRate: 16000, channels: nCh, srcRate: srcRate, duration: buf.duration, peak: lvl.peak, rms: lvl.rms };
 }
+let spEar = null, spEarJob = 0;
+function spListen(pcm, say) {
+  if (!spEar) {
+    const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.hidden = true; f.title = "Transcriber"; f.src = `listen.html${VERSION}`;
+    spEar = { f, ready: new Promise((ok, no) => {
+      const t = setTimeout(() => { f.remove(); spEar = null; no(new Error("the transcriber didn't start - check your connection and try again")); }, 20000);
+      addEventListener("message", function hi(e) { if (e.source !== f.contentWindow || !e.data || !e.data.ready) return; clearTimeout(t); removeEventListener("message", hi); ok(); });
+    }) };
+    document.body.append(f);
+  }
+  const { f, ready } = spEar, id = ++spEarJob;
+  return ready.then(() => new Promise((ok, no) => {
+    addEventListener("message", function on(e) {
+      const m = e.data; if (e.source !== f.contentWindow || !m || m.id !== id) return;
+      if (typeof m.status === "string") return say(m.status);
+      removeEventListener("message", on);
+      if (m.out) ok(m.out); else no(new Error(String(m.error || "it stopped")));
+    });
+    f.contentWindow.postMessage({ id, pcm }, "*"); /* "*" because a sealed frame has no address of its own */
+  }));
+}
 async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
   /* v30.9.11 shared core: decode an in-memory audio buffer and run Whisper,
      landing the draft in the editor only. Both transcription lanes end here:
@@ -2190,40 +2222,8 @@ async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
   try {
     const prep = await spOnlineAudioToPcm16k(ab);
     const pcm = prep.pcm;
-    spTranscribeStatus = "Loading the in-browser transcriber (first run downloads the Whisper model, ~40 MB, then it is cached)...";
-    paintSpLyrics();
-    /* Official +esm build on jsDelivr (esm.sh / @xenova 2.x resolve WASM
-       helpers as file: URLs - the old "URL must be of scheme file" death).
-       Env pinned: remote host, caches, no local FS, CDN WASM, 1 thread. */
-    const T = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/+esm");
-    if (T.env) {
-      T.env.allowLocalModels = false;
-      T.env.allowRemoteModels = true;
-      try { T.env.remoteHost = "https://huggingface.co"; } catch (_) {}
-      try { T.env.useBrowserCache = true; } catch (_) {}
-      try { T.env.useWasmCache = true; } catch (_) {}
-      try { T.env.useFS = false; } catch (_) {}
-      try { T.env.backends.onnx.wasm.wasmPaths = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1/dist/"; } catch (_) {}
-      try { T.env.backends.onnx.wasm.numThreads = 1; T.env.backends.onnx.wasm.proxy = false; } catch (_) {}
-    }
-    if (!spWhisperPipe) {
-      spTranscribeStatus = "Loading the transcriber model (first run downloads ~40 MB, then it is cached)...";
-      paintSpLyrics();
-      spWhisperPipe = await T.pipeline("automatic-speech-recognition", "Xenova/whisper-base.en", { chunk_length_s: 30, stride_length_s: 5 }) /* v30.9.12: base.en hears sung vocals tiny.en misses */;
-    }
-    spTranscribeStatus = "Transcribing vocals...";
-    paintSpLyrics();
-    /* v30.9.14 ROOT CAUSE (proven by re-running the shipped code in a real
-       browser on song-shaped files): return_timestamps:true returns ZERO
-       chunks on any audio shaped like a song - intro, music bed, vocals
-       starting mid-file - even when the identical call WITHOUT timestamps
-       hears every word. Clean short speech was the only shape that ever
-       worked, which is why "no lyrics were detected" hit every real song
-       (3 different files, same error) while tests passed. Fix: word-level
-       timestamps (proven to return chunks on the same audio), grouped
-       into lyric lines; the plain-text call is the guaranteed fallback. */
-    const outWords = await spWhisperPipe(pcm, { return_timestamps: "word", chunk_length_s: 30, stride_length_s: 5 });
-    const out = (outWords && Array.isArray(outWords.chunks) && outWords.chunks.length) ? outWords : await spWhisperPipe(pcm, { chunk_length_s: 30, stride_length_s: 5 }); /* v30.9.13 note kept: no language/task - English-only models (whisper-base.en) reject them as multilingual config */
+    /* The speech code comes from outside, so it runs in a sealed frame (listen.html) that can't see the rest of the app. */
+    const out = await spListen(pcm, t => { spTranscribeStatus = t; paintSpLyrics(); });
     if (typeof keyAtStart !== "undefined" && spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
     const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
     const diag = Math.round((prep.duration || 0)) + "s at " + prep.srcRate + " Hz, " + prep.channels + " ch tracked, peak " + prep.peak.toFixed(3);
@@ -2605,7 +2605,7 @@ function paintSpFeedback() {
     html += items.map(f => {
       const mine = f.by === email;
             const pc = spAvatarColor(f.by);
-      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? " has-photo" : ""}" style="--pin:${pc}" aria-hidden="true">${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? `<img src="${esc(safeUrl(spProfiles[f.by].photoURL))}" alt="" referrerpolicy="no-referrer" data-ini="${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}" onerror="this.parentNode.textContent=this.dataset.ini">` : esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
+      return `<div class="sp-fb-row"><button type="button" class="sp-fb-time" style="--pin:${pc}" data-fbseek="${esc(f.at)}" aria-label="Seek to ${esc(fmtClock(Number(f.at) || 0))}">${esc(fmtClock(Number(f.at) || 0))}</button><span class="sp-fb-ava${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? " has-photo" : ""}" style="--pin:${pc}" aria-hidden="true">${safeUrl((spProfiles && spProfiles[f.by] && spProfiles[f.by].photoURL) || "") ? `<img src="${esc(safeUrl(spProfiles[f.by].photoURL))}" alt="" referrerpolicy="no-referrer" data-ini="${esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}">` : esc((f.byName || f.by || "?").slice(0, 1).toUpperCase())}</span><div class="sp-fb-body"><span class="sp-fb-who" style="--pin:${pc}">${esc(f.byName || f.by || "")}</span><span class="sp-fb-inline">${esc(f.text || "")}</span><span class="sp-fb-when">· ${esc(fmtWhen(f.createdAt))}</span></div>${mine || spMediaDeleteAuth(f) ? `<button type="button" class="small danger" data-fbdel="${esc(f.id)}" aria-label="Delete note">×</button>` : ""}</div>`;
     }).join("");
   }
   box.innerHTML = html;
@@ -2763,7 +2763,7 @@ function wirePlayer(rootEl) {
 }
 function coverHTML(d, cls = "songcover") {
   const url = coverOf(d);
-  if (url) return `<img class="${esc(cls)}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'emptycover ${esc(cls)}\\' aria-hidden=\\'true\\'>♪</span>'">`;
+  if (url) return `<img class="${esc(cls)}" src="${esc(url)}" alt="" referrerpolicy="no-referrer" data-bad="${esc(cls)} emptycover">`;
   return `<span class="emptycover ${esc(cls)}" aria-hidden="true">♪</span>`;
 }
 function authorOf(em, profiles = {}) {
@@ -2990,7 +2990,7 @@ function reshareTargetHTML(post, profiles = {}, opts = {}) {
   const effTitle = (eff && (eff.title || eff.fileName)) || snapTitle;
   const likeCount = Array.isArray(eff.likes) ? eff.likes.length : (eff.likeCount || 0);
   const likedOrig = Array.isArray(eff.likes) && eff.likes.includes(email);
-  const commentCount = eff.commentCount || 0;
+  const commentCount = Number(eff.commentCount) || 0;
   const src = audioSrcOf(eff);
   /* Play = a real data-playbtn (shared bottom bar). v30.5 fix for the
      invisible button: paintSpBar() rewrites every [data-playbtn]'s
@@ -3481,7 +3481,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
     ${body}
     <div class="post-actions">
       <button type="button" class="small ${liked ? "on" : ""}" data-like="${esc(post.id)}" aria-label="Like">${ico("heart", liked)} ${likes.length}</button>
-      <button type="button" class="small" data-comments-btn="${esc(post.id)}" aria-label="Comments">${ico("comment")} <span data-ccount="${esc(post.id)}">${post.commentCount || 0}</span></button>
+      <button type="button" class="small" data-comments-btn="${esc(post.id)}" aria-label="Comments">${ico("comment")} <span data-ccount="${esc(post.id)}">${Number(post.commentCount) || 0}</span></button>
       ${reshareBtnHTML(post)}
     </div>
     <div class="post-comments" data-comments="${esc(post.id)}" style="display:none"></div>
@@ -5798,8 +5798,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.1.1";
+const APP_VERSION = "v32.2.0";
 const WHATS_NEW = [
+{
+  "version": "v32.2.0 - Security check",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Song downloads are on.</b> Press Download on a song to keep it on your device.",
+    "<b>Safer accounts.</b> An email address has to be confirmed before it can do anything.",
+    "<b>Blocking goes further.</b> It now covers shared notes and comments pinned to songs too.",
+    "<b>Tougher all round.</b> Song Pool refuses hidden code in names, split sheets and files."
+  ]
+},
 {
   "version": "v32.1.1 - Phone app fixes",
   "date": "25 Dec 2026",
@@ -6842,7 +6852,7 @@ async function answerInvite(pid, yes) {
 }
 document.addEventListener("click", e => { const b = e.target.closest && e.target.closest("[data-invite]"); if (b) run(b, () => answerInvite(b.dataset.invite, !!b.dataset.yes)); });
 const inviteActs = pid => `<span class="invite-acts"><button type="button" class="small hot" data-invite="${esc(pid)}" data-yes="1">Accept</button><button type="button" class="small" data-invite="${esc(pid)}">Decline</button></span>`;
-const invitesHTML = list => list.length ? `<div class="card flush invites"><h3>${list.length === 1 ? "Project invite" : `Project invites <small>${list.length}</small>`}</h3>${list.map(i => `<div class="row invite" data-key="${esc(i.id)}"><span class="invite-cover">${i.coverURL ? `<img src="${esc(i.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ""}</span>
+const invitesHTML = list => list.length ? `<div class="card flush invites"><h3>${list.length === 1 ? "Project invite" : `Project invites <small>${list.length}</small>`}</h3>${list.map(i => `<div class="row invite" data-key="${esc(i.id)}"><span class="invite-cover">${i.coverURL ? `<img src="${esc(i.coverURL)}" alt="" referrerpolicy="no-referrer" data-bad="">` : ""}</span>
     <div class="grow"><b>${esc(i.projectName)}</b><small><a href="${esc(profileHref(i.from))}">${esc(i.fromName || "Someone")}</a> invited you as ${asRole(i.role)}</small></div>${inviteActs(i.id)}</div>`).join("")}</div>` : "";
 function paintInvites() {
   const mine = myInvites(), n = $("#navProjects"), el = $("#invites");
@@ -6912,7 +6922,7 @@ function paintProjectList() {
     const r = roleOf(p), n = (p.members || []).length;
     /* v14: cover sits BESIDE the name (Commander request) — a thumb on the
        left, name + member line tight on its right. No cover yet = ♪ tile. */
-    return `<a class="pcard" href="#/p/${esc(p.id)}"><span class="pcard-row">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" onerror="this.outerHTML='<span class=\\'pcard-cover emptycover\\'>♪</span>'">` : `<span class="pcard-cover emptycover">♪</span>`}<span class="pcard-meta"><span class="pn">${esc(p.name)}</span>
+    return `<a class="pcard" href="#/p/${esc(p.id)}"><span class="pcard-row">${p.coverURL ? `<img class="pcard-cover" src="${esc(p.coverURL)}" alt="" referrerpolicy="no-referrer" data-bad="pcard-cover emptycover">` : `<span class="pcard-cover emptycover">♪</span>`}<span class="pcard-meta"><span class="pn">${esc(p.name)}</span>
       <span class="pm"><span class="badge ${r}">${r}</span> &nbsp;${n} member${n === 1 ? "" : "s"}</span></span></span></a>`;
   }).join("")}</div>`;
 }
@@ -8162,7 +8172,7 @@ function renderMyProfilePage() {
       ${profileFactsHTML(p)}
       ${missing.length ? `<p class="note pf-missing">Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.</p>` : ""}
       ${followLineHTML()}
-      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" onclick="location.hash='#/page'">Your page</button><button type="button" id="pfCopy">Copy link</button></div>
+      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" data-go="#/page">Your page</button><button type="button" id="pfCopy">Copy link</button></div>
       <div class="pf-stats">${stat("Projects", "data-myprojects", projectsLoaded ? projects.length : "…")}${stat("Singles", 'id="pfSingleCount"', "…")}${stat("Notes", 'id="pfNoteCount"', "…")}${stat("Chats", 'id="pfDmCount"', "…")}</div></div>
       <div class="pf-main">${profileSectionsHTML(email, true)}</div>
       <aside class="pf-right" id="pfRight" aria-label="More from this profile"></aside>
@@ -9888,7 +9898,7 @@ function renderAdmin() {
     allowed = snap.docs.map(d => d.data()).sort((a,b) => a.email.localeCompare(b.email));
     repaint(allowEl, allowed.map(a => { const self = a.email === mail; return `<div class="row admin-row" data-key="${esc(a.email)}">
       <div class="grow"><b>${esc(a.email)}</b>${a.addedBy && a.addedBy !== a.email ? `<small>added by ${esc(a.addedBy)}</small>` : ""}</div>
-      <span class="badge ${a.role}">${esc(a.role)}</span>
+      <span class="badge ${esc(a.role)}">${esc(a.role)}</span>
       ${self ? "" : `<button class="small" data-act="role" data-email="${esc(a.email)}" data-role="${a.role === "admin" ? "member" : "admin"}">${a.role === "admin" ? "Make member" : "Make admin"}</button><button class="small danger" data-act="ban" data-email="${esc(a.email)}">${a.banned ? "Unban" : "Ban"}</button><button class="small" data-act="remove" data-email="${esc(a.email)}">Remove</button>`}${a.banned ? '<span class="badge banned">banned</span>' : ""}</div>`; }).join("") || '<div class="empty">Nobody yet.</div>');
     renderBanPanel();
   }, e => { allowEl.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; }));

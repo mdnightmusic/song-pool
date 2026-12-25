@@ -13,7 +13,7 @@ const ROLES = ["Composer and author", "Composer", "Author", "Producer", "Perform
 export const isWriter = role => /composer|author/i.test(role);
 export const round = n => Math.round(n * 100) / 100;
 export const writersTotal = people => round(people.filter(p => isWriter(p.role)).reduce((n, p) => n + (Number(p.share) || 0), 0));
-export const listOf = sheet => Object.entries((sheet && sheet.people) || {}).map(([k, p]) => ({ k, ...p })).sort((a, b) => (a.i || 0) - (b.i || 0));
+export const listOf = sheet => Object.entries((sheet && sheet.people) || {}).map(([k, p]) => ({ ...p, k, share: Number(p && p.share) || 0 })).sort((a, b) => (a.i || 0) - (b.i || 0));
 /* Where the song is up to. The owner moves it, but it can't claim credits are agreed when they aren't. */
 export function stageOf(t, agreed) {
   let i = STAGES.findIndex(s => s[0] === t.stage);
@@ -119,10 +119,10 @@ export function openSong(x, view, pid, tid) {
     b.set(D("tally", "now"), t); await b.commit();
   }
   function votes() {
-    const mine = s.votes[me] || "", all = VOTES.reduce((n, k) => n + (s.tally[k] || 0), 0), who = Object.entries(s.votes);
-    put($(".sg-votes"), `<h2>Votes</h2><div class="sg-vote" role="group" aria-label="Your vote">${VOTES.map(k => `<button type="button" data-vote="${k}" class="v-${k.toLowerCase()}${mine === k ? " on" : ""}" aria-pressed="${mine === k}"><b>${s.tally[k] || 0}</b>${k}</button>`).join("")}</div>
+    const mine = s.votes[me] || "", all = VOTES.reduce((n, k) => n + (Number(s.tally[k]) || 0), 0), who = Object.entries(s.votes);
+    put($(".sg-votes"), `<h2>Votes</h2><div class="sg-vote" role="group" aria-label="Your vote">${VOTES.map(k => `<button type="button" data-vote="${k}" class="v-${k.toLowerCase()}${mine === k ? " on" : ""}" aria-pressed="${mine === k}"><b>${Number(s.tally[k]) || 0}</b>${k}</button>`).join("")}</div>
       <p class="note">${mine ? "Tap your vote again to take it back." : all ? "Add yours." : "Nobody has voted yet."}${owner() ? "" : " Only the owner sees who voted for what."}</p>
-      ${owner() ? `${who.length ? `<details><summary>Who voted</summary><ul class="sg-who">${who.map(([w, v]) => `<li>${esc(name(w))}<span class="v-${v.toLowerCase()}">${v}</span></li>`).join("")}</ul></details>` : ""}
+      ${owner() ? `${who.length ? `<details><summary>Who voted</summary><ul class="sg-who">${who.map(([w, v]) => `<li>${esc(name(w))}<span class="v-${esc(String(v).toLowerCase())}">${esc(v)}</span></li>`).join("")}</ul></details>` : ""}
       <div class="sg-call"><span>Your call</span><div class="pick">${VOTES.map(k => `<button type="button" data-call="${k}" class="${k[0].toLowerCase()}${(s.track.pick || "Maybe") === k ? " on" : ""}">${k}</button>`).join("")}</div></div>` : `<p class="sg-call"><span>The owner's call</span><b>${esc(s.track.pick || "Maybe")}</b></p>`}`, el => {
       el.querySelectorAll("[data-vote]").forEach(b => { b.onclick = () => x.run(b, () => vote(b.dataset.vote)); });
       el.querySelectorAll("[data-call]").forEach(b => { b.onclick = () => { const k = b.dataset.call; if (k !== (s.track.pick || "Maybe")) x.run(b, () => save({ pick: k, stage: k === "Keep" ? "kept" : "pool" }, `Final call: ${k}`)); }; });
@@ -289,9 +289,9 @@ export async function openSplitInvite(x, view, tok) {
   }
   const got = await Promise.all([x.getDoc(T("splits", String(i.v))), x.getDoc(T("splits", String(i.v), "agreed", i.key))]).catch(() => null);
   if (!got || !got[0].exists() || !got[0].data().people[i.key]) return no("You're not on the latest split sheet for this song. Ask " + esc(i.from) + " about it.");
-  const sheet = got[0].data(), mine = sheet.people[i.key], done = got[1].exists() ? got[1].data() : null;
+  const sheet = got[0].data(), mine = { ...sheet.people[i.key], share: Number(sheet.people[i.key].share) || 0 }, done = got[1].exists() ? got[1].data() : null;
   view.innerHTML = `<div class="card sg-claim sg-credits"><h1>${esc(i.title)}</h1><ul class="sg-people">${listOf(sheet).map(p => `<li><div><b>${esc(p.name)}${p.k === i.key ? " (you)" : ""}</b><small>${esc(p.role)}</small></div>${isWriter(p.role) ? `<span class="sg-pct">${p.share}%</span>` : ""}</li>`).join("")}</ul>
-    ${done ? `<p class="sg-count ok">You agreed to ${done.share}% on ${esc(new Date(x.ms(done.at)).toLocaleDateString())}.</p>` : `<button type="button" class="hot">I agree to ${mine.share}%</button>`}<p class="note">This keeps a record of what everyone agreed and when. It isn't a contract. If a share changes, open this link again to agree to the new one.</p></div>`;
+    ${done ? `<p class="sg-count ok">You agreed to ${esc(done.share)}% on ${esc(new Date(x.ms(done.at)).toLocaleDateString())}.</p>` : `<button type="button" class="hot">I agree to ${mine.share}%</button>`}<p class="note">This keeps a record of what everyone agreed and when. It isn't a contract. If a share changes, open this link again to agree to the new one.</p></div>`;
   const b = view.querySelector("button"); if (b) b.onclick = () => x.run(b, async () => { await x.setDoc(T("splits", String(i.v), "agreed", i.key), { by: me, share: mine.share, at: x.serverTimestamp() }); x.bell("send", i.by, "projects", { key: `agreed-${i.tid}-${i.v}`, postKind: "agreed", postTitle: i.title, link: `#/p/${i.pid}/song/${i.tid}` }); x.toast("Agreed, and dated."); return openSplitInvite(x, view, tok); });
 }
 

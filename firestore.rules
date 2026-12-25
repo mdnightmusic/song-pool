@@ -37,7 +37,10 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function signedIn() {
-      return request.auth != null && request.auth.token.email != null;
+      // v32.2.0: and the address has to be proven. Before, that was only checked on
+      // screen, so an invited address could be used by whoever registered it first.
+      return request.auth != null && request.auth.token.email != null
+        && request.auth.token.email_verified == true;
     }
     // My sign-in address. Only used for the allowlist and access requests.
     function mail() {
@@ -54,7 +57,7 @@ service cloud.firestore {
       return signedIn() && mail() == "mdnightmusic@gmail.com";
     }
     function allowEntry() {
-      return exists(/databases/$(database)/documents/allowlist/$(mail()))
+      return signedIn() && exists(/databases/$(database)/documents/allowlist/$(mail()))
         && get(/databases/$(database)/documents/allowlist/$(mail())).data.get("banned", false) != true;
     }
     function approved() {
@@ -419,7 +422,9 @@ service cloud.firestore {
           allow create: if approved()
             && request.resource.data.by == me()
             && request.resource.data.at is number
-            && request.resource.data.at >= 0;
+            && request.resource.data.at >= 0
+            && request.resource.data.get("text", "").size() <= 2000
+            && notBlockedBy(em);
           allow update: if false;
           allow delete: if approved()
             && (resource.data.by == me() || em == me());
@@ -670,8 +675,9 @@ service cloud.firestore {
     // ---- dms/{a__b} + messages -------------------------------------------------
     // v31: exact participant check — your email must be one of the two
     // halves of the "emailA__emailB" id.
+    // v32.2.0: exactly two halves. A third one got round a block.
     function inDm(dmId) {
-      return signedIn() && me() in dmId.split('__');
+      return signedIn() && dmId.split('__').size() == 2 && me() in dmId.split('__');
     }
 
     function dmOther(dmId) {
@@ -683,8 +689,8 @@ service cloud.firestore {
       allow get: if approved() && inDm(dmId);
       allow list: if approved() && me() in resource.data.participants;
       allow create, update: if approved() && inDm(dmId) && notBlockedBy(dmOther(dmId))
-        && me() in request.resource.data.participants
         && request.resource.data.participants.size() == 2
+        && request.resource.data.participants.hasAll(dmId.split('__'))
         && request.resource.data.participants[0] != request.resource.data.participants[1];
       allow delete: if false;
 
@@ -701,6 +707,7 @@ service cloud.firestore {
         allow read: if approved() && inDm(dmId);
         allow create: if approved() && inDm(dmId) && notBlockedBy(dmOther(dmId))
           && request.resource.data.from == me()
+          && request.resource.data.get("text", "").size() <= 4000
           && dmSendAllowed();
         allow update, delete: if false;
       }
@@ -750,6 +757,13 @@ service cloud.firestore {
             || note.get("sharedWith", "") == me());
     }
 
+    // v32.2.0: a note can't be put in front of someone who blocked you.
+    function shareOk() {
+      let to = request.resource.data.get("sharedWith", "");
+      return to == null || to == "" || to == me()
+        || (resource != null && resource.data.get("sharedWith", "") == to)
+        || notBlockedBy(to);
+    }
     match /notes/{nid} {
       allow get: if approved()
         && (resource.data.ownerEmail.lower() == me().lower()
@@ -760,10 +774,10 @@ service cloud.firestore {
         || resource.data.get("sharedWith", "") == me()
         || resource.data.sharedWith == me());
       allow create: if approved()
-        && request.resource.data.ownerEmail.lower() == me().lower();
+        && request.resource.data.ownerEmail.lower() == me().lower() && shareOk();
       allow update: if approved()
         && resource.data.ownerEmail.lower() == me().lower()
-        && request.resource.data.ownerEmail.lower() == me().lower();
+        && request.resource.data.ownerEmail.lower() == me().lower() && shareOk();
       allow delete: if approved()
         && resource.data.ownerEmail.lower() == me().lower();
 
@@ -871,6 +885,7 @@ service cloud.firestore {
         allow read: if approved();
         allow create: if approved()
           && request.resource.data.authorEmail == me()
+          && request.resource.data.get("text", "").size() <= 2000
           && notBlockedBy(get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower());
         allow update: if false;
         allow delete: if approved()
@@ -882,7 +897,9 @@ service cloud.firestore {
         allow create: if approved()
           && request.resource.data.by == me()
           && request.resource.data.at is number
-          && request.resource.data.at >= 0;
+          && request.resource.data.at >= 0
+          && request.resource.data.get("text", "").size() <= 2000
+          && notBlockedBy(get(/databases/$(database)/documents/posts/$(pid)).data.authorEmail.lower());
         allow update: if false;
         allow delete: if approved()
           && (resource.data.by == me()
