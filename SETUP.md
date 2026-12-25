@@ -1,3 +1,7 @@
+# SONG POOL v32.2.1 - Tidy up
+
+**Rules:** no change.
+
 # SONG POOL v32.2.0 - Security check
 
 **Rules:** publish `firestore.rules` and `storage.rules` BEFORE uploading the site. `storage-cors.json` is applied.

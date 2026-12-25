@@ -6,6 +6,8 @@
    liked): big title -> meters -> tools -> table -> checklist/splits
    -> team. Friends is its own section; profile lives top-right.
    ============================================================ */
+/* hidden means hidden, whatever else a button or box is told to look like */
+[hidden]{display:none!important}
 :root{
   --bg:#0a0a0b;
   --bg2:#111113;
