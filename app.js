@@ -5802,8 +5802,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.3.0";
+const APP_VERSION = "v32.3.1";
 const WHATS_NEW = [
+{
+  "version": "v32.3.1 - Tidier editor",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>Portfolio editor:</b> buttons and labels no longer split onto two lines in smaller windows.",
+    "<b>Phone app:</b> an update keeps going if the signal drops for a moment."
+  ]
+},
 {
   "version": "v32.3.0 - Portfolio",
   "date": "25 Dec 2026",

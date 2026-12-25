@@ -1,6 +1,6 @@
 # Where the work is up to
 
-Live: v32.3.0. Voice and video calls with screen sharing, Offline use with song downloads, Portfolio builder (portfolio-editor.js, portfolio-view.js, portfolio-kit.js, portfolio/), Link in bio (page-builder.js, u/), song pages, for you feed, new player, album view, three-column profile, reports, reserved handles, account deletion, private ids for new accounts.
+Live: v32.3.1. Voice and video calls with screen sharing, Offline use with song downloads, Portfolio builder (portfolio-editor.js, portfolio-view.js, portfolio-kit.js, portfolio/), Link in bio (page-builder.js, u/), song pages, for you feed, new player, album view, three-column profile, reports, reserved handles, account deletion, private ids for new accounts.
 
 Phone apps: both build on GitHub (see phone/README.md). Android passes 20 checks on an emulator; iPhone opens to sign-in on a simulator. Neither has been on a real phone.
 

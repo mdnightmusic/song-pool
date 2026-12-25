@@ -1,3 +1,7 @@
+# SONG POOL v32.3.1 - Tidier editor
+
+**Rules:** no change since v32.3.0.
+
 # SONG POOL v32.3.0 - Portfolio
 
 **Rules:** firestore.rules adds portfolios and portfolioDrafts; storage.rules lets a member put a PDF up to 10 MB in their own page folder. Publish both before the site.
