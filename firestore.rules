@@ -216,6 +216,24 @@ service cloud.firestore {
       allow delete: if approved()
         && (get(/databases/$(database)/documents/users/$(me())).data.handle == h || isAdmin());
     }
+    // ---- portfolios/{handle}: the same, for the full portfolio, which is bigger.
+    match /portfolios/{h} {
+      allow get: if true;
+      allow create, update: if approved()
+        && h.matches("[a-z0-9_.]{3,30}")
+        && getAfter(/databases/$(database)/documents/users/$(me())).data.handle == h
+        && request.resource.data.keys().hasOnly(["data", "at"])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 300000
+        && request.resource.data.at == request.time;
+      allow delete: if approved()
+        && (get(/databases/$(database)/documents/users/$(me())).data.handle == h || isAdmin());
+    }
+    match /portfolioDrafts/{em} {
+      allow read, delete: if approved() && em == me();
+      allow create, update: if approved() && em == me()
+        && request.resource.data.keys().hasOnly(["data", "at"])
+        && request.resource.data.data is string && request.resource.data.data.size() <= 400000;
+    }
     // The working copy. Yours alone.
     match /pageDrafts/{em} {
       allow read, delete: if approved() && em == me();

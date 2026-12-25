@@ -1,7 +1,7 @@
-/* The page builder (#/page): one public page that works as a portfolio and a link in bio.
+/* The link in bio (#/page): one short public page for an Instagram or TikTok bio. The portfolio is separate (portfolio-editor.js).
    Your working copy is pageDrafts/{you}, which only you can read. Publish copies it to pages/{handle},
    which anyone can open. Nothing is added to it for you. */
-const ADD = ["link", "song", "release", "photo", "video", "text", "dates", "credits", "contact"];
+const ADD = ["link", "song", "release", "video", "photo", "text", "dates", "contact"];
 export async function openBuilder(x, view) {
   const { esc } = x, V = await x.pageView(); view.innerHTML = `<div class="empty">Loading…</div>`;
   const ref = x.doc(x.db, "pageDrafts", x.email), handle = x.handle(), pub = handle && x.doc(x.db, "pages", handle), here = () => view.isConnected && location.hash.startsWith("#/page");
@@ -17,8 +17,8 @@ export async function openBuilder(x, view) {
   const leaks = u => { let d = u; try { d = decodeURIComponent(u); } catch (_) {} return !!u && [x.mail, x.seg].some(m => m.includes("@") && d.toLowerCase().includes(m.toLowerCase())); };
   if (leaks(page.photo)) page.photo = ""; if (leaks(page.cover)) page.cover = "";
 
-  view.innerHTML = `<div class="pb"><div class="pb-bar"><div><h1>Your page</h1><p class="pb-where"></p></div><div class="pb-acts"><button type="button" class="small pb-eye">Preview</button><button type="button" class="hot" data-pub></button></div></div>
-    <div class="pb-two"><div class="pb-edit"><section class="card pb-top"></section><div class="pb-blocks"></div><section class="card pb-add"><h2>Add to your page</h2><div>${ADD.map(t => `<button type="button" class="small" data-new="${t}">${V.BLOCKS[t][0]}</button>`).join("")}</div></section></div>
+  view.innerHTML = `<div class="pb"><div class="pb-bar"><div><h1>Link in bio</h1><p class="pb-where"></p></div><div class="pb-acts"><button type="button" class="small pb-eye">Preview</button><button type="button" class="hot" data-pub></button></div></div>
+    <div class="pb-two"><div class="pb-edit"><section class="card pb-top"></section><div class="pb-blocks"></div><section class="card pb-add"><h2>Add</h2><div>${ADD.map(t => `<button type="button" class="small" data-new="${t}">${V.BLOCKS[t][0]}</button>`).join("")}<button type="button" class="small" data-port hidden>Link to your portfolio</button></div></section></div>
     <div class="pb-view"><div class="pb-frame"></div></div></div></div>`;
   const $ = q => view.querySelector(q), frame = $(".pb-frame"), shade = frame.attachShadow({ mode: "open" }), css = document.createElement("link"); css.rel = "stylesheet"; css.href = "u/page.css" + x.version; shade.append(css);
   const draw = () => V.drawPage(shade, JSON.parse(text()), { preview: true });
@@ -51,7 +51,7 @@ export async function openBuilder(x, view) {
   function top() {
     const el = $(".pb-top");
     el.innerHTML = `<div class="pb-imgs">${imageBox(page.photo, "Photo", "photo")}${imageBox(page.cover, "Cover photo", "cover")}</div><label>Name<input data-k="name" maxlength="80" value="${esc(page.name)}"></label><label>About<textarea data-k="bio" rows="2" maxlength="400">${esc(page.bio)}</textarea></label>
-      ${choice("Layout", V.LAYOUTS, page.layout)}${choice("Theme", V.THEMES, page.theme)}<div class="pb-pick"><label class="pb-colour">Colour<input type="color" data-k="accent" value="${esc(page.accent)}"></label><label class="pb-font">Font<select data-k="font">${x.fonts.map(f => `<option value="${f.key}"${f.key === page.font ? " selected" : ""}>${esc(f.label)}</option>`).join("")}</select></label></div>
+      ${choice("Theme", V.THEMES, page.theme)}<div class="pb-pick"><label class="pb-colour">Colour<input type="color" data-k="accent" value="${esc(page.accent)}"></label><label class="pb-font">Font<select data-k="font">${x.fonts.map(f => `<option value="${f.key}"${f.key === page.font ? " selected" : ""}>${esc(f.label)}</option>`).join("")}</select></label></div>
       <label class="sg-check"><input type="checkbox" data-soc${page.showSocials === false ? "" : " checked"}>Show the social links from my profile</label>`;
     el.querySelectorAll("[data-k]").forEach(i => { i.oninput = () => { page[i.dataset.k] = i.value; changed(); }; });
     el.querySelectorAll("[data-set]").forEach(b => { b.onclick = () => { page[b.dataset.set] = b.dataset.v; top(); changed(); if (page.theme === "cover" && !page.cover) x.toast("Add a cover photo to see this theme."); }; });
@@ -82,6 +82,7 @@ export async function openBuilder(x, view) {
     });
   }
   const add = b => { if (page.blocks.length >= 60) return x.toast("That's the most one page can hold: 60 things.", true); const n = { id: x.uid().slice(0, 12), off: false, title: "", note: "", text: "", url: "", src: "", image: "", ...b }; page.blocks.push(n); open = n.id; blocks(); changed(); const el = view.querySelector(`[data-b="${CSS.escape(n.id)}"]`); el.scrollIntoView({ block: "center" }); const f = el.querySelector("select,input:not([type=file]),textarea"); if (f) f.focus({ preventScroll: true }); };
+  if (handle) x.getDoc(x.doc(x.db, "portfolios", handle)).then(s => { const b = $("[data-port]"); if (!b || !s.exists()) return; b.hidden = false; b.onclick = () => add({ type: "link", title: "Portfolio", url: new URL("portfolio/?" + handle, x.site()).href }); }).catch(() => {});
   view.querySelectorAll("[data-new]").forEach(b => { b.onclick = () => add({ type: b.dataset.new }); });
   x.sub(() => { if (timer) { clearTimeout(timer); x.setDoc(ref, { data: JSON.stringify(page).slice(0, 90000), at: x.serverTimestamp() }).catch(() => {}); } const a = shade.querySelector("audio"); if (a) a.pause(); });
   top(); blocks(); draw(); bar();

@@ -147,7 +147,8 @@ service firebase.storage {
     match /pages/{who}/{file=**} {
       allow read: if approved();
       allow write: if approved() && ownsPages(who)
-        && ((isImage() && smallFile()) || (isAudio() && audioFile()));
+        && ((isImage() && smallFile()) || (isAudio() && audioFile())
+          || (request.resource.contentType == "application/pdf" && smallFile())); // riders, for a portfolio
     }
     function ownsPages(who) {
       return who == me() || firestore.get(/databases/(default)/documents/users/$(me())).data.handle == who;

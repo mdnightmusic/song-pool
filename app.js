@@ -4954,10 +4954,13 @@ async function saveMyProfile(patch) {
   const cleanWrite = { ...clean };
   if (!handleChanged) delete cleanWrite.handle; /* unchanged: leave whatever is stored alone */
   const old = handleChanged && isValidHandle(curStoredHandle) ? await getDoc(handleRef(curStoredHandle)).catch(() => null) : null, b = writeBatch(db);
-  const myPage = handleChanged && isValidHandle(curStoredHandle) ? await getDoc(doc(db, "pages", curStoredHandle)).catch(() => null) : null;
+  const [myPage, myPortfolio, myDraft] = handleChanged && isValidHandle(curStoredHandle) ? await Promise.all([["pages", curStoredHandle], ["portfolios", curStoredHandle], ["pageDrafts", email]].map(at => getDoc(doc(db, ...at)).catch(() => null))) : [];
+  const relink = t => t.replaceAll(`/portfolio/?${curStoredHandle}"`, `/portfolio/?${clean.handle}"`); /* the link in bio's button to my portfolio */
   b.set(doc(db, "users", email), { email, ...cleanWrite, updatedAt: serverTimestamp() }, { merge: true });
   if (handleChanged) { holdHandle(b, clean.handle); if (old && old.exists()) letGoHandle(b, curStoredHandle); }
-  if (myPage && myPage.exists()) { b.set(doc(db, "pages", clean.handle), { data: myPage.data().data, at: serverTimestamp() }); b.delete(doc(db, "pages", curStoredHandle)); } /* the public page moves with me */
+  if (myPage && myPage.exists()) { b.set(doc(db, "pages", clean.handle), { data: relink(myPage.data().data), at: serverTimestamp() }); b.delete(doc(db, "pages", curStoredHandle)); } /* the public pages move with me */
+  if (myPortfolio && myPortfolio.exists()) { b.set(doc(db, "portfolios", clean.handle), { data: myPortfolio.data().data, at: serverTimestamp() }); b.delete(doc(db, "portfolios", curStoredHandle)); }
+  if (myDraft && myDraft.exists() && relink(myDraft.data().data) !== myDraft.data().data) b.set(doc(db, "pageDrafts", email), { data: relink(myDraft.data().data), at: serverTimestamp() });
   await b.commit();
   if (handleChanged) storedHandleRaw = clean.handle;
   /* v31: a merge can't remove entries from a map, so a cleared social link came back. */
@@ -5799,8 +5802,19 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.2.2";
+const APP_VERSION = "v32.3.0";
 const WHATS_NEW = [
+{
+  "version": "v32.3.0 - Portfolio",
+  "date": "25 Dec 2026",
+  "items": [
+    "<b>A portfolio builder</b> for getting booked and showing labels your work. Open Portfolio from your profile.",
+    "<b>Start from a layout</b> or an empty page, then drag in sections, songs, shows, press, riders and a booking form.",
+    "<b>Change anything</b>: spacing, fonts, colours and movement, with separate settings for computer, tablet and phone.",
+    "<b>Up to 10 pages</b>, with undo, layers and styles you can reuse.",
+    "<b>Link in bio is its own page now</b>, short and made for your Instagram or TikTok bio."
+  ]
+},
 {
   "version": "v32.2.2 - Right artist",
   "date": "25 Dec 2026",
@@ -6752,10 +6766,11 @@ function route() {
   if (route.at !== undefined && route.at !== here) window.scrollTo({ top: 0, behavior: "instant" });
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["admin", "friends", "messages", "settings", "notes", "profile", "page"].includes(seg) ? seg : seg === "projects" || seg === "p" ? "projects" : "feed";
+  const key = ["admin", "friends", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => a.classList.toggle("on", a.dataset.nav === key));
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
+  if (p[0] === "portfolio") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; part("portfolio-editor").then(m => { if (parts()[0] === "portfolio") return m.openEditor(portfolioKit()); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "projects") return renderHome();
@@ -7118,6 +7133,10 @@ const pageKit = () => ({ ...songKit(), mail, seg: myPathSeg(), version: VERSION,
     (await getDocs(collection(db, "users", email, "singles"))).docs.forEach(d => { const s = d.data(), src = audioSrcOf(s); if (src && !out.some(o => o.src === src)) out.push({ id: "single/" + d.id, src, title: s.title || s.fileName || "Untitled", note: "", cover: coverOf(s) || "" }); });
     return out;
   }
+});
+/* v32.3.0: the portfolio. portfolio-editor.js makes it, portfolio-view.js draws it, portfolio/ shows it to the world. */
+const portfolioKit = () => ({ ...pageKit(), portView: () => part("portfolio-view"), portKit: () => part("portfolio-kit"),
+  uploadDoc: async (file, el) => { if (!myHandle()) throw new Error("Pick a @handle in Edit profile first."); if (file.type !== "application/pdf") throw new Error("That needs to be a PDF."); if (file.size > 10 * 1024 * 1024) throw new Error("That PDF is over 10 MB."); needNet(); return uploadTo(`${pageFolder()}/${uid()}_${safeName(file.name || "file.pdf")}`, file, (d, t) => paintUpBar(el, file.name, d, t), "application/pdf"); }
 });
 const COL_DEFAULTS = [40, 190, 158, 96, 66, 82, 70, 142, 190, 128, 56];
 const COL_KEY = "sp-track-cols-v7"; /* v31: new widths so Keep / Maybe / Cut no longer overlap */
@@ -8190,7 +8209,7 @@ function renderMyProfilePage() {
       ${profileFactsHTML(p)}
       ${missing.length ? `<p class="note pf-missing">Still to add: ${missing.join(", ").replace(/, ([^,]*)$/, " and $1")}.</p>` : ""}
       ${followLineHTML()}
-      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" data-go="#/page">Your page</button><button type="button" id="pfCopy">Copy link</button></div>
+      <div class="pf-actions"><button type="button" id="viewEditBtn">Edit profile</button><button type="button" data-go="#/portfolio">Portfolio</button><button type="button" data-go="#/page">Link in bio</button><button type="button" id="pfCopy">Copy link</button></div>
       <div class="pf-stats">${stat("Projects", "data-myprojects", projectsLoaded ? projects.length : "…")}${stat("Singles", 'id="pfSingleCount"', "…")}${stat("Notes", 'id="pfNoteCount"', "…")}${stat("Chats", 'id="pfDmCount"', "…")}</div></div>
       <div class="pf-main">${profileSectionsHTML(email, true)}</div>
       <aside class="pf-right" id="pfRight" aria-label="More from this profile"></aside>
@@ -8611,7 +8630,7 @@ async function entryRefOf(who) {
   if (!hit.size) throw new Error("They're not on the list any more."); return hit.docs[0].ref;
 }
 /* Banning someone takes their public page down too. */
-async function pageDown(who) { try { const u = await getDoc(doc(db, "users", who)), h = u.exists() && storedHandle(u.data()); if (isValidHandle(h)) await deleteDoc(doc(db, "pages", h)); } catch (e) { console.warn("page:", e); } }
+async function pageDown(who) { try { const u = await getDoc(doc(db, "users", who)), h = u.exists() && storedHandle(u.data()); if (isValidHandle(h)) await Promise.all(["pages", "portfolios"].map(c => deleteDoc(doc(db, c, h)))); } catch (e) { console.warn("page:", e); } }
 const safetyKit = () => part("safety").then(m => ({ m, x: {
   certain: async fn => { needNet(); mustLand++; try { return await fn(); } finally { mustLand--; } }, /* no "saved for later" here */
   db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,

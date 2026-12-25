@@ -15,3 +15,6 @@
 .pb-view{position:sticky;top:84px;min-width:0}.pb-frame{height:calc(100vh - 200px);min-height:420px;overflow:auto;scrollbar-width:none;border-radius:18px;border:1px solid var(--line-strong);background:#0a0a0b}.pb-frame::-webkit-scrollbar{display:none}
 .pb-eye{display:none}
 @media(max-width:899px){.pb-two{grid-template-columns:minmax(0,1fr)}.pb-view{display:none;position:static}.pb-eye{display:block}.pb.look .pb-edit{display:none}.pb.look .pb-view{display:block}.pb-frame{height:auto;min-height:60vh}}
+
+/* your own profile has four buttons */
+@media(max-width:640px){.pf-actions:has(#viewEditBtn){flex-wrap:wrap}.pf-actions:has(#viewEditBtn)>button{flex:1 1 40%}}
