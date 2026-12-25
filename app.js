@@ -13,7 +13,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getAuth, initializeAuth, indexedDBLocalPersistence, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, signInWithCredential,
   createUserWithEmailAndPassword, signInWithEmailAndPassword, sendEmailVerification,
-  sendPasswordResetEmail, updateProfile, signOut, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider
+  sendPasswordResetEmail, updatePassword, updateProfile, signOut, deleteUser, reauthenticateWithCredential, reauthenticateWithPopup, EmailAuthProvider
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, initializeFirestore, persistentLocalCache, persistentMultipleTabManager, clearIndexedDbPersistence, terminate, waitForPendingWrites, DocumentSnapshot,
@@ -5678,8 +5678,9 @@ function openSettingsPop(at) {
       <div id="setDl"></div>
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
-      ${p.owner === true ? "" : `<div class="setsec">Account</div>
-      <div class="setrow"><div><div class="setrow-t">Delete my account</div><div class="setrow-d">Removes your profile and everything you've posted. It can't be undone.</div></div><button type="button" class="ghost danger" id="setGone">Delete</button></div>`}
+      <div class="setsec">Account</div>
+      <div class="setrow"><div><div class="setrow-t">Password</div><div class="setrow-d">${hasPassword() ? "Change the password you sign in with." : "You sign in with Google, so Song Pool has no password for you."}</div></div>${hasPassword() ? '<button type="button" class="ghost" id="setPw">Change</button>' : ""}</div>
+      ${p.owner === true ? "" : `<div class="setrow"><div><div class="setrow-t">Delete my account</div><div class="setrow-d">Removes your profile and everything you've posted. It can't be undone.</div></div><button type="button" class="ghost danger" id="setGone">Delete</button></div>`}
     </div>`;
   wrap.appendChild(pop);
   document.body.appendChild(wrap);
@@ -5706,6 +5707,8 @@ function openSettingsPop(at) {
   const closeBtn = pop.querySelector("#setPopClose");
   if (closeBtn) closeBtn.onclick = close;
   pop.querySelector("#setFyClear").onclick = e => { if (confirmClick(e.currentTarget, "Clear it?")) tastes.then(t => { t().clear(); forYouAgain(); toast("Cleared. For you is starting fresh."); }).catch(err => toast(errText(err), true)); };
+  const pwBtn = pop.querySelector("#setPw");
+  if (pwBtn) pwBtn.onclick = () => { closeSettingsPop(); safetyKit().then(({ m, x }) => m.openChangePassword(x)).catch(err => toast(errText(err), true)); };
   const goneBtn = pop.querySelector("#setGone");
   if (goneBtn) goneBtn.onclick = () => { closeSettingsPop(); safetyKit().then(({ m, x }) => m.openDeleteAccount(x)).catch(err => toast(errText(err), true)); };
   if (off) off.settings(pop.querySelector("#setDl"), dlKit());
@@ -5805,8 +5808,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.4.0";
+const APP_VERSION = "v32.5.0";
 const WHATS_NEW = [
+{
+  "version": "v32.5.0 - Change your password",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>Change your password</b> in Settings, under Account. If you've forgotten it, you can email yourself a link from there. If you sign in with Google, you don't have a Song Pool password.",
+    "<b>Ember's chat says when to expect a reply.</b> She isn't always on. She logs in now and then, so it can take a few hours, sometimes longer."
+  ]
+},
 {
   "version": "v32.4.0 - Ember is marked as an AI",
   "date": "26 Dec 2026",
@@ -8661,7 +8672,8 @@ function postMenuHTML(post, opts, pinned) {
     ${mine ? "" : `<button type="button" data-report="${id}">Report</button>`}
   </div></details>`;
 }
-/* Safety (safety.js): Report, the reports list, Delete my account. Fetched when first used. */
+/* Safety (safety.js): Report, the reports list, Change password, Delete my account. Fetched when first used. */
+const hasPassword = () => user.providerData ? user.providerData.some(p => p.providerId === "password") : true;
 /* Admins only: someone's allowlist entry, from their id. */
 async function entryRefOf(who) {
   if (!isPid(who)) return doc(db, "allowlist", who);
@@ -8677,6 +8689,7 @@ const safetyKit = () => part("safety").then(m => ({ m, x: {
   nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
   leave: async p => { await (await songPage).takeBackVotes(songKit(), p.id).catch(() => {}); return updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))); },
   decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
+  hasPassword: hasPassword(), newPassword: pw => updatePassword(user, pw), resetMail: () => sendPasswordResetEmail(auth, user.email),
   proveItsMe: async pw => {
     if (pw !== null) return reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, pw));
     if (!window.songPoolApp) return reauthenticateWithPopup(user, new GoogleAuthProvider());
@@ -9221,7 +9234,7 @@ function renderMessages(openWith = null) {
           <div class="sharedd-menu" id="shareDdMenu" role="listbox" style="display:none"></div>
         </div>
       </div>
-      ${active === EMBER_EMAIL ? '<p class="chat-ai">Ember is an AI. To answer, she sends this chat to Cloudflare\'s AI, which doesn\'t keep it or learn from it.</p>' : ""}
+      ${active === EMBER_EMAIL ? '<p class="chat-ai">Ember is an AI, and she isn\'t always on. She logs in now and then, so a reply can take a few hours, sometimes longer. To answer, she sends this chat to Cloudflare\'s AI, which doesn\'t keep it or learn from it.</p>' : ""}
       <form id="chatF" class="chatform">
         <input type="file" id="chatFile" hidden aria-label="Attach a file">
         <button type="button" id="attachBtn" title="Attach a file — images resize automatically, other files up to ${fmtSize(DM_FILE_MAX)} (Storage)" aria-label="Attach a file">${ico("clip")}</button>

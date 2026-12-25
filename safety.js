@@ -1,4 +1,4 @@
-/* Keeping people safe: Report, the reports list in Admin, and Delete my account.
+/* Keeping people safe: Report, the reports list in Admin, Change password, and Delete my account.
    app.js hands in what this needs (`x`): the database calls and a few shared helpers. */
 
 const REASONS = ["Spam or a scam", "Bullying or hate", "Sexual or violent", "Someone else's music or pictures", "Pretending to be someone", "Something else"];
@@ -64,9 +64,36 @@ export function wireReports(x, box, count) {
     e => { box.innerHTML = `<p class="msg bad">${x.esc(x.errText(e))}</p>`; });
 }
 
+/* ---- Change password ---- */
+export function openChangePassword(x) {
+  /* the hidden address is for password managers, so they save the new one in the right place */
+  const d = dialog(x, "Change your password", `<form class="sf-form">
+    <input type="email" autocomplete="username" value="${x.esc(x.mail)}" hidden readonly>
+    <label>Current password<input id="pwNow" type="password" autocomplete="current-password" required></label>
+    <label>New password<input id="pwNew" type="password" autocomplete="new-password" required></label>
+    <label>New password again<input id="pwTwo" type="password" autocomplete="new-password" required></label>
+    <p class="note">At least 8 characters. Your other devices will need to sign in again.</p>
+    <p class="msg" role="status"></p><button class="big hot">Change password</button>
+    <button type="button" class="link" id="pwForgot">Forgot it? Email me a link</button></form>`);
+  const say = (t, bad) => { const m = d.$(".msg"); m.textContent = t; m.className = "msg" + (bad ? " bad" : t ? " ok" : ""); };
+  const wrong = e => /wrong-password|invalid-credential|invalid-login/.test(e.code || "") ? "That isn't your current password." : x.authErr(e);
+  d.$("form").onsubmit = ev => { ev.preventDefault(); x.run(d.$("button.big"), async () => {
+    const now = d.$("#pwNow").value, next = d.$("#pwNew").value;
+    if (next.length < 8) return say("Use at least 8 characters.", true);
+    if (next !== d.$("#pwTwo").value) return say("The new passwords don't match.", true);
+    if (next === now) return say("That's the one you have now. Pick a new one.", true);
+    say("Checking it's you…");
+    try { await x.certain(async () => { await x.proveItsMe(now); await x.newPassword(next); }); } catch (e) { return say(wrong(e), true); }
+    d.close(); x.toast("Password changed. Your other devices will need to sign in again.");
+  }); };
+  d.$("#pwForgot").onclick = e => x.run(e.currentTarget, async () => {
+    try { await x.certain(() => x.resetMail()); say(`Sent to ${x.mail}. Check spam if it isn't there.`); } catch (err) { say(x.authErr(err), true); }
+  });
+}
+
 /* ---- Delete my account ---- */
 export function openDeleteAccount(x) {
-  const mine = x.projects.filter(p => p.owner === x.email), shared = mine.filter(p => (p.members || []).length > 1), pw = x.user.providerData ? x.user.providerData.some(p => p.providerId === "password") : true;
+  const mine = x.projects.filter(p => p.owner === x.email), shared = mine.filter(p => (p.members || []).length > 1), pw = x.hasPassword;
   const d = dialog(x, "Delete your account", `<form class="sf-form">
     <p>This removes your profile, posts, singles, notes, comments, friends and ${mine.length ? `<b>${mine.length} project${mine.length === 1 ? "" : "s"}</b> you own` : "alerts"}, with their files. It can't be undone.</p>
     ${shared.length ? `<p class="sf-warn">Other people are in ${shared.slice(0, 4).map(p => `<b>${x.esc(p.name || "Untitled")}</b>`).join(", ")}${shared.length > 4 ? ` and ${shared.length - 4} more` : ""}. They'll lose ${shared.length === 1 ? "it" : "them"} too.</p>` : ""}
