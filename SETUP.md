@@ -1,3 +1,7 @@
+# SONG POOL v32.5.0 - Change your password
+
+**Rules:** nothing to publish. They're the same as v32.4.0.
+
 # SONG POOL v32.4.0 - Ember is marked as an AI
 
 **Rules:** publish `firestore.rules` before this version. It adds Ember's switch and list, which only the owner can see. She stays off until the owner turns her on.
