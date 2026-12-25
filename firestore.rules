@@ -926,6 +926,39 @@ service cloud.firestore {
     }
 
     // Everything else: denied.
+    // ---- Ember, the AI member. ember/control is the owner's switch, ember/state is her
+    // own notebook, and emberLog is what she did and why. Only the owner and Ember see them.
+    match /ember/{doc} {
+      allow read: if isSiteOwner() || (approved() && isEmber(me()));
+      allow create, update: if isSiteOwner() && doc == "control"
+        && request.resource.data.keys().hasOnly(["mode", "owner", "tz", "at"])
+        && request.resource.data.mode in ["off", "practice", "on"]
+        && request.resource.data.owner == me()
+        && request.resource.data.tz is string && request.resource.data.tz.size() <= 200
+        && request.resource.data.at == request.time;
+      allow create, update: if approved() && isEmber(me()) && doc == "state"
+        && request.resource.data.keys().hasOnly(["json", "lock", "at"])
+        && request.resource.data.json is string && request.resource.data.json.size() <= 200000
+        && request.resource.data.lock is number
+        && request.resource.data.at == request.time;
+    }
+    match /emberLog/{id} {
+      allow read, delete: if isSiteOwner();
+      // What people message her is never written here: a message line only says who and when.
+      allow create: if approved() && isEmber(me())
+        && request.resource.data.keys().hasOnly(request.resource.data.act == "message"
+            ? ["act", "mode", "who", "at"] : ["act", "mode", "who", "post", "comment", "text", "why", "at"])
+        && request.resource.data.act in ["look", "like", "comment", "post", "message", "held"]
+        && request.resource.data.mode in ["practice", "on"]
+        && request.resource.data.get("who", "").size() <= 300
+        && request.resource.data.get("post", "").size() <= 300
+        && request.resource.data.get("comment", "").size() <= 300
+        && request.resource.data.get("text", "").size() <= 600
+        && request.resource.data.get("why", "").size() <= 300
+        && request.resource.data.at == request.time;
+      allow update: if false;
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }
