@@ -1,3 +1,7 @@
+# SONG POOL v32.2.2 - Right artist
+
+**Rules:** no change.
+
 # SONG POOL v32.2.1 - Tidy up
 
 **Rules:** no change.

@@ -8,7 +8,7 @@
 .sg-info{min-width:0;flex:1}
 .sg-title{font-size:clamp(24px,4vw,36px);font-weight:700;line-height:1.15;margin:0;overflow-wrap:anywhere}
 input.sg-title{width:100%;background:none;border:0;border-radius:8px;padding:2px 6px;margin-left:-6px;color:inherit;font-family:inherit;text-overflow:ellipsis}input.sg-title:hover,input.sg-title:focus{background:var(--card2)}
-.sg-by{color:var(--mute);margin:4px 0 14px;overflow-wrap:anywhere}
+.sg-by{color:var(--ink);margin:4px 0 14px;overflow-wrap:anywhere}.sg-by small{display:block;margin-top:3px;color:var(--mute);font-size:12px}
 .sg-acts,.sg-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.sg-row{margin-top:14px}
 .sg-play{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-weight:600}
 .sg-steps{list-style:none;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin:0;padding:0}
