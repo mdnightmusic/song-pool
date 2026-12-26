@@ -192,7 +192,7 @@ export function dress(root, site) {
   for (const [k, x] of Object.entries(v)) root.style.setProperty("--" + k, x); root.classList.toggle("pf-light", lum(site.bg) > .4);
 }
 export const fontsOf = d => { const s = new Set([d.site.head, d.site.body]), look = x => Object.values(x || {}).forEach(t => { if (t.font && t.font[0] !== "@") s.add(t.font); }); d.looks.forEach(l => look(l.s)); d.pages.forEach(p => walk(p.kids, n => look(n.s))); return [...s]; };
-export const fontHref = k => `https://fonts.googleapis.com/css2?family=${FONTS[k][0].replace(/ /g, "+")}${FONTS[k][2] === 1 ? ":wght@400;500;600;700" : FONTS[k][2] === 2 ? ":wght@400;700" : ""}&display=swap`;
+export const fontHref = k => new URL(`fonts/${k}.css${new URL(import.meta.url).search}`, import.meta.url).href; /* our own copies: see fonts/README.md */
 export function loadFonts(d, target) { fontsOf(d).forEach(k => { const h = fontHref(k); if ([...target.head.querySelectorAll("link")].some(l => l.href === h)) return; const l = target.createElement("link"); l.rel = "stylesheet"; l.href = h; target.head.append(l); }); }
 /* Draws one page of a cleaned portfolio into a document. */
 export function drawPage(target, d, { page = d.pages[0], edit = false, address = () => "#", open = () => {} } = {}) {

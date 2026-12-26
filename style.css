@@ -1046,7 +1046,11 @@ body.dropping::before{content:"Drop MP3s to add them to this project";position:f
 .gate-card form label{margin-bottom:6px} .gate-card form label:not(:first-child){margin-top:14px}
 .gate-card input{width:100%}
 .gate-hint{font-size:12.5px;line-height:1.45;color:var(--mute);margin:6px 0 0} .gate-hint.bad{color:var(--cut)}
-.gate-foot{margin-top:14px}
+.gate-foot{margin-top:14px} .gate-card p{overflow-wrap:anywhere}
+.agebox{border:0;padding:0;margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr) minmax(0,1.2fr);gap:6px}
+.agebox legend{padding:0;margin:0 0 5px;font-size:13px;font-weight:500;color:var(--mute);font-family:var(--mono)}
+.agebox :is(input,select){height:44px;padding-inline:10px}
+.agebox+.gate-hint{margin-bottom:16px}
 .handlebox,.pwbox{display:block;position:relative}
 .handlebox i{position:absolute;left:12px;bottom:0;height:44px;display:flex;align-items:center;font-style:normal;color:var(--mute);font-family:var(--sans);font-size:15px}
 .handlebox input{padding-left:30px;min-height:44px}
