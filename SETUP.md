@@ -1,3 +1,7 @@
+# SONG POOL v34.5.0 - BPM and key fill themselves in, and Studio joins up
+
+**Rules:** the same as v33.0.0. New files: tempo-key.js, song-ears.js, from-studio.js.
+
 # SONG POOL v34.4.0 - Lyrics that glow, and a queue that flows
 
 **Rules:** the same as v33.0.0. No new files.
