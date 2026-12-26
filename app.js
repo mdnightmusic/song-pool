@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.3.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.3.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.3.0";
-import { sleeper, lately } from "./listening.js?v=34.3.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.3.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.3.1"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.3.1"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.3.1";
+import { sleeper, lately } from "./listening.js?v=34.3.1"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.3.1"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -1022,6 +1022,8 @@ function spWrapRepeat(dir) {
   spIndex = spPlayOrder[spOrderPos];
   return spQueue[spIndex];
 }
+/* Someone pressed Next on the last song: round to the first one in the queue, repeat or not. A queue that runs out by itself still stops. */
+function spRound() { if (!spPlayOrder.length) return null; spOrderPos = 0; spIndex = spPlayOrder[0]; return spQueue[spIndex]; }
 function spStep(dir) {
   if (!spQueue.length) return null;
   if (spIndex < 0 || spOrderPos < 0) {
@@ -1596,9 +1598,7 @@ function wireSpBar(bar) {
   });
   if (muteBtnF) muteBtnF.onclick = () => { au.muted = !au.muted; paint(); }; /* v30.9.17: full-player speaker mutes; the compact speaker toggles the volume pop-up (wired once, below) */
   const goNext = () => {
-    const was = spIndex, item = spStep(1);
-    if (item) spGoTo(item, item.src === spState.src && spIndex !== was);
-    else { try { au.pause(); } catch (_) {} spState.playing = false; paint(); /* v30.9.3: no queue-end toast — skipping past the last track just resets to 0:00 paused */ }
+    const item = spStep(1) || spRound(); if (item) spGoTo(item, item.src === spState.src);
   };
   const goPrev = () => {
     if (au.currentTime > 3) { au.currentTime = 0; paint(); return; }
@@ -2135,7 +2135,7 @@ function paintSpLyrics() {
     const lines = spLyricsLinesFromText(pasteEl.value);
     if (!lines.length) { toast("Paste some lyrics first.", true); return; }
     if (tools) tools.keep(""); pasteEl.value = ""; spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
-    toast("Lines loaded. Press Auto sync to time them, or Live sync to do it by hand.");
+    toast(spNextUnstamped() < 0 ? "Lines loaded, with their times. Press Save lyrics to keep them." : "Lines loaded. Press Auto sync to time them, or Live sync to do it by hand.");
   };
   const fileEl = box.querySelector("#spLyrFile");
   if (fileEl) fileEl.onchange = async () => {
@@ -5602,8 +5602,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.3.0";
+const APP_VERSION = "v34.3.1";
 const WHATS_NEW = [
+{
+  "version": "v34.3.1 - Lyrics you can read",
+  "date": "27 Dec 2026",
+  "items": [
+    "<b>Fixed:</b> the <i>Edit lyrics</i> button no longer sits on top of the words. They fade out under it instead.",
+    "<b>Next goes round.</b> Pressing Next on the last song in the queue takes you back to the first one, whether repeat is on or not. Left alone, the queue still stops at the end unless you turn repeat on.",
+    "<b>Fixed:</b> pasting lyrics that already have times no longer tells you to time them."
+  ]
+},
 {
   "version": "v34.3.0 - Split, join and re-time lyrics",
   "date": "27 Dec 2026",

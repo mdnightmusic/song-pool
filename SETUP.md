@@ -1,3 +1,7 @@
+# SONG POOL v34.3.1 - Lyrics you can read
+
+**Rules:** the same as v33.0.0. No new files.
+
 # SONG POOL v34.3.0 - Split, join and re-time lyrics
 
 **Rules:** the same as v33.0.0.

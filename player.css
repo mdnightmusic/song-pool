@@ -148,7 +148,8 @@ body.sp-full-open #toast{bottom:26px}
 html.sp-nomotion #spBar .spq-eq i{height:10px}
 
 /* lyrics: reading */
-#spBar .sp-lyr-top{position:sticky;top:0;z-index:2;display:flex;align-items:flex-start;justify-content:flex-end;height:0;overflow:visible}
+#spBar .sp-lyr-top{position:sticky;top:-9px;z-index:2;display:flex;justify-content:flex-end;padding:7px 0 5px;background:#0c0c0e} /* a row of its own, so the words fade out under it and never run into the button */
+#spBar .sp-lyr-top::after{content:"";position:absolute;left:0;right:0;top:100%;height:22px;background:linear-gradient(#0c0c0e,transparent);pointer-events:none}
 #spBar .sp-lyr-view{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:16vh 8px 26vh}
 #spBar .sp-lyr-vline{display:block;width:100%;height:auto;padding:8px 0;border:0;border-radius:8px;background:none;color:var(--ink);opacity:.34;text-align:left;white-space:normal;overflow-wrap:anywhere;font-family:var(--display);font-size:clamp(20px,2.2vw,28px);font-weight:700;line-height:1.3;cursor:pointer;transition:opacity .2s}
 #spBar .sp-lyr-vline:hover{background:none;opacity:.7}
