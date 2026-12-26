@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.2.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.2.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.2.0";
-import { sleeper, lately } from "./listening.js?v=34.2.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.2.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.3.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.3.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.3.0";
+import { sleeper, lately } from "./listening.js?v=34.3.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.3.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -62,7 +62,7 @@ async function forgetDevice() { kept.set("sp_kept", "clear"); kept.set("sp_bin",
 async function leaveAccount(b) {
   const done = await Promise.race([waitForPendingWrites(db).then(() => true, () => true), new Promise(r => setTimeout(() => r(false), navigator.onLine ? 4000 : 300))]);
   if (!done && b && !confirmClick(b, "Lose unsent changes?")) return toast("Some of what you wrote hasn't been sent yet. Get back online first, or press again to sign out without it.", true);
-  recent().clear(); if (lyricBox) lyricBox.stop(); await signOut(auth);
+  recent().clear(); if (lyricBox) lyricBox.stop(); spLyrHeld.clear(); spLyrWas = null; await signOut(auth);
 }
 function netBar() { document.body.classList.toggle("is-offline", !navigator.onLine); } /* shows the Offline tag beside the bell */
 addEventListener("offline", () => { netBar(); if (access) toast("You're offline. What you write sends when you're back."); }); addEventListener("online", () => { netBar(); if (!user || !access) return; if (oldProfile) ensureProfile(); const bin = kept.get("sp_bin"); if (bin) { kept.set("sp_bin", ""); deleteStoredPaths(JSON.parse(bin)).catch(() => {}); } });
@@ -1249,7 +1249,7 @@ function spWrongShow(open) {
 /* Its owner doesn't let that video play on other sites. */
 function spRefused() { const item = spNow; if (!item || !item.out) return; const id = spSpare.shift(); if (id) { spVia.set(item.src, video(id)); return spShowVia(item, true); } spNoVideo(item, "none"); }
 function spLoadItem(item, autoplay) {
-  if (!item || !item.src) return;
+  if (!item || !item.src) return; spLyrSet();
   if (autoplay !== false) spAsk++;
   const bar = ensureSpBar();
   const own = bar.querySelector("#spAudio"), au = item.out ? theirs : own; /* one or the other, never both */
@@ -1711,6 +1711,7 @@ function wireSpBar(bar) {
   const ended = () => {
     if (sleepy.ended()) { spState.playing = false; own.pause(); toast("Sleep timer: the music's paused."); return paint(); }
     if (spRepeat === "one") { au.currentTime = 0; au.play().catch(() => {}); paint(); return; }
+    if (spLyrOverride === "edit" && $("#spLyrics") && $("#spLyrics").offsetWidth) { spState.playing = false; return paint(); } /* writing lyrics: stay on this song */
     const from = spHome(spNow), item = spStep(1), on = item && spHome(item) === from;
     if (item) { spOnward = true; spGoTo(item, item.src === spState.src, on); spOnward = false; if (!on) toast(`Next is from ${spHome(item)}. Press play when you're ready.`); }
     else { spState.playing = false; paint(); }
@@ -1725,7 +1726,7 @@ function wireSpBar(bar) {
 }
 function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
-  const au = spAu();
+  const au = spAu(); spLyrSet();
   if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } if (theirs) theirs.close(); /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
     spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spPinColorNote = ""; spHidePinPops(bar);
   bar.hidden = true; spAsk++; spLooks++; bar.classList.remove("finding"); spOutLook(null);
@@ -1988,10 +1989,11 @@ function spLyricsHighlight() {
   }
 }
 /* ---- auto sync, and lyrics written from the song: the box is lyric-ai.js, and it asks our own small server (lyrics/) ---- */
-let lyricBox = null, lyricBoxAsked = false;
+let lyricBox = null, lyricLines = null, lyricBoxAsked = false; /* lyricLines: splitting, joining and moving lines (lyric-lines.js) */
 function lyricHelp() {
   if (lyricBox || lyricBoxAsked) return lyricBox; lyricBoxAsked = true;
-  part("lyric-ai").then(m => {
+  Promise.all([part("lyric-ai"), part("lyric-lines")]).then(([m, k]) => {
+    lyricLines = k.lineTools({ get: () => spLyrics, set: l => { spLyrics = l; spSyncIdx = spNextUnstamped(); }, startOf: (l, i) => lyricBox.startOf(spLyricKey, l.map(x => x.text || ""), i), now: () => (spAu() || {}).currentTime || 0, play: t => { const au = spAu(); if (au) { au.currentTime = t; if (au.paused) au.play().catch(() => {}); } }, show: spLineTime, paint: () => paintSpLyrics(), toast });
     lyricBox = m.lyricAI({ at: LYRICS, token: () => auth.currentUser.getIdToken(), ears: () => part("vocals"), sync: () => part("lyric-sync"), esc, toast, confirmClick, paint: () => paintSpLyrics(),
       bytes: async it => { const r = await fetch((off && off.localOf(it.src)) || it.src, { cache: "no-store" }).catch(() => null); if (!r || !r.ok) throw new Error("The song couldn't be opened. Try again in a minute."); return r.arrayBuffer(); },
       done: (key, title) => { if (spLyricKey === key) spLyricsIn(key); else toast(`The lyrics for “${title}” are ready. Play it and open Lyrics to check them.`); } });
@@ -1999,10 +2001,26 @@ function lyricHelp() {
   }).catch(() => { lyricBoxAsked = false; });
   return null;
 }
+/* 0:12.7: to a tenth, because that's how far a line gets moved. */
+const spClock = t => { const n = Math.round(Math.max(0, t) * 10); return fmtClock(Math.floor(n / 10)) + (n % 10 ? "." + n % 10 : ""); };
+const spAskText = () => { const n = spLyrics.filter(l => l.ask).length; return n ? `${n === 1 ? "1 line" : n + " lines"} to check, marked in orange. Press ▶ to hear it.` : ""; };
+/* One row changed: its time, and whether it's still to check. */
+function spLineTime(i) {
+  const row = document.querySelector(`#spLyrics [data-lyridx="${i}"]`), l = spLyrics[i], note = document.querySelector("#spLyrics .sp-lyr-ask"); if (!row || !l) return;
+  row.querySelector(".sp-lyr-timein").value = typeof l.t === "number" ? spClock(l.t) : ""; row.classList.toggle("ask", !!l.ask); if (note) { note.textContent = spAskText(); note.hidden = !note.textContent; }
+}
+/* Lyrics that were changed and not saved yet are held while another song plays, and come back with their song. */
+const spLyrHeld = new Map(); let spLyrWas = null; /* what's saved, to tell */
+const spLyrSum = () => JSON.stringify(spLyrics.map(l => [l.t, l.text])), spLyrDirty = () => !!spLyricKey && spLyrWas !== null && spLyrSum() !== spLyrWas;
+function spLyrSet() { if (spLyrDirty() && spCanEditLyrics()) { spSyncRest(); spLyrHeld.set(spLyricKey, spLyrics); } spLyrWas = null; }
+/* And through a refresh, in this tab only. */
+addEventListener("pagehide", () => { try { const all = new Map(spLyrHeld); if (spLyrDirty() && spCanEditLyrics()) all.set(spLyricKey, spLyrics); if (email && all.size) sessionStorage.setItem("sp_lyrics", JSON.stringify([email, [...all]])); else sessionStorage.removeItem("sp_lyrics"); } catch (_) {} });
+function spLyrBack() { try { const [who, all] = JSON.parse(sessionStorage.getItem("sp_lyrics") || "[]"); sessionStorage.removeItem("sp_lyrics"); if (who === email) for (const [k, l] of all) if (!spLyrHeld.has(k)) spLyrHeld.set(k, l); } catch (_) {} }
 /* The song's lyrics are in. A draft that was finished meanwhile goes on top, to check and save. */
 function spLyricsIn(key) {
-  if (spLyricKey !== key) return; const draft = lyricBox && spCanEditLyrics() && lyricBox.take(key);
-  if (draft) { spLyrics = draft; spSortLyrics(); spSyncOn = false; spSyncIdx = spNextUnstamped(); spLyrOverride = "edit"; toast("Done. Check the lines, then press Save lyrics."); }
+  if (spLyricKey !== key) return; spLyrBack(); spLyrWas = spLyrSum(); const can = spCanEditLyrics(), draft = lyricBox && can && lyricBox.take(key), mine = can && spLyrHeld.get(key); spLyrHeld.delete(key);
+  if (!draft && mine) { spLyrics = mine; spLyrOverride = "edit"; spSyncIdx = spNextUnstamped(); toast("Your unsaved lyrics are still here. Press Save lyrics to keep them."); }
+  if (draft) { if (lyricLines) { lyricLines.song(key); lyricLines.keep(""); } spLyrics = draft; spSortLyrics(); spSyncOn = false; spSyncIdx = spNextUnstamped(); spLyrOverride = "edit"; toast("Done. Check the lines, then press Save lyrics."); }
   paintSpLyrics();
 }
 const spWords = () => spLyrics.filter(l => /[\p{L}\p{N}]/u.test(l.text || "")).length;
@@ -2083,10 +2101,10 @@ function paintSpLyrics() {
   }
   const help = lyricHelp(), item = spQueue[spIndex] || {}, ai = { key: spLyricKey, item, title: item.title || "", words: spWords(), timed: spLyrics.length > 0 && spNextUnstamped() < 0, lines: (k => () => spLyricKey === k ? spLyrics.map(l => l.text || "") : null)(spLyricKey) };
   /* The lines come first once they're timed; until then, whatever gets them timed does. While syncing by hand there's nothing else to see. */
-  const cur = spLyrics[spSyncIdx], ask = spLyrics.filter(l => l.ask).length, listHTML = spLyrics.length ? `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}${l.ask ? " ask" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><textarea rows="1" class="sp-lyr-text" data-lyrtext="${i}" aria-label="Lyric line ${i + 1}">${esc(l.text || "")}</textarea><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>` : "", helpHTML = help ? help.html(ai) : "";
+  const cur = spLyrics[spSyncIdx], tools = lyricLines && !spSyncOn && spLyrics.length ? lyricLines : null, listHTML = spLyrics.length ? `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}${l.ask ? " ask" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? spClock(l.t) : ""}" placeholder="m:ss" aria-label="When line ${i + 1} starts (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="${spSyncOn ? "Line " + (i + 1) + " starts now" : "Play from line " + (i + 1)}">${!spSyncOn ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.500v13l11-6.500z"/></svg>` : typeof l.t === "number" ? spClock(l.t) : "––:––"}</button><textarea rows="1" class="sp-lyr-text" data-lyrtext="${i}" aria-label="Lyric line ${i + 1}">${esc(l.text || "")}</textarea><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>` : "", workHTML = tools ? `<div class="sp-lyr-work">${tools.html()}${listHTML}</div>` : listHTML, helpHTML = help ? help.html(ai) : "";
   const pasteHTML = `<label class="sp-lyr-paste"><span>${ai.words ? "This replaces the lines above. " : "Or paste them yourself. "}Lines that start with a time, like [0:12], keep it.</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label><div class="sp-lyr-rowbtns"><button type="button" class="small" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
   if (spSyncOn) html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Press Enter, or the button, when this line starts. Space pauses.</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>This line starts now</button></div>` + listHTML;
-  else html += (ask ? `<div class="sp-lyr-ask" role="status">${ask === 1 ? "1 line" : ask + " lines"} to check, marked in orange. Press a time to hear it.</div>` : "") + (ai.timed ? listHTML + helpHTML : helpHTML + listHTML) + (ai.words ? `<details class="sp-lyr-swap"><summary>Use different lyrics</summary>${pasteHTML}</details>` : pasteHTML);
+  else html += (spAskText() ? `<div class="sp-lyr-ask" role="status">${spAskText()}</div>` : "") + (ai.timed ? workHTML + helpHTML : helpHTML + workHTML) + (ai.words ? `<details class="sp-lyr-swap"><summary>Use different lyrics</summary>${pasteHTML}</details>` : pasteHTML);
   const was = box.querySelector("#spLyrPaste"), typed = was && box.dataset.song === spLyricKey ? was.value : ""; box.dataset.song = spLyricKey;
   box.innerHTML = html; if (typed && box.querySelector("#spLyrPaste")) box.querySelector("#spLyrPaste").value = typed;
   const viewBtn = box.querySelector("#spLyrViewBtn");
@@ -2106,7 +2124,7 @@ function paintSpLyrics() {
     try {
       const had = spLyrics, song = spLyricKey, before = (spLyrics || []).length;
       if (!await spSaveLyrics()) { if (spLyricKey === song) spLyrics = had; saveBtn.textContent = "Not saved"; setTimeout(() => { if (saveBtn.isConnected) { saveBtn.textContent = prev; saveBtn.disabled = false; } }, 2500); return; }
-      const kept = (spLyrics || []).length;
+      if (spLyricKey === song) spLyrWas = spLyrSum(); spLyrHeld.delete(song); const kept = (spLyrics || []).length;
       saveBtn.textContent = "Saved ✓";
       if (kept < before) toast((before - kept) + " unstamped line(s) were left out — stamp them with Live sync, then Save again.");
       setTimeout(() => { if (saveBtn.isConnected) { saveBtn.textContent = prev; saveBtn.disabled = false; } }, 2500);
@@ -2116,7 +2134,7 @@ function paintSpLyrics() {
   if (applyBtn && pasteEl) applyBtn.onclick = () => {
     const lines = spLyricsLinesFromText(pasteEl.value);
     if (!lines.length) { toast("Paste some lyrics first.", true); return; }
-    pasteEl.value = ""; spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
+    if (tools) tools.keep(""); pasteEl.value = ""; spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
     toast("Lines loaded. Press Auto sync to time them, or Live sync to do it by hand.");
   };
   const fileEl = box.querySelector("#spLyrFile");
@@ -2132,11 +2150,12 @@ function paintSpLyrics() {
   };
   const stampNext = box.querySelector("#spLyrStampNext");
   if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); try { stampNext.blur(); } catch (_) {} }; /* v30.9.10: blur so a later Enter stamps once, never double-fires this button */
-  /* Long lines wrap so all of it can be read, but each is still one line: Enter goes to the next one. */
+  /* Long lines wrap so all of it can be read, but each is still one line. Enter splits it (lyric-lines.js). */
   const fits = CSS.supports("field-sizing", "content"), fit = t => { if (!fits) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; } };
-  box.querySelectorAll("[data-lyrtext]").forEach(inp => { fit(inp); inp.onkeydown = e => { if (e.key !== "Enter" || e.isComposing || spSyncOn) return; e.preventDefault(); const next = box.querySelector(`[data-lyrtext="${Number(inp.dataset.lyrtext) + 1}"]`); if (next) next.focus(); }; inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\s*\n\s*/g, " "); fit(inp); if (!spLyrics[i]) return; spLyrics[i].text = inp.value; if (spLyrics[i].ask) { delete spLyrics[i].ask; inp.closest(".sp-lyr-rowitem").classList.remove("ask"); } }; });
-  box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
-    box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? fmtClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
+  box.querySelectorAll("[data-lyrtext]").forEach(inp => { fit(inp); inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\s*\n\s*/g, " "); fit(inp); if (!spLyrics[i]) return; if (tools) tools.keep("type" + i); spLyrics[i].text = inp.value; if (spLyrics[i].ask) { delete spLyrics[i].ask; spLineTime(i); } }; });
+  if (tools) { tools.song(spLyricKey); tools.wire(box); }
+  box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (tools) tools.keep(""); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
+    box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (tools) tools.keep(""); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? spClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
   box.querySelectorAll("[data-lyrtime]").forEach(b => {
     b.onclick = ev => {
       ev.preventDefault();
@@ -5583,8 +5602,22 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.2.0";
+const APP_VERSION = "v34.3.0";
 const WHATS_NEW = [
+{
+  "version": "v34.3.0 - Split, join and re-time lyrics",
+  "date": "27 Dec 2026",
+  "items": [
+    "<b>Split a line.</b> Click where it should break and press Enter, or press <i>Split</i>. The new line gets the time it was really sung.",
+    "<b>Join lines.</b> Press Backspace at the start of a line, or <i>Join up</i>, and it goes onto the end of the one above.",
+    "<b>Fix a line's time.</b> <i>Earlier</i> and <i>Later</i> move it a little and play it back. <i>Starts now</i> uses the moment you're hearing.",
+    "<b>Undo.</b> For splits, joins, times, typing and deleted lines.",
+    "<b>Add a missing line.</b> Press Enter at the end of a line and type.",
+    "<b>Unsaved lyrics are safe.</b> A song ending, playing something else or refreshing the page no longer throws your changes away.",
+    "<b>Fixed:</b> Write from the song could put the same line in twice, one after the other. It also breaks lines in better places now.",
+    "<b>Fixed:</b> more of the wrong words get marked in orange."
+  ]
+},
 {
   "version": "v34.2.0 - Lyrics that sync themselves",
   "date": "27 Dec 2026",

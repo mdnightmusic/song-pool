@@ -1,3 +1,11 @@
+# SONG POOL v34.3.0 - Split, join and re-time lyrics
+
+**Rules:** the same as v33.0.0.
+
+**New file:** `lyric-lines.js` (splitting, joining and moving lines in the lyrics editor). It loads with the editor.
+
+**The Worker changed too:** `lyrics/src/mend.js`. Run `wrangler deploy` in `lyrics/`.
+
 # SONG POOL v34.2.0 - Lyrics that sync themselves
 
 **Rules:** the same as v33.0.0.
