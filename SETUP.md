@@ -1,3 +1,11 @@
+# SONG POOL v34.1.0 - Albums, queue and sleep timer
+
+**Rules:** the same as v33.0.0.
+
+**New files:** `queue.js` (what plays next), `drag.js` (dragging rows, shared by playlists and the queue) and `listening.js` (the sleep timer and recently played). All three load with the app, so they're in `sw.js` and `index.html` too.
+
+**Kept on the device only:** the recently played list, in this browser. The privacy page says so.
+
 # SONG POOL v34.0.0 - Full songs and a new address
 
 **Rules:** the same as v33.0.0.

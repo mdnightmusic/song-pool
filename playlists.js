@@ -38,22 +38,24 @@ export function store(app, changed) {
   }
   const need = id => { const p = mine.get(id); if (!p) throw new Error("That playlist isn't there any more."); return p; };
   const keys = p => keysOf(p, over.has(p.id) ? over.get(p.id).order : p.order), edit = (id, what) => app.updateDoc(at(id), { ...what, changedAt: app.stamp() });
-  const entry = s => ({ ...Object.fromEntries(["title", "owner", "postId", "singleId", "link"].filter(k => s[k]).map(k => [k, k === "title" ? String(s.title).slice(0, 300) : s[k]])), at: Date.now() });
+  const entry = (s, at = Date.now()) => ({ ...Object.fromEntries(["title", "owner", "postId", "singleId", "link"].filter(k => s[k]).map(k => [k, k === "title" ? String(s.title).slice(0, 300) : s[k]])), at });
   const named = v => { const t = String(v || "").trim().slice(0, 120); if (!t) throw new Error("Give it a name first."); return t; };
   /* An order still on its way hears about songs coming and going too. */
   const heard = (id, f) => { const o = over.get(id); if (o) o.order = f(o.order); };
   const has = (id, s) => { const p = mine.get(id); return !!p && isMap(p.songs) && own(p.songs, keyOf(s.id)); };
   return {
     mine, watch, keys, has, waiting: () => !sure && !failed, failed: () => failed, count: p => keysOf(p).length,
-    async create(name, s) {
-      const title = named(name); if (mine.size >= MOST_LISTS) throw new Error(`You can have up to ${MOST_LISTS} playlists.`);
-      const r = app.doc(col()), k = s && keyOf(s.id), p = { name: title, about: "", shown: false, songs: s ? { [k]: entry(s) } : {}, order: s ? [k] : [] };
+    /* some: a song, or a whole album's. */
+    async create(name, some) {
+      const title = named(name), l = [].concat(some || []).slice(0, MOST), ks = [...new Set(l.map(s => keyOf(s.id)))], now = Date.now(); if (mine.size >= MOST_LISTS) throw new Error(`You can have up to ${MOST_LISTS} playlists.`);
+      const r = app.doc(col()), p = { name: title, about: "", shown: false, songs: Object.fromEntries(l.map((s, i) => [keyOf(s.id), entry(s, now + i)])), order: ks };
       await app.setDoc(r, { ...p, at: app.stamp(), changedAt: app.stamp() }); return r.id;
     },
-    async add(id, s) {
-      const p = need(id), k = keyOf(s.id); if (has(id, s)) return `Already in ${p.name}.`;
-      if (keysOf(p).length >= MOST) throw new Error(`A playlist holds up to ${MOST} songs.`);
-      const sent = edit(id, { ["songs." + k]: entry(s), order: (p.order || []).length > MOST + 50 ? [...keys(p), k] : app.arrayUnion(k) }); heard(id, o => [...o.filter(x => x !== k), k]); await sent; return `Added to ${p.name}.`;
+    async add(id, some) {
+      const p = need(id), all = [].concat(some), l = all.filter((s, i) => !has(id, s) && all.findIndex(x => x.id === s.id) === i), ks = l.map(s => keyOf(s.id)), room = MOST - keysOf(p).length, now = Date.now(); if (!l.length) return `Already in ${p.name}.`;
+      if (l.length > room) throw new Error(`A playlist holds up to ${MOST} songs.${room > 0 ? ` ${p.name} has room for ${room} more.` : ""}`);
+      const sent = edit(id, { ...Object.fromEntries(l.map((s, i) => ["songs." + ks[i], entry(s, now + i)])), order: (p.order || []).length + l.length > MOST + 50 ? [...keys(p), ...ks] : app.arrayUnion(...ks) }); heard(id, o => [...o.filter(x => !ks.includes(x)), ...ks]); await sent;
+      const had = all.length - l.length; return all.length < 2 ? `Added to ${p.name}.` : `${l.length === 1 ? "1 song" : l.length + " songs"} added to ${p.name}.${had ? ` ${had === 1 ? "1 was" : had + " were"} already there.` : ""}`;
     },
     async remove(id, k) { const p = need(id), sent = edit(id, { ["songs." + k]: app.deleteField(), order: app.arrayRemove(k) }); heard(id, o => o.filter(x => x !== k)); await sent; return `Removed from ${p.name}.`; },
     /* Puts one song at a place in the list. Gives back the order it makes. */
@@ -112,16 +114,17 @@ export function setup(app, rows) {
     d.$("form").onsubmit = async ev => { ev.preventDefault(); const b = d.$("button.big"); b.disabled = true; try { await done(d.$("#plName").value, about ? d.$("#plAbout").value : ""); d.close(); } catch (e) { d.$(".msg").textContent = app.errText(e); b.disabled = false; } };
   }
   const tick = (is, title, attr) => `<button type="button" class="keep-ic" ${attr} aria-pressed="${is}" aria-label="${esc((is ? "Take out " : "Add ") + title)}">${ico(is ? "check" : "plus")}</button>`;
-  /* Add to playlist: which one? */
-  async function pick(song) {
-    const d = await app.dialog("Add to playlist", `<div class="pl-win"><p class="pl-song">${esc(song.title || "Untitled")}</p><form class="pl-quick" id="plQuick"><input id="plName" maxlength="120" placeholder="New playlist" aria-label="Name a new playlist" autocomplete="off"><button class="hot">Create</button></form><input type="search" id="plFind" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off" hidden><div class="pl-list" id="plPicks"></div></div>`);
+  /* Add to playlist: which one? what: a song, or an album's songs with its name. */
+  async function pick(what, name) {
+    const l = [].concat(what), album = Array.isArray(what);
+    const d = await app.dialog("Add to playlist", `<div class="pl-win"><p class="pl-song">${esc(name || l[0].title || "Untitled")}${album ? ` · ${many(l.length)}` : ""}</p><form class="pl-quick" id="plQuick"><input id="plName" maxlength="120" placeholder="New playlist" aria-label="Name a new playlist" autocomplete="off"><button class="hot">Create</button></form><input type="search" id="plFind" placeholder="Find a playlist" aria-label="Find a playlist" autocomplete="off" hidden><div class="pl-list" id="plPicks"></div></div>`);
     const box = d.$("#plPicks"), find = d.$("#plFind"), paint = () => {
-      const l = sorted(), w = find.value.trim().toLowerCase(), some = l.filter(p => nameOf(p).toLowerCase().includes(w)); find.hidden = l.length < 9;
-      app.repaint(box, some.map(p => { const is = my.has(p.id, song); return `<button type="button" class="pl-pick" data-key="${esc(p.id)}" data-pick="${esc(p.id)}" aria-pressed="${is}"><span class="lib-what"><b>${esc(nameOf(p))}</b><small>${many(keysOf(p).length)}</small></span>${ico(is ? "check" : "plus")}</button>`; }).join("") || `<div class="empty">${w ? "Nothing matches that." : my.waiting() && navigator.onLine ? "Loading…" : "You haven't made one yet. Name it above."}</div>`);
+      const lists = sorted(), w = find.value.trim().toLowerCase(), some = lists.filter(p => nameOf(p).toLowerCase().includes(w)); find.hidden = lists.length < 9;
+      app.repaint(box, some.map(p => { const is = l.every(s => my.has(p.id, s)); return `<button type="button" class="pl-pick" data-key="${esc(p.id)}" data-pick="${esc(p.id)}" aria-pressed="${is}"><span class="lib-what"><b>${esc(nameOf(p))}</b><small>${many(keysOf(p).length)}</small></span>${ico(is ? "check" : "plus")}</button>`; }).join("") || `<div class="empty">${w ? "Nothing matches that." : my.waiting() && navigator.onLine ? "Loading…" : "You haven't made one yet. Name it above."}</div>`);
     };
     find.oninput = paint; follow(box, paint);
-    box.onclick = ev => { const b = ev.target.closest("[data-pick]"); if (b) rows.act(b, () => my.has(b.dataset.pick, song) ? my.remove(b.dataset.pick, keyOf(song.id)) : my.add(b.dataset.pick, song)); };
-    d.$("#plQuick").onsubmit = ev => { ev.preventDefault(); const i = d.$("#plName"), name = i.value.trim(); rows.act(ev.target.querySelector("button"), async () => { await my.create(name, song); i.value = ""; return `Added to ${name}.`; }); };
+    box.onclick = ev => { const b = ev.target.closest("[data-pick]"); if (b) rows.act(b, () => !album && my.has(b.dataset.pick, what) ? my.remove(b.dataset.pick, keyOf(what.id)) : my.add(b.dataset.pick, what)); }; /* a whole album never takes songs out: some may have been there first */
+    d.$("#plQuick").onsubmit = ev => { ev.preventDefault(); const i = d.$("#plName"), name = i.value.trim(); rows.act(ev.target.querySelector("button"), async () => { await my.create(name, what); i.value = ""; return album ? `${many(l.length)} added to ${name}.` : `Added to ${name}.`; }); };
   }
   /* Songs from my library, a search or a link, straight into this one. Apple is only asked when someone presses for it. */
   async function addSongs(id) {
@@ -150,33 +153,6 @@ export function setup(app, rows) {
     if (matchMedia("(hover:hover)").matches) find.focus();
   }
 
-  /* ---- dragging: a finger, a mouse or the arrow keys. drop(key, before) puts it in front of another, or last. ---- */
-  function wireDrag(list, state, drop) {
-    const all = () => [...list.children].filter(r => r.dataset.key), slide = (row, before) => { try { list.moveBefore(row, before); } catch (_) { list.insertBefore(row, before); } }; /* only the dragged one moves */
-    let d = null, frame = 0;
-    const shift = () => {
-      const by = d.y - d.from + scrollY - d.top, mid = d.tops[d.i] + d.high[d.i] / 2 + by; d.row.style.transform = `translateY(${by}px)`;
-      let to = 0; d.rows.forEach((r, i) => { if (i !== d.i && d.tops[i] + d.high[i] / 2 < mid) to++; }); d.to = to;
-      d.rows.forEach((r, i) => { if (i !== d.i) r.style.transform = i > d.i && i <= to ? `translateY(${-d.high[d.i]}px)` : i < d.i && i >= to ? `translateY(${d.high[d.i]}px)` : ""; });
-    };
-    const roll = () => { if (!d) return; const edge = 130, by = d.y < edge ? (d.y - edge) / 9 : d.y > innerHeight - edge ? (d.y - innerHeight + edge) / 9 : 0; if (by) { scrollBy({ top: by, behavior: "instant" }); shift(); } frame = requestAnimationFrame(roll); };
-    const end = keep => {
-      if (!d) return; cancelAnimationFrame(frame); const { row, rows: l, i, to } = d; d = null; l.forEach(r => { r.style.transform = ""; r.classList.remove("held"); }); list.classList.remove("sorting"); state.busy = false;
-      if (!keep || to === i) return state.paint(); const before = l.filter(r => r !== row)[to] || null; slide(row, before); drop(row.dataset.key, before && before.dataset.key);
-    };
-    list.addEventListener("pointerdown", ev => {
-      const g = ev.target.closest("[data-grip]"); if (!g || ev.button || d) return; const row = g.closest("[data-key]"), l = all(); ev.preventDefault(); g.focus({ preventScroll: true }); g.setPointerCapture(ev.pointerId);
-      d = { row, rows: l, i: l.indexOf(row), to: l.indexOf(row), y: ev.clientY, from: ev.clientY, top: scrollY, tops: l.map(r => r.offsetTop), high: l.map(r => r.offsetHeight), id: ev.pointerId }; state.busy = true; row.classList.add("held"); list.classList.add("sorting"); frame = requestAnimationFrame(roll);
-    });
-    list.addEventListener("pointermove", ev => { if (d && ev.pointerId === d.id) { d.y = ev.clientY; shift(); } });
-    list.addEventListener("pointerup", ev => { if (d && ev.pointerId === d.id) end(true); }); for (const t of ["pointercancel", "lostpointercapture"]) list.addEventListener(t, ev => { if (d && ev.pointerId === d.id) end(false); });
-    list.addEventListener("keydown", ev => {
-      const g = ev.target.closest("[data-grip]"); if (g && d && ev.key === "Escape") { ev.stopPropagation(); return end(false); } if (!g || d || !/^Arrow(Up|Down)$/.test(ev.key)) return; ev.preventDefault();
-      const l = all(), row = g.closest("[data-key]"), i = l.indexOf(row), to = i + (ev.key === "ArrowUp" ? -1 : 1); if (to < 0 || to >= l.length) return;
-      const before = l.filter(r => r !== row)[to] || null; slide(row, before); g.focus(); row.scrollIntoView({ block: "nearest", behavior: "instant" }); drop(row.dataset.key, before && before.dataset.key);
-    });
-  }
-
   /* ---- one playlist ---- */
   function open(box, who, id) {
     const mine = who === app.me, tag = who + "/" + id; let p = mine ? null : others.get(tag) || null, gone = "", shown = PAGE, people = {}, off = () => {};
@@ -193,7 +169,7 @@ export function setup(app, rows) {
       if (!p) { $("#plActs").hidden = true; const wait = mine ? my.waiting() && navigator.onLine : !gone; app.repaint($("#plHead"), ""); return app.repaint(list, `<div class="empty">${wait ? "Loading…" : `<b>${esc(gone || my.failed() || "That playlist isn't there any more.")}</b><br><a href="${mine ? "#/library/playlists" : esc(app.profileHref(who))}">${mine ? "Go to your playlists" : "Go to their profile"}</a>`}</div>`); }
       const l = songsOf(p, mine ? my.keys(p) : keysOf(p)).filter(s => mine || !rows.isGone(s)), some = l.slice(0, shown), about = words(p.about, 300).trim(), goes = l.filter(s => !s.link || rows.playable(s)).length, face = l.find(s => { const x = rows.read(s); return x && app.coverOf(x); });
       app.repaint($("#plHead"), `<span class="pl-cover">${cover(face)}</span><div class="pl-words"><h1>${esc(nameOf(p))}</h1><small>${mine ? "" : `<a href="${esc(app.profileHref(who))}">${esc(app.nameOf(who, people))}</a> · `}${many(l.length)}${mine ? p.shown ? " · On your profile" : " · Only you can see this" : ""}</small></div>${about ? `<p>${esc(about)}</p>` : ""}`);
-      app.repaint($("#plMenu"), app.moreMenu("More about this playlist", `${mine ? `<button type="button" data-pldo="edit">Edit details</button><button type="button" data-pldo="show">${p.shown ? "Take off my profile" : "Show on my profile"}</button>` : ""}${!mine || p.shown ? '<button type="button" data-pldo="link">Copy link</button>' : ""}${mine ? '<button type="button" class="danger" data-pldo="drop">Delete playlist</button>' : ""}`));
+      app.repaint($("#plMenu"), app.moreMenu("More about this playlist", `${goes ? '<button type="button" data-pldo="next">Play next</button><button type="button" data-pldo="queue">Add to queue</button>' : ""}${mine ? `<button type="button" data-pldo="edit">Edit details</button><button type="button" data-pldo="show">${p.shown ? "Take off my profile" : "Show on my profile"}</button>` : ""}${!mine || p.shown ? '<button type="button" data-pldo="link">Copy link</button>' : ""}${mine ? '<button type="button" class="danger" data-pldo="drop">Delete playlist</button>' : ""}`));
       $("#plActs").hidden = false; $("[data-alplay]").hidden = $("#plShuffle").hidden = !some.some(rows.playable); $("#plAll").hidden = l.length <= shown;
       $("#plMix").hidden = !goes || goes === l.length; $("#plMix").textContent = `Play skips ${app.tube ? "" : "the ones from Apple Music, and "}whole albums, playlists and artists. Press one to play it by itself.`;
       app.repaint(list, some.map(row).join("") || `<div class="empty">${mine ? "<b>Nothing in it yet</b><br>Press Add, or choose Add to playlist in any song's menu." : "Nothing in it yet."}</div>`);
@@ -204,11 +180,12 @@ export function setup(app, rows) {
     $("#plAll").onclick = () => { shown += PAGE; paint(); }; if (mine) $("#plAdd").onclick = () => addSongs(id);
     /* key goes in front of before, or after the last one on show */
     const put = (key, before) => { const l = my.keys(p).filter(k => k !== key), last = [...list.children].filter(r => r.dataset.key && r.dataset.key !== key).pop(), to = before ? l.indexOf(before) : last ? l.indexOf(last.dataset.key) + 1 : 0; $("#plSays").textContent = `Moved to ${to + 1} of ${l.length + 1}.`; my.move(id, key, to).catch(e => { console.error(e); app.toast(app.errText(e), true); }); };
-    if (mine) wireDrag(list, state, put);
+    if (mine) app.wireDrag(list, state, put);
     box.firstElementChild.addEventListener("click", ev => {
       const b = ev.target.closest("button"), d = b ? b.dataset : {}, shut = () => { const m = b.closest("details"); if (m) m.open = false; };
       if (d.plout) return void rows.act(b, () => my.remove(id, d.plout));
       if (d.pltop) { shut(); const r = [...list.children].find(x => x.dataset.key === d.pltop); if (r) { const to = [...list.children].find(x => x.dataset.key && x !== r); if (to && r !== list.children[0]) put(d.pltop, to.dataset.key); } return; }
+      if (d.pldo === "next" || d.pldo === "queue") { shut(); return void rows.act(b, async () => app.enqueue(await queue({ owner: who, id }, ""), d.pldo === "next")); }
       if (d.pldo === "edit") { shut(); return void named("Edit details", "Save", { name: nameOf(p), about: words(p.about, 300) }, (n, a) => my.details(id, n, a)); }
       if (d.pldo === "show") { shut(); return void rows.act(b, () => my.show(id, !p.shown)); }
       if (d.pldo === "link") { shut(); return void app.people([who]).then(m => app.copy(app.listLink(who, m, id))); }

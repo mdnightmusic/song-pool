@@ -90,8 +90,13 @@ body.sp-full-open #toast{bottom:26px}
 #spBar .sp-full-title{font-family:var(--display);font-size:23px;font-weight:700;line-height:1.25;letter-spacing:-.01em;overflow:hidden;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
 #spBar .sp-full-sub{margin-top:3px;font-size:14.5px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #spBar .sp-full-sub:empty{display:none}
-#spBar .sp-wrong{display:inline-block;margin:8px 0 0 10px;padding:6px 0;font-size:13px;vertical-align:middle}
+#spBar .sp-wrong{display:inline-block;margin:8px 0 0;padding:6px 0;font-size:13px;vertical-align:middle}
 #spBar .sp-wrong[hidden]{display:none}
+#spBar .sp-more summary{width:44px;height:44px;margin:0}
+#spBar .sp-more .on summary{color:var(--acc)}
+#spBar .sp-more .post-menu{top:46px;min-width:210px}
+#spBar .sp-more .post-menu small{display:block;margin-top:1px;color:var(--acc);font-size:12.5px}
+#spBar .sp-sleeps{margin:0;padding:8px 12px 6px;font-size:13px}
 #spBar #spRight{margin-top:8px;font-size:13px}
 #spBar #spRight input{width:100%;margin-top:4px}
 #spBar #spRight a{color:var(--mute)}
@@ -117,9 +122,13 @@ body.sp-full-open #toast{bottom:26px}
 #spBar .spq-empty,#spBar .sp-lyr-empty,#spBar .sp-fb-empty{padding:32px 12px;text-align:center;font-size:14px;line-height:1.55;color:var(--mute)}
 
 #spBar .spq-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:14px 8px 6px;font-size:13px;font-weight:700}
-#spBar .spq-head:first-child{padding-top:4px}
+#spBar .sp-queue>:first-child .spq-head{padding-top:4px} #spBar .spq-status .link{margin:-14px -8px -14px 2px;padding:14px 8px;min-height:0;font-size:12px;line-height:16px}
 #spBar .spq-status{font-size:12px;font-weight:500;color:var(--mute)}
-#spBar .spq-row{display:flex;align-items:center;gap:12px;min-height:58px;padding:6px 8px;border-radius:10px;cursor:pointer}
+#spBar .spq-row{display:flex;align-items:center;min-height:58px;padding:6px 8px;border-radius:10px;cursor:pointer}
+#spBar .spq-go{display:flex;align-items:center;gap:12px;flex:1;min-width:0;min-height:46px;border-radius:8px}
+#spBar .spq-row .pl-grip{width:34px;margin:0 4px 0 -8px} #spBar .spq-out{flex:none;display:grid;place-items:center;width:44px;height:44px;min-height:44px;margin:0 -8px 0 4px;padding:0;border:0;background:none;color:var(--mute);box-shadow:none} #spBar .spq-out svg{width:16px;height:16px}
+@media(hover:hover){#spBar .spq-out:hover{color:var(--ink)}}
+#spBar .sorting .spq-next .spq-row,#spBar .sorting.sp-queue .spq-next .spq-row{transition:transform .16s ease} #spBar .sorting .spq-row.held{position:relative;z-index:3;transition:none;background:var(--card2);box-shadow:0 10px 30px rgba(0,0,0,.55)} #spBar .sorting .spq-row:not(.held):hover{background:none}
 #spBar .spq-row:hover{background:var(--fill)}
 #spBar .spq-ico{display:flex;align-items:center;justify-content:center;flex:none;width:46px;height:46px;border-radius:7px;overflow:hidden;background:linear-gradient(145deg,#26262a,#17171a);color:#6a6a6d}
 #spBar .spq-ico img{width:100%;height:100%;object-fit:cover;display:block}
@@ -340,7 +349,7 @@ body.sp-up:not(.sp-full-open) #toast{bottom:304px}
 .al-acts button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:132px;height:44px}
 .al-acts svg{width:14px;height:14px;flex:none}
 .al-list{list-style:none;margin:0;padding:0}
-.al-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:56px;padding:4px 10px;border-bottom:1px solid var(--line);cursor:pointer}
+.al-row{display:grid;grid-template-columns:36px minmax(0,1fr) auto auto;align-items:center;gap:12px;min-height:56px;padding:4px 10px;border-bottom:1px solid var(--line);cursor:pointer}
 .al-row:hover{background:var(--fill)}
 .al-n{position:relative;display:flex;align-items:center;justify-content:center;height:36px;font-size:13.5px;color:var(--mute);font-variant-numeric:tabular-nums}
 .al-n .sp-minibtn{position:absolute;inset:0;margin:auto;width:32px;height:32px;min-width:32px;min-height:32px;opacity:0}
@@ -352,6 +361,7 @@ body.sp-up:not(.sp-full-open) #toast{bottom:304px}
 .al-t b,.al-t small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .al-t b{font-size:15px;font-weight:600}
 .al-t small{font-size:12.5px;color:var(--mute)}
+.al-row .post-more summary{width:44px;height:44px;margin:0 -8px 0 0}
 .al-len{font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
 .al-row.now .al-t b{color:var(--acc)}
 .al-row.off{cursor:default;opacity:.5}

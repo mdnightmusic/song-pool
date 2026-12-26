@@ -18,13 +18,13 @@ export const list = () => [...saved.values()].sort((a, b) => a.project.localeCom
 export const total = () => list().reduce((n, f) => n + f.size, 0);
 /* Storage only lets a browser copy files once the owner has allowed it there. Until then no Download button shows. */
 let asked = null;
-export const canSave = src => { try { if (localStorage.getItem("sp_dl") === "1") return Promise.resolve(true); } catch (_) {} return asked || (navigator.onLine ? asked = fetch(src, { headers: { Range: "bytes=0-0" } }).then(r => { if (r.ok) try { localStorage.setItem("sp_dl", "1"); } catch (_) {} return r.ok; }).catch(() => false) : Promise.resolve(false)); };
+export const canSave = src => { try { if (localStorage.getItem("sp_dl") === "1") return Promise.resolve(true); } catch (_) {} return asked || (navigator.onLine ? asked = fetch(src, { headers: { Range: "bytes=0-0" }, cache: "no-store" }).then(r => r.ok, () => false).then(ok => { if (ok) try { localStorage.setItem("sp_dl", "1"); } catch (_) {} else asked = null; return ok; }) /* a no is asked again next time, and never read from the browser's old copy */ : Promise.resolve(false)); };
 export async function save(files, step = () => {}) {
   if (!navigator.onLine) throw new Error("You're offline. Download it when you're back.");
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   let n = 0; for (const f of files) {
     step(n++, files.length); if (saved.has(f.src)) continue;
-    const r = await fetch(f.src); if (!r.ok) throw new Error(`“${f.title}” couldn't be downloaded. Try again.`);
+    const r = await fetch(f.src, { cache: "no-store" }); if (!r.ok) throw new Error(`“${f.title}” couldn't be downloaded. Try again.`);
     const blob = await r.blob(); if (total() + blob.size > LIMIT) throw new Error("Downloads are full (2 GB). Remove some in Settings.");
     const row = { src: f.src, title: f.title, pid: f.pid, project: f.project, cover: f.cover || "", size: blob.size, at: Date.now(), me, blob };
     try { await ask(store("readwrite").put(row)); } catch (e) { throw new Error(/quota/i.test(e && e.name) ? "This device is out of space." : "This browser wouldn't keep the file."); }
