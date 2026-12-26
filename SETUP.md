@@ -1,3 +1,7 @@
+# SONG POOL v32.7.0 - More private by default
+
+**Rules:** publish `firestore.rules` before the site goes live. While someone's "Show me as online" is off, their last-online time can be deleted but not saved. Storage rules are the same as before.
+
 # SONG POOL v32.6.0 - 16 and over, and our own fonts
 
 **Rules:** publish `firestore.rules` before the site goes live. A request to join now has to say the person is 16 or over. Storage rules are the same as before.
