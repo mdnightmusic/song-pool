@@ -4366,13 +4366,16 @@ let presenceTimer = null;
 function showOnlineOn() { return !myProfile || myProfile.showOnline !== false; }
 function paintPresence() {
   try {
-    if (!db || !email || !showOnlineOn()) return;
-    const now = Date.now();
-    updateDoc(doc(db, "users", email), { lastSeenMs: now, updatedAt: serverTimestamp() }).then(() => {
-      if (myProfile) myProfile.lastSeenMs = now;
+    if (!db || !email || document.hidden || !showOnlineOn()) return; /* nothing is saved from a tab nobody is looking at */
+    const now = Date.now(), me = email;
+    updateDoc(doc(db, "users", me), { lastSeenMs: now }).then(() => { if (email === me) myProfile.lastSeenMs = now; }, async err => {
+      if (err.code !== "permission-denied") return; /* refused: they switched it off on another device */
+      const p = (await getDoc(doc(db, "users", me))).data(); if (email === me && p && p.showOnline === false) myProfile.showOnline = false;
     }).catch(() => {});
   } catch (_) {}
 }
+/* With "Show me as online" off, neither time that says when they were last here stays on their profile. */
+const noLastSeen = () => ({ lastSeenMs: deleteField(), updatedAt: deleteField() });
 function startPresence() {
   if (presenceTimer) { paintPresence(); return; }
   paintPresence();
@@ -4387,7 +4390,7 @@ function startPresence() {
 }
 function isOnlineProfile(pr) {
   try {
-    const t = Number((pr && pr.lastSeenMs) || 0);
+    const t = pr && pr.showOnline !== false ? Number(pr.lastSeenMs || 0) : 0;
     return !!(t && (Date.now() - t) < PRESENCE_ONLINE_MS);
   } catch (_) { return false; }
 }
@@ -4756,6 +4759,7 @@ async function ensureProfile() {
        the rules lock them to account owners on their own doc. */
     delete writeData.handleChangeAt; delete writeData.prevHandle; delete writeData.prevHandleAt; delete writeData.manualChanges;
     ["notifyMuted", "notifyOff", "blocks", "showOnline", "unfriendEmber"].forEach(k => delete writeData[k]); /* read-only here */
+    if (existing.showOnline === false) Object.assign(writeData, noLastSeen());
     if (myPrivate) delete writeData.notifyPrefs;
     if (data.admin === (existing.admin === true)) delete writeData.admin;
     if (fresh) writeData.joinedAt = serverTimestamp(); /* v31.3.1: so For you can give new people a fair turn */
@@ -5695,7 +5699,7 @@ function openSettingsPop(at) {
       <div class="setsec">Feed</div>
       <div class="setrow"><div><div class="setrow-t">What For you has learned</div><div class="setrow-d">It picks posts from what you play, like and read. That stays on this device, and nobody else can see it.</div></div><button type="button" class="ghost" id="setFyClear">Clear</button></div>
       <div class="setsec">Messages &amp; presence</div>
-      <div class="setrow"><div><div class="setrow-t">Show me as online</div><div class="setrow-d">A green dot next to your name in the Messages tab while you're signed in. Turn it off and nobody sees you as online — your last-seen also stops updating.</div></div><span class="setlink-wrap"><button type="button" class="setlink switch${showOnlineOn() ? " on" : ""}" aria-label="Show me as online" data-setonline aria-pressed="${showOnlineOn() ? "true" : "false"}">${showOnlineOn() ? "On" : "Off"}</button></span></div>
+      <div class="setrow"><div><div class="setrow-t">Show me as online</div><div class="setrow-d">A green dot next to your name in Messages while Song Pool is open in front of you. Turn it off and nobody sees you as online, and the time you were last here is deleted.</div></div><span class="setlink-wrap"><button type="button" class="setlink switch${showOnlineOn() ? " on" : ""}" aria-label="Show me as online" data-setonline aria-pressed="${showOnlineOn() ? "true" : "false"}">${showOnlineOn() ? "On" : "Off"}</button></span></div>
       <div class="setrow"><div><div class="setrow-t">Profile opens on</div><div class="setrow-d">Which tab your profile shows first.</div></div>
         <span class="setlink-wrap">${[["posts", "Posts"], ["singles", "Singles"], ["notes", "Public notes"]].map(([k, lb]) => `<button type="button" class="setlink${sp.defaultTab === k ? " on" : ""}" data-settab="${k}" aria-pressed="${sp.defaultTab === k ? "true" : "false"}">${lb}</button>`).join("")}</span></div>
       <div class="setsec" id="setAlerts">Notifications</div>
@@ -5814,12 +5818,12 @@ function openSettingsPop(at) {
   });
   choose("data-setfont", "font", f => { pop.querySelector('[data-setnote="font"]').innerHTML = `Now <b>${esc(fontOf(f).label)}</b>`; });
   choose("data-settab", "defaultTab");
-  /* Whether others see you online. Off also stops your last-seen time updating. */
+  /* Whether others see you online. Off also deletes the time you were last here. */
   const online = pop.querySelector("[data-setonline]");
   online.onclick = async () => {
     const on = !isOn(online);
     flip(online, on); myProfile.showOnline = on;
-    try { await updateDoc(doc(db, "users", email), { showOnline: on, updatedAt: serverTimestamp() }); if (on) paintPresence(); }
+    try { await updateDoc(doc(db, "users", email), { showOnline: on, ...(on ? {} : noLastSeen()) }); if (on) paintPresence(); else delete myProfile.lastSeenMs; }
     catch (err) { flip(online, !on); myProfile.showOnline = !on; toast(errText(err), true); }
   };
   const paintPeople = async () => {
@@ -5838,8 +5842,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.6.0";
+const APP_VERSION = "v32.7.0";
 const WHATS_NEW = [
+{
+  "version": "v32.7.0 - More private by default",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>\"Show me as online\" really forgets.</b> Switch it off in Settings and the time you were last here is deleted. Nothing is saved from a tab in the background either.",
+    "<b>Portfolio players wait for you.</b> Spotify, Apple Music and SoundCloud only load once someone presses them.",
+    "<b>\"Online now\" keeps up.</b> It changes while a chat is open, and long names no longer hide the green dot."
+  ]
+},
 {
   "version": "v32.6.0 - 16 and over, and our own fonts",
   "date": "26 Dec 2026",
@@ -8229,7 +8242,7 @@ function renderFriends() {
   const paintFriends = () => {
     const el = $("#friends"); if (!el) return;
     repaint(el, myFriends.size ? [...myFriends].sort().map(em => `<div class="row" data-key="${esc(em)}">${avatarFor(em, profiles)}
-      <div class="grow"><b>${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div>
+      <div class="grow"><b class="who">${nameLink(em, profiles)}${presenceDotHTML(profiles[em] || {})}</b>${subLabel(em, profiles) ? `<small>${esc(subLabel(em, profiles))}</small>` : ""}</div>
       <a class="button" href="#/messages/${encodeURIComponent(em)}"><button class="small">Message</button></a>${moreMenu("More about " + displayLabel(em, profiles), `<a href="${esc(profileHref(em))}">View profile</a><button type="button" class="danger" data-unfriend="${esc(em)}">Unfriend</button>`)}</div>`).join("")
       : '<div class="empty">No friends yet. Search for someone and send a request.</div>');
     el.querySelectorAll("[data-unfriend]").forEach(b => b.onclick = () => { if (confirmClick(b, unfriendAsk(b.dataset.unfriend))) run(b, () => unfriend(b.dataset.unfriend)); });
@@ -9161,6 +9174,8 @@ function renderPublicProfile(rawEmail) {
 /* ---------- MESSAGES: DMs + send projects ---------- */
 function dmId(a, b) { return [a, b].sort().join("__"); }
 let chatUnsub = null; // only ONE messages subscription at a time (kills listener leaks)
+let onlineUnsub = null; /* the other person's profile, while their chat is open */
+const stopOnline = () => { if (onlineUnsub) onlineUnsub(); onlineUnsub = null; };
 /* One message. The time shows once per burst, and the day once per day. */
 function bubbleHTML(m, before, after, other) {
   const at = tsMsAny(m.createdAt), was = before ? tsMsAny(before.createdAt) : 0, next = after ? tsMsAny(after.createdAt) : 0;
@@ -9192,7 +9207,7 @@ function renderMessages(openWith = null) {
      the chat listening, or it would go on marking new messages as read with nobody there. */
   let upTo = 0; const readIt = () => { if (active && upTo && !document.hidden) markDmRead(active, upTo); };
   document.addEventListener("visibilitychange", readIt);
-  routeSubs.push(() => { document.removeEventListener("visibilitychange", readIt); if (chatUnsub) { chatUnsub(); chatUnsub = null; } clearInterval(paintChat._typingTimer); repaintChat = null; });
+  routeSubs.push(() => { document.removeEventListener("visibilitychange", readIt); if (chatUnsub) { chatUnsub(); chatUnsub = null; } stopOnline(); clearInterval(paintChat._typingTimer); repaintChat = null; });
   loadProfiles().then(m => { profiles = m; paintThreads(); if (active) paintChat(); });
   const paintThreads = () => {
     repaintThreads = paintThreads;
@@ -9212,7 +9227,7 @@ function renderMessages(openWith = null) {
       /* v30.9.28: typing bubble in the row + green online dot (presence). */
       const typingRow = !isSelfRow && typingOn(t, other);
       const sub2 = typingRow ? `<small class="typing-inline">${typingDotsHTML()} typing…</small>` : sub ? `<small>${esc(sub)}</small>` : "";
-      return `<div class="threadrow${unreadRow ? " unread" : ""}" data-key="${esc(other)}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b>${esc(title)}${verifiedTick(pr)}${aiChip(pr, other)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
+      return `<div class="threadrow${unreadRow ? " unread" : ""}" data-key="${esc(other)}"><button class="threadbtn ${other === active ? "on" : ""}" data-thread="${esc(other)}">${avatarFor(other, profiles, "sm")}<span class="grow"><b class="who"><span>${esc(title)}</span>${verifiedTick(pr)}${aiChip(pr, other)}${presenceDotHTML(pr)}</b>${sub2}</span></button>${other && dmKey(other) !== dmKey(email) ? `<a class="threadprof" href="${esc(profileHref(other))}" title="View profile">${avatarFor(other, profiles, "sm")}</a>` : ""}<button type="button" class="threaddel" data-deldm="${esc(other)}" title="Delete conversation" aria-label="Delete conversation with ${esc(title)}">&times;</button></div>`;
     }).join("") : '<div class="empty">No conversations yet.</div>');
     el.querySelectorAll("[data-thread]").forEach(b => b.onclick = () => { active = b.dataset.thread; location.hash = "#/messages/" + encodeURIComponent(active); paintThreads(); paintChat(); });
     el.querySelectorAll("[data-deldm]").forEach(b => b.onclick = ev => { ev.stopPropagation(); if (confirmClick(b, "Sure?")) deleteDmThread(b.dataset.deldm); });
@@ -9275,9 +9290,11 @@ function renderMessages(openWith = null) {
     chatFor = active;
     /* Batch 1: only projects you own or admin can be sent in DMs. */
     const otherName = displayLabel(active, profiles);
-    const isBlockedChat = isBlockedFor(myProfile, active);
+    const isBlockedChat = isBlockedFor(myProfile, active), them = active;
+    const whoHTML = () => `<b class="who">${nameLink(them, profiles)}${presenceDotHTML(profiles[them])}</b><small data-chat-presence>${esc([handleOf(them, profiles), isBlockedChat ? "blocked, so messaging is off" : isOnlineProfile(profiles[them]) ? "online now" : ""].filter(Boolean).join(" · "))}</small>`;
+    let wasOnline = isOnlineProfile(profiles[them]);
     box.innerHTML = `
-      <div class="chat-head">${avatarLink(active, profiles)}<div class="grow"><b>${nameLink(active, profiles)}${presenceDotHTML(profiles[active] || {})}</b><small data-chat-presence>${esc([handleOf(active, profiles), isBlockedChat ? "blocked, so messaging is off" : isOnlineProfile(profiles[active] || {}) ? "online now" : ""].filter(Boolean).join(" · "))}</small></div>
+      <div class="chat-head">${avatarLink(active, profiles)}<div class="grow">${whoHTML()}</div>
         ${isBlockedChat || active === EMBER_EMAIL ? "" : `<button type="button" class="call-go" data-call="voice" aria-label="Voice call" title="Voice call">${ico("call")}</button><button type="button" class="call-go" data-call="video" aria-label="Video call" title="Video call">${ico("cam")}</button>`}
         ${moreMenu("More about this chat", `<a href="${esc(profileHref(active))}">View profile</a><button type="button" class="danger" id="delChatBtn" title="Only removes it for you">Delete conversation</button>`)}</div>
       <div class="msgs" id="msgs"><div class="empty">Loading…</div></div>
@@ -9344,7 +9361,11 @@ function renderMessages(openWith = null) {
        message (their lastTypingMs expiry is local, not a Firestore event). */
     paintTypingBubble();
     if (paintChat._typingTimer) clearInterval(paintChat._typingTimer);
-    paintChat._typingTimer = setInterval(paintTypingBubble, 1500);
+    /* "Online now" follows them while the chat is open, and goes by itself once their last ping is old. */
+    const paintOnline = () => { const on = isOnlineProfile(profiles[them]), who = box.querySelector(".chat-head .grow"); if (active !== them || !who || on === wasOnline) return; wasOnline = on; who.innerHTML = whoHTML(); };
+    stopOnline();
+    if (!isBlockedChat) onlineUnsub = onSnapshot(doc(db, "users", them), s => { const d = s.data(); if (!d) return; profiles[them] = { ...profiles[them], lastSeenMs: d.lastSeenMs || 0, showOnline: d.showOnline !== false }; paintOnline(); }, () => {});
+    paintChat._typingTimer = setInterval(() => { paintTypingBubble(); paintOnline(); }, 1500);
     let typingTimer30928 = null, typingOn30928 = false;
     const pushTyping30928 = on => {
       if (on === typingOn30928) return;
@@ -9523,6 +9544,7 @@ function renderMessages(openWith = null) {
     if (active === t) {
       active = null; chatFor = null;
       if (chatUnsub) { try { chatUnsub(); } catch (_) {} chatUnsub = null; }
+      stopOnline();
       const box = $("#chatbox");
       if (box) box.innerHTML = '<div class="empty" style="padding:24px">Conversation deleted.<br>Pick another conversation on the left.</div>';
       try { history.replaceState(null, "", "#/messages"); } catch (_) {}

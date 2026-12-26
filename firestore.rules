@@ -377,6 +377,15 @@ service cloud.firestore {
         && (request.resource.data.get("admin", false) == false || isAdmin());
     }
 
+    // v32.7.0: while "Show me as online" is off, the time they were last here
+    // can be deleted or left alone, never set. A second device that hasn't
+    // heard about the switch would otherwise keep saving it.
+    function lastSeenOk() {
+      return request.resource.data.get("showOnline", true) != false
+        || request.resource.data.get("lastSeenMs", 0) == 0
+        || request.resource.data.lastSeenMs == resource.data.get("lastSeenMs", 0);
+    }
+
     match /users/{em} {
       allow get, list: if approved();
       allow create: if approved() && em == me()
@@ -393,6 +402,7 @@ service cloud.firestore {
       allow update: if approved() && em == me()
         && request.resource.data.email == me()
         && ownerTagOk()
+        && lastSeenOk()
         && handleChangeOk()
         && handleHeld(resource.data.get("handle", ""))
         && (
