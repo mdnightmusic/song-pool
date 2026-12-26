@@ -422,6 +422,22 @@ service cloud.firestore {
         allow read, write: if approved() && em == me();
       }
 
+      // v32.9.0: my library: songs I hearted or kept. Nobody else, admins
+      // included. An entry only says which song it is.
+      match /library/{sid} {
+        allow read, delete: if approved() && em == me();
+        allow create, update: if approved() && em == me()
+          && request.resource.data.keys().hasOnly(["title", "owner", "postId", "singleId", "link", "likes", "saved", "at"])
+          && request.resource.data.get("title", "") is string && request.resource.data.get("title", "").size() <= 300
+          && request.resource.data.get("owner", "") is string && request.resource.data.get("owner", "").size() <= 200
+          && request.resource.data.get("postId", "") is string && request.resource.data.get("postId", "").size() <= 200
+          && request.resource.data.get("singleId", "") is string && request.resource.data.get("singleId", "").size() <= 200
+          && request.resource.data.get("link", "") is string && request.resource.data.get("link", "").size() <= 1000
+          && request.resource.data.get("likes", []) is list && request.resource.data.get("likes", []).size() <= 100
+          && request.resource.data.get("saved", false) is bool
+          && request.resource.data.at is timestamp;
+      }
+
       // Friends: readable for the friends count. An entry needs an accepted
       // request between the two people; either one can remove it.
       match /friends/{other} {

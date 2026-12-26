@@ -1449,7 +1449,7 @@ th{font-size:12px;color:var(--dim)} td,th{border-bottom-color:var(--line)}
   #trackTable tr.open td:nth-child(n+3):not(.delcell){margin-right:-46px} #trackTable tr.open{padding-bottom:18px} #trackTable tr.open td:nth-child(3){grid-column:1/-1}
   #trackTable tr.open td:nth-child(7),#trackTable tr.open td:nth-child(6),#trackTable tr.open td:nth-child(5){margin-right:0} #trackTable tr.open{padding-right:14px} #trackTable tr.open td:nth-child(n+3):not(.delcell){margin-right:0} #trackTable tr.open td:nth-child(2){padding-right:36px}
   /* one chat fills the screen, the list is its own screen */
-  .dmgrid:has(#chatF)>div:first-child,#view:has(#chatF)>h1{display:none}
+  .dmgrid:has(#chatF)>div:first-child,#view:has(#chatF)>.msg-top{display:none}
   .dmgrid:not(:has(#chatF)) .chatbox{display:none}
   .dmgrid:has(#chatF) .chatbox{height:calc(100dvh - 128px - var(--safe-t) - var(--safe-b));min-height:0;margin:0 -8px} body:has(#chatF){padding-bottom:calc(60px + var(--safe-b))}
 
@@ -1712,3 +1712,38 @@ a.ps-row:hover b,.ps-link:hover .ps-name{text-decoration:underline}
 .c-out{margin-top:10px} .c-out label{display:block;font-size:13px;color:var(--mute)} .c-out label input{display:block;width:100%;margin-top:6px} .c-out .note{margin:0}
 .bubble.has-song{width:min(420px,92%);max-width:92%} .bubble .xs{margin:0 -4px;background:none} .bubble>div+.xs{margin-top:8px}
 .bubble .xs-go,.bubble .xs-go:hover{min-height:52px;padding:4px 4px 4px 0;gap:12px} .bubble .xs-go b{font-size:15px} .bubble.me .xs-go small,.bubble.me .xs-out{color:inherit;opacity:.75} .bubble.me .xs-go i{background:#0a0a0b;color:var(--acid)}
+/* ---- Library (library.js), and the plus that adds a song to it ---- */
+.keep-ic{flex:none;display:inline-grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute);box-shadow:none} .keep-ic .ic{width:20px;height:20px} .keep-ic[aria-pressed=true]{color:var(--acid)} .keep-ic[hidden]{display:none}
+@media(hover:hover){.keep-ic:hover{background:rgba(242,242,233,.09);color:var(--ink);transform:none} .keep-ic[aria-pressed=true]:hover{color:var(--acid)}}
+.xs .keep-ic+.xs-out{margin-left:-6px} .bubble.me .xs .keep-ic{color:inherit;opacity:.75} @media(max-width:400px){.bubble .xs-go,.bubble .xs-go:hover{gap:9px} .bubble .xs .keep-ic+.xs-out{margin-left:-14px;margin-right:0} .bubble .xs-go small{font-size:12px}}
+.sp-full-meta{position:relative} #spKeep{position:absolute;right:0;top:calc(50% - 22px)} .sp-full-meta:has(#spKeep:not([hidden])){padding-right:48px}
+.songtile>.keep-ic{position:absolute;right:8px;top:8px;width:40px;height:40px;min-height:40px;background:rgba(10,10,11,.62);color:#fff} .songtile>.keep-ic[aria-pressed=true]{color:var(--acid)} .songtile>.emptycover.songcover{display:grid;place-items:center;font-size:34px}
+.lib{max-width:860px;margin:0 auto} .lib-top,.msg-top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:6px 12px} .lib-top h1,.msg-top h1{flex:1 0 auto}
+#libAdd{flex:none;display:inline-flex;align-items:center;gap:8px} #libAdd .ic,.lib-acts .ic{width:17px;height:17px}
+.lib-add{margin:14px 0 6px;padding:16px;border-radius:var(--radius);background:rgba(242,242,233,.05)} .lib-add[hidden]{display:none} .lib-add>label{display:block;font-size:13px;color:var(--mute)} .lib-add>label input{display:block;width:100%;margin-top:6px} .lib-add .hot{margin-top:14px} .lib-add .msg{margin:10px 0 0}
+.lib-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;margin:18px 0 0} .lib-bar[hidden],.lib-acts[hidden]{display:none}
+.lib-tools{display:flex;flex:1 1 380px;gap:8px;min-width:0;justify-content:flex-end} .lib-tools input{flex:1 1 150px;min-width:0;max-width:280px} .lib-tools select{flex:0 1 auto;width:auto;min-width:0;max-width:170px;text-overflow:ellipsis} .lib-tools [hidden]{display:none} #libFind::-webkit-search-cancel-button{filter:grayscale(1) brightness(1.7)}
+.lib-acts{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:18px 0 6px} .lib-acts button{display:inline-flex;align-items:center;gap:8px} .lib-acts button[hidden]{display:none} .lib-acts svg{width:15px;height:15px} .lib-acts .note{margin:0 0 0 4px}
+.lib-list{margin-top:8px} .lib-list .empty b{color:var(--ink)}
+.lib-row{display:flex;align-items:center;gap:2px;min-width:0;padding:6px 0 6px 8px;border-radius:var(--radius-sm)} .lib-row.ours{cursor:pointer}
+.lib-cover{position:relative;flex:none;width:52px;height:52px;margin-right:10px;border-radius:8px;overflow:hidden;background:var(--fill)} .lib-cover>img,.lib-cover>.emptycover{display:grid;place-items:center;width:100%;height:100%;margin:0;border:0;border-radius:0;object-fit:cover;font-size:20px}
+.lib-row.ours .emptycover{color:transparent} .lib-cover .sp-minibtn,.lib-cover .sp-minibtn:hover{position:absolute;inset:0;width:100%;height:100%;min-height:0;border-radius:0;background:rgba(10,10,11,.38);color:#fff;transform:none} .lib-cover .sp-minibtn svg{width:18px;height:18px} .lib-cover .sp-minibtn:focus-visible{outline-offset:-3px} .lib-cover .sp-minibtn.playing{background:rgba(10,10,11,.6);color:var(--acid)}
+.lib-what{flex:1;min-width:0} .lib-what b,.lib-what small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .lib-what b{font-size:16px;font-weight:600;line-height:1.35} .lib-what small{margin-top:2px;color:var(--mute);font-family:inherit;font-size:13.5px;line-height:1.35;opacity:1} .lib-row.now .lib-what b{color:var(--acid)}
+.lib-row.gone{opacity:.7} .lib-row.gone button{flex:none;margin-left:10px}
+.lib-ic,.lib-ic:hover{flex:none;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute);box-shadow:none;transform:none} .lib-ic .ic{width:19px;height:19px} .lib-ic.on{color:var(--acid)}
+.lib-row .post-more summary{width:44px;height:44px;margin:0}
+.lib-row .xs{flex:1;margin:0;background:none} .lib-row .xs-go,.lib-row .xs-go:hover{min-height:52px;padding:0} .lib-row .xs-go{gap:12px} .lib-row .xs-go i{width:52px;height:52px;border-radius:8px;background:var(--fill);color:var(--ink)} .lib-row .xs-go b{display:block;font-weight:600;white-space:nowrap;text-overflow:ellipsis;line-height:1.35} .lib-row .xs-go small{margin-top:2px;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .lib-row .xs-out{display:none}
+.lib-row:has(.xs.on){flex-wrap:wrap;justify-content:flex-end} .lib-row .xs.on{flex:1 0 100%}
+.lib-name{flex:1;display:flex;align-items:center;gap:8px;min-width:0} .lib-name input{flex:1;min-width:0}
+.lib-more{display:block;margin:18px auto 0} .lib-more[hidden]{display:none}
+@media(hover:hover){.lib-row:hover{background:rgba(242,242,233,.05)}}
+.msg-friends{display:none}
+/* seven tabs, their numbers, the bell and a name on one line of a small window */
+@media(min-width:801px) and (max-width:1180px){.top{gap:10px} .top nav{gap:0;flex-wrap:nowrap} .top nav a{padding-left:9px;padding-right:9px} .top .pf-pill .pf-name{max-width:110px}}
+@media(min-width:801px) and (max-width:1020px){.top nav a{font-size:13px;padding-left:7px;padding-right:7px} .pf-pill{padding:4px} .pf-pill>span:not([class*="av"]),.pf-pill .pf-name,.pf-pill .pf-sub,.pf-pill .pf-chev{display:none} .navcount{margin-left:3px;padding:1px 5px}}
+@media(max-width:800px){
+  .top nav a[data-nav=friends]{display:none} .top nav a.near,.top nav a.near .ic{color:var(--ink)} .top nav a.near .ic{stroke-width:2.1}
+  .msg-friends{flex:none;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border-radius:var(--radius-sm);background:var(--fill);color:var(--ink);font-size:14px;font-weight:600;text-decoration:none} .msg-friends .ic{width:19px;height:19px} .msg-friends b{min-width:20px;padding:1px 6px;border-radius:99px;background:var(--ink);color:#0a0a0b;font-size:12px;font-weight:700;text-align:center}
+  .lib-top #libAdd{min-height:44px} .lib-bar{margin-top:10px} .lib-tools{flex:1 0 100%;flex-wrap:wrap} .lib-tools input{flex:1 0 100%;max-width:none} .lib-tools select{flex:1 1 0;max-width:none;min-height:44px} .lib-tools input,.lib-acts button,.lib-row.gone button,.lib-more{min-height:44px}
+  .lib-row{padding-left:0}
+}

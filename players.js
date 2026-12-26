@@ -45,7 +45,7 @@ export const kindOf = e => `${e.name} ${e.kind}`;
 /* For a line of plain words, like the last message in a list of chats. */
 export const plain = text => { const s = songIn(text); return s ? [s.rest, kindOf(s.e)].filter(Boolean).join(" · ") : String(text || ""); };
 
-export function setup({ esc, ico, quiet, say }) {
+export function setup({ esc, ico, quiet, say, keep }) {
   const known = new Map(); /* player address: what it is */
   const back = () => document.querySelectorAll(".xs.on").forEach(x => { x.classList.remove("on"); x.querySelector("iframe")?.remove(); });
   document.addEventListener("click", ev => {
@@ -58,10 +58,10 @@ export function setup({ esc, ico, quiet, say }) {
   document.addEventListener("play", ev => { if (!ev.target.muted) back(); }, true);
   return {
     back,
-    /* The card. Their player takes its place when it's pressed. */
-    card(e, title) {
+    /* The card. Their player takes its place when it's pressed. plus: with an Add to library button. */
+    card(e, title, plus) {
       known.set(e.src, e); const name = String(title || "").trim() || nameIn(e) || kindOf(e);
-      return `<div class="xs" data-xs="${esc(e.src)}"><button type="button" class="xs-go" aria-label="${esc(`${e.onPress ? "Play" : "Load"} ${name} from ${e.name}`)}"><i>${ico("play")}</i><span><b>${esc(name)}</b><small>${esc(`${e.onPress ? "Plays" : "Loads"} from ${e.name}`)}</small></span></button><a class="xs-out" href="${esc(e.page)}" target="_blank" rel="noopener noreferrer" aria-label="${esc("Open in " + e.name)}" title="${esc("Open in " + e.name)}">${ico("open")}</a></div>`;
+      return `<div class="xs" data-xs="${esc(e.src)}"><button type="button" class="xs-go" aria-label="${esc(`${e.onPress ? "Play" : "Load"} ${name} from ${e.name}`)}"><i>${ico("play")}</i><span><b>${esc(name)}</b><small>${esc(`${e.onPress ? "Plays" : "Loads"} from ${e.name}`)}</small></span></button>${plus ? keep(e, title) : ""}<a class="xs-out" href="${esc(e.page)}" target="_blank" rel="noopener noreferrer" aria-label="${esc("Open in " + e.name)}" title="${esc("Open in " + e.name)}">${ico("open")}</a></div>`;
     }
   };
 }

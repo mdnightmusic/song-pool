@@ -204,7 +204,7 @@ body.sp-on{padding-bottom:108px}
   #spBar .sp-full:not([data-tab=""]) .sp-full-cover{width:56px;height:56px;border-radius:8px;box-shadow:none}
   #spBar .sp-full:not([data-tab=""]) .sp-full-cover .emptycover{font-size:22px}
   #spBar .sp-full:not([data-tab=""]) .sp-full-meta{margin-top:0}
-  #spBar .sp-full:not([data-tab=""]) .sp-full-title{font-size:17px;-webkit-line-clamp:1}
+  #spBar .sp-full:not([data-tab=""]) .sp-full-title{display:block;font-size:17px;white-space:nowrap;text-overflow:ellipsis}
   #spBar .sp-full:not([data-tab=""]) .sp-panel{margin-top:10px}
   #spBar .sp-lyr-view{padding:8vh 2px 18vh}
 }
