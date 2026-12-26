@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.4.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.4.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.4.0";
-import { sleeper, lately } from "./listening.js?v=34.4.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.4.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.5.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.5.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.5.0";
+import { sleeper, lately } from "./listening.js?v=34.5.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.5.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -5613,8 +5613,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.4.0";
+const APP_VERSION = "v34.5.0";
 const WHATS_NEW = [
+{
+  "version": "v34.5.0 - BPM and key fill themselves in, and Studio joins up",
+  "date": "27 Dec 2026",
+  "items": [
+    "<b>BPM and key fill themselves in.</b> Upload a song to your project and Song Pool listens to it on your own device, then fills in the blanks. If the file&rsquo;s name says the BPM or key, that wins. It never changes what you typed.",
+    "<b>Half or double?</b> Press a song&rsquo;s BPM and both are one press away.",
+    "<b>Check the key.</b> It&rsquo;s a good guess, not a promise. Songs that sit between two keys can go either way.",
+    "<b>Song Pool Studio.</b> Make music in your browser, then send it straight into a project here. On a song&rsquo;s own page, <i>Open in Studio</i> takes it the other way so you can record over it."
+  ]
+},
 {
   "version": "v34.4.0 - Lyrics that glow, and a queue that flows",
   "date": "27 Dec 2026",
@@ -6770,11 +6780,12 @@ function route() {
   if (route.at !== undefined && route.at !== here) { pageTop(p.includes("post")); closePostPopup(); } /* an open post belongs to the page it was opened on */
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["admin", "friends", "library", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" ? "projects" : "feed";
+  const key = ["admin", "friends", "library", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => { a.classList.toggle("on", a.dataset.nav === key); a.classList.toggle("near", key === "friends" && a.dataset.nav === "messages"); }); /* near: phones reach Friends through Messages */
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "portfolio") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; part("portfolio-editor").then(m => { if (parts()[0] === "portfolio") return m.openEditor(portfolioKit()); }).catch(e => toast(errText(e), true)); return; }
+  if (p[0] === "from-studio") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; if (projectsLoaded) studioPart().then(m => { if (parts()[0] === "from-studio" && v.isConnected) routeSubs.push(m.open(v, studioKit())); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "projects") return renderHome();
@@ -6808,6 +6819,7 @@ function onProjects(mode = "full") {
     const pr = projects.find(q => q.id === p[1]);
     if (songOpen && pr && songOpen.key === p[1] + "/" + p[3] && songOpen.role === roleOf(pr)) songOpen.paint(); else route();
   }
+  else if (p[0] === "from-studio") { if ($("#view .fs")) studioPart().then(m => m.repaint()).catch(() => {}); else route(); }
   else if (p[0] === "p" && p[1]) {
     if ($("#view").dataset.pid === p[1]) {
       if (mode === "full") { const keep = pj.filter; renderProject(p[1]); pj.filter = keep; paintTracks(); }
@@ -7113,11 +7125,12 @@ const songKit = () => ({
   lyricsOf: f => (Array.isArray(f.lyrics) && f.lyrics.length ? f.lyrics.map(l => l.text).join("\n") : String(f.lyricsText || "")).trim(),
   download: (b, p, f, title) => { b._files = [dlFile(p, f, title)].filter(d => /^https:/.test(d.src)); if (off) off.button(b, b._files, dlKit()); },
   toPage: (pid, tid) => { pageSong = pid + "/" + tid; location.hash = "#/page"; },
-  addVersion: async (p, t, file) => {
+  studio: window.songPoolApp || inPhoneApp ? null : studioPart, toStudio: async (f, t) => (await studioPart()).toStudio({ src: audioSrcOf(f), title: t.t || "Song", bpm: t.bpm, k: t.k }),
+  addVersion: async (p, t, file, facts) => {
     const len = await fileSeconds(file), ready = await prepareSongFile(file, `projects/${p.id}/songs`, null);
     const ref = await addDoc(collection(db, "projects", p.id, "songs"), { ...ready, title: t.t || ready.fileName, trackId: t.id, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
     if (roleOf(p) === "owner") await updateDoc(doc(db, "projects", p.id, "tracks", t.id), { cur: ref.id, ...(len ? { len: fmt(len) } : {}), updatedBy: email, updatedAt: serverTimestamp() });
-    toast("Version added.");
+    toast("Version added."); if (roleOf(p) === "owner") songFacts(p, t.id, file, len, facts);
   },
   uploadArt: async (file, pid, el) => uploadCover(await prepareCover(file), `covers/projects/${pid}`, el),
   playhead: src => { const au = $("#spAudio"); return au && spState.src === src && isFinite(au.currentTime) ? au.currentTime : null; },
@@ -7392,12 +7405,40 @@ function fileSeconds(file) {
     a.preload = "metadata"; a.onloadedmetadata = () => done(isFinite(a.duration) ? a.duration : 0); a.onerror = () => done(0); a.src = u;
   });
 }
+/* A track's BPM and key, worked out after the upload so nobody waits for it. Only ever fills a blank: what someone typed stays. */
+let earLine = Promise.resolve(), earsBusy = 0, earsDid = [];
+function songFacts(p, tid, file, len, given) {
+  const ref = doc(db, "projects", p.id, "tracks", tid), me = email, blank = v => !String(v || "").trim(), now = async () => { const s = await getDoc(ref); return s.exists() ? s.data() : null; }; earsBusy++;
+  earLine = earLine.then(async () => {
+    let t = await now(); if (!t || (!blank(t.bpm) && !blank(t.k))) return; const h = given && given.bpm && given.k ? given : { ...await (await part("song-ears")).hear(file, len), ...(given && given.bpm ? { bpm: given.bpm } : {}), ...(given && given.k ? { k: given.k } : {}) };
+    t = await now(); if (!t || me !== email) return; const set = { ...(h.bpm && blank(t.bpm) ? { bpm: h.bpm } : {}), ...(h.k && blank(t.k) ? { k: h.k } : {}) }; if (!Object.keys(set).length) return;
+    await updateDoc(ref, { ...set, updatedBy: email, updatedAt: serverTimestamp() }); if (!given && !h.named) earsDid.push({ ref, set, t: t.t || "It" });
+  }).catch(e => console.warn("tempo and key:", e.message || e)).then(() => {
+    if (--earsBusy || !earsDid.length) return; const did = earsDid, one = did[0].set; earsDid = [];
+    toastUndo(did.length === 1 ? `${did[0].t} sounds like ${[one.bpm && one.bpm + " BPM", one.k].filter(Boolean).join(", ")}.` : `BPM and key filled in for ${did.length} songs.`, { ms: 9000, onUndo: () => Promise.all(did.map(d => updateDoc(d.ref, { ...Object.fromEntries(Object.keys(d.set).map(k => [k, ""])), updatedBy: email, updatedAt: serverTimestamp() }))).catch(e => toast(errText(e), true)) });
+  });
+}
+document.addEventListener("focusin", e => { const i = e.target; if (i && i.matches && i.matches('input[data-k="bpm"]') && !i.disabled && i.value) part("song-ears").then(m => { if (document.activeElement === i) m.halves(i); }).catch(() => {}); });
+/* What the Studio page needs from here. */
+let studioMod = null; const studioPart = () => studioMod ||= part("from-studio").catch(e => { studioMod = null; throw e; });
+const studioKit = () => ({
+  esc, run, clock: fmt, play: spIco(SP_PLAY), pause: spIco(SP_PAUSE), hush: () => { const a = $("#spAudio"); if (a && !a.paused) a.pause(); },
+  projects: () => projects.filter(p => hasEditRole(p)).map(p => ({ id: p.id, name: p.name || "Untitled", cover: safeUrl(p.coverURL || ""), note: roleOf(p) === "owner" ? "Yours" : "With " + displayLabel(p.owner) })),
+  put: async (to, file, title, facts) => {
+    needNet(); let p = projects.find(q => q.id === to);
+    if (to === "new") { const d = { name: title.slice(0, 80), owner: email, members: [email], editors: [email], admins: [], splitRules: { artist: defaultArtistFor({ owner: email }), artistPct: 50, artistFeatPct: 25, featPct: 25 }, createdAt: serverTimestamp() }, ref = await addDoc(collection(db, "projects"), d); p = { id: ref.id, ...d }; }
+    if (!p) throw new Error("That project isn't there any more.");
+    const tracks = to === "new" ? [] : (await getDocs(collection(db, "projects", p.id, "tracks"))).docs.map(d => ({ id: d.id, ...d.data() })), same = tracks.find(t => songKey(t.t) === songKey(title));
+    if (same) await songKit().addVersion(p, same, file, facts); else if (!await addSongFiles(p, [file], { tracks, facts })) throw new Error("It didn't upload. Try again.");
+    return { id: p.id, name: p.name || "Untitled" };
+  }
+});
 let songUploadBusy = false;
-async function addSongFiles(p, files) {
+async function addSongFiles(p, files, o = {}) {
   if (songUploadBusy) { toast("Hold on — the last upload is still going.", true); return; }
   songUploadBusy = true;
-  const owner = roleOf(p) === "owner", pick = pj.songPick, failed = []; let ok = 0;
-  const tracks = pj.id === p.id ? pj.tracks.slice() : [];
+  const owner = roleOf(p) === "owner", pick = o.tracks ? "all" : pj.songPick, failed = []; let ok = 0;
+  const tracks = o.tracks || (pj.id === p.id ? pj.tracks.slice() : []);
   let order = tracks.reduce((m, t) => Math.max(m, t.order || 0), 0);
   try {
     for (const f of files) {
@@ -7417,12 +7458,13 @@ async function addSongFiles(p, files) {
         }
         if (track && owner && len && !String(track.len || "").trim()) await updateDoc(doc(db, "projects", p.id, "tracks", track.id), { len: fmt(len), updatedBy: email, updatedAt: serverTimestamp() });
         await addDoc(collection(db, "projects", p.id, "songs"), { ...prepared, title: (track && track.t) || name, trackId: track ? track.id : null, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
-        ok++;
+        ok++; if (track && owner) songFacts(p, track.id, f, len, o.facts);
       } catch (e) { console.error(e); failed.push(errText(e)); }
     }
   } finally { songUploadBusy = false; }
   if (failed.length) toast(`${ok} of ${files.length} uploaded. ${failed[0]}`, true);
   else toast(ok === 1 ? "Song uploaded." : `${ok} songs uploaded.`);
+  return ok;
 }
 /* Drop MP3s anywhere on a project page. */
 const dropProject = ev => {
