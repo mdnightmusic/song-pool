@@ -65,10 +65,12 @@ export function sung(heard, quiet = 2.5) {
 /* Lines out of nothing but heard words. Every way of cutting it is weighed at once: a held or paused word, the end of a
    sentence or a capital says "new line", and so does a line getting long. A line never ends on "the" or "my" if it can help it. */
 const WEAK = new Set("a an the and but or to of in on at my your our his her their its for with from by i im ive we you is are was were that this if so than as".split(" "));
+/* Words a line often starts with. With a capital and no full stop before it, it's a new line, not a name. */
+const STARTS = new Set("got get see like been just you yeah and but when what where how why who she he they we my this that it its no not dont cant let give tell told said say if so now baby uh oh ooh keep come look know never all every too one she's he's they're we're you're could would should had have has did do was were ain't gonna gotta wanna tryna still still then there for with from all put run take make made".split(" ").map(plain));
 export function linesFrom(heard, { aim = 36, most = 58, breath = 1.4 } = {}) {
-  const ears = sung(heard).filter(h => plain(h.w)).map(h => ({ ...h, w: String(h.w).trim() })), out = [];
+  const ears = sung(heard).filter(h => plain(h.w)).map(h => ({ ...h, w: String(h.w).trim() })), out = [], small = new Set(ears.filter(h => /^\p{Ll}/u.test(h.w)).map(h => plain(h.w))); /* a word that's also there without a capital isn't a name */
   const pause = i => ears[i + 1].s - ears[i].s - .1 - Math.min(9, ears[i].w.length) * .05; /* how much longer than it needed */
-  const worth = i => { const w = ears[i].w, next = ears[i + 1].w; return Math.max(0, Math.min(1, Math.max(pause(i), (ears[i + 1].s - ears[i].e) * 1.5))) * 5 + (/[.!?]$/.test(w) ? 2.5 : /[,;:]$/.test(w) ? 1.4 : 0) + (ears[i + 1].n ? 6 : /^\p{Lu}/u.test(next) && !/^I\b/.test(next) ? 1 : 0) - (WEAK.has(plain(w)) ? 2 : 0); };
+  const worth = i => { const w = ears[i].w, next = ears[i + 1].w; return Math.max(0, Math.min(1, Math.max(pause(i), (ears[i + 1].s - ears[i].e) * 1.5))) * 5 + (/[.!?]$/.test(w) ? 2.5 : /[,;:]$/.test(w) ? 1.4 : 0) + (ears[i + 1].n ? 6 : /^\p{Lu}/u.test(next) && !/^I\b/.test(next) ? (!/[.,;:!?]$/.test(w) && (small.has(plain(next)) || STARTS.has(plain(next))) ? 5 : 1) : 0) - (WEAK.has(plain(w)) ? 2 : 0); };
   let a = 0; while (a < ears.length) { /* a real silence always ends a line, so each stretch between them is worked out on its own */
     let b = a; while (b + 1 < ears.length && ears[b + 1].s - ears[b].e < breath) b++; const n = b - a + 1, best = new Array(n + 1).fill(-Infinity), back = new Array(n + 1).fill(0); best[0] = 0;
     for (let j = 1; j <= n; j++) { let len = -1; for (let i = j - 1; i >= 0; i--) { len += ears[a + i].w.length + 1; if (len > most && i < j - 1) break; const v = best[i] - Math.abs(len - aim) ** 1.5 / 55 + (j < n ? worth(a + j - 1) : 0) - 1.5; if (v > best[j]) { best[j] = v; back[j] = i; } } }

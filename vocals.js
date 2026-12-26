@@ -51,14 +51,15 @@ export async function hear(pcm, { at, token, lang = "", say = () => {}, alive = 
 /* When each line of these lyrics starts. lines() is asked again at the end, in case they were changed meanwhile. A second listen only if the first left a lot to guess. */
 export async function timeLines(pcm, lines, opt) {
   const { syncLines } = opt.sync, secs = pcm.length / RATE, say = opt.say || (() => {}), one = await hear(pcm, { ...opt, say: (a, b) => say(a, b) }), a = syncLines(lines(), one, secs), poor = l => l.filter(x => !x.sure).length;
+  if (opt.keep) opt.keep(one, secs);
   if (!one.length || !a.length || poor(a) / a.length <= .2) return a;
   let two; try { two = await hear(await withoutBass(pcm), { ...opt, aim: 19, say: (x, y) => say(x, y, true) }); } catch (e) { if (e.message === "stopped") throw e; return a; }
-  const again = syncLines(lines(), one, secs), b = syncLines(lines(), two, secs); return poor(b) < poor(again) ? b : again;
+  const again = syncLines(lines(), one, secs), b = syncLines(lines(), two, secs); if (poor(b) >= poor(again)) return again; if (opt.keep) opt.keep(two, secs); return b;
 }
 /* The words themselves: two listens, side by side, and our server's language model settles which is likelier. */
 export async function writeLines(pcm, title, opt) {
   const { linesFrom, pairUp } = opt.sync, say = opt.say || (() => {}), total = cuts(pcm).length + cuts(pcm, RATE, { aim: 19, slack: 19 / 4 }).length; let done = 0; const step = () => say(++done, total + 1); say(0, total + 1);
-  const count = () => { let last = 0; return n => { while (last < n) { last++; step(); } }; }, one = await hear(pcm, { ...opt, say: count() }); if (!linesFrom(one).length) return [];
+  const count = () => { let last = 0; return n => { while (last < n) { last++; step(); } }; }, one = await hear(pcm, { ...opt, say: count() }); if (!linesFrom(one).length) return []; if (opt.keep) opt.keep(one, pcm.length / RATE);
   let two = []; try { two = await hear(await withoutBass(pcm), { ...opt, aim: 19, say: count() }); } catch (e) { if (e.message === "stopped") throw e; }
   const pairs = pairUp(one, two), plainly = pairs.map(p => ({ t: p.t, text: p.a || p.b, sure: p.sure && !!p.a })); if (!two.length) return plainly;
   try { const r = await (opt.fetch || ((...a) => fetch(...a)))(opt.at, { method: "POST", ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(90000) } : {}), headers: { "Content-Type": "application/json", Authorization: "Bearer " + await opt.token() }, body: JSON.stringify({ title: String(title || "").slice(0, 100), pairs: pairs.slice(0, 260).map(p => [p.a.slice(0, 200), p.b.slice(0, 200)]) }) }); if (opt.alive && !opt.alive()) throw new Error("stopped"); if (!r.ok) return plainly; const d = await r.json(); return plainly.map((p, i) => { const l = (d.lines || [])[i]; return l && typeof l.text === "string" && l.text.trim() ? { t: p.t, text: l.text.trim().slice(0, 200), sure: l.sure === true } : p; }); }
