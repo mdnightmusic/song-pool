@@ -1,1 +1,1 @@
-[{ "origin": ["https://mdnightmusic.github.io", "https://localhost", "capacitor://localhost"], "method": ["GET"], "responseHeader": ["Content-Type", "Content-Range", "Accept-Ranges"], "maxAgeSeconds": 3600 }]
+[{ "origin": ["https://songpool.app", "https://mdnightmusic.github.io", "https://localhost", "capacitor://localhost"], "method": ["GET"], "responseHeader": ["Content-Type", "Content-Range", "Accept-Ranges"], "maxAgeSeconds": 3600 }]

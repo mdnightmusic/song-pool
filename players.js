@@ -1,4 +1,4 @@
-/* Songs from Spotify, Apple Music and SoundCloud. Posts, chats and portfolios all check links and make players here.
+/* Songs from YouTube, Spotify, Apple Music and SoundCloud. Posts, chats and portfolios all check links and make players here.
    They see everyone who loads their player, so nothing of theirs is asked for until someone presses.
    Only the link and the person's own words are kept: never a cover, or details from them. */
 const cut = (v, n) => String(v ?? "").slice(0, n);
@@ -13,9 +13,16 @@ export function embedOf(v) {
     const page = "https://soundcloud.com" + u.pathname, one = /^\/[\w-]+\/[\w-]+(\/s-\w+)?\/?$/.test(u.pathname) && !LISTS.test(u.pathname); /* s-…: a private link */
     return { src: "https://w.soundcloud.com/player/?visual=false&show_teaser=false&url=" + encodeURIComponent(page), page, h: one ? 166 : 400, name: "SoundCloud", kind: one ? "song" : /\/sets\/[\w-]/.test(u.pathname) ? "playlist" : "artist", onPress: "&auto_play=true" };
   }
+  if (/^((www|m|music)\.)?youtube\.com$/.test(h) || h === "youtu.be") {
+    const v = h === "youtu.be" ? u.pathname.slice(1) : (/^\/(?:shorts|live|embed)\/([\w-]{11})$/.exec(u.pathname) || [])[1] || (u.pathname === "/watch" ? u.searchParams.get("v") : ""), l = u.pathname === "/playlist" ? u.searchParams.get("list") : "";
+    if (/^[\w-]{11}$/.test(v || "")) return video(v); if (/^[\w-]{13,60}$/.test(l || "")) return { ...TUBE, src: `https://www.youtube.com/embed/videoseries?list=${l}&${ASKS}`, page: `https://www.youtube.com/playlist?list=${l}`, kind: "playlist" };
+  }
   return null;
 }
-/* Only SoundCloud starts playing from the press that loads it (onPress). The other two want a press inside their own player. */
+/* YouTube's player has to be 200 pixels tall or more, and in sight. enablejsapi: it answers messages (deck.js). */
+const TUBE = { h: 200, name: "YouTube", onPress: "&autoplay=1" }, ASKS = "enablejsapi=1&playsinline=1&rel=0";
+export const video = id => ({ ...TUBE, src: `https://www.youtube.com/embed/${id}?${ASKS}`, page: `https://www.youtube.com/watch?v=${id}`, kind: "video" });
+/* onPress makes it play from the press that loads it. Spotify has no such thing: in the player bar, deck.js tells it to start. */
 export function frameOf(e) {
   const i = document.createElement("iframe"); i.src = e.src + (e.onPress || ""); i.title = e.name + " player"; i.height = e.h;
   i.allow = "autoplay; encrypted-media; fullscreen"; i.referrerPolicy = "strict-origin-when-cross-origin"; return i;
@@ -45,23 +52,25 @@ export const kindOf = e => `${e.name} ${e.kind}`;
 /* For a line of plain words, like the last message in a list of chats. */
 export const plain = text => { const s = songIn(text); return s ? [s.rest, kindOf(s.e)].filter(Boolean).join(" · ") : String(text || ""); };
 
-export function setup({ esc, ico, quiet, say, keep }) {
+/* home(e): where it plays from, which for a song in Apple's catalogue is YouTube. play(e, card's button): puts it in the player bar, where it keeps playing from page to page. at(address): "", "now" when it's the one in the bar, or "on" while it plays. */
+export function setup({ esc, ico, say, keep, play, at, home = e => e.name }) {
   const known = new Map(); /* player address: what it is */
-  const back = () => document.querySelectorAll(".xs.on").forEach(x => { x.classList.remove("on"); x.querySelector("iframe")?.remove(); });
   document.addEventListener("click", ev => {
     const b = ev.target.closest?.(".xs-go"), x = b && b.closest(".xs"), e = x && known.get(x.dataset.xs); if (!e) return;
-    if (!navigator.onLine) { say(`You're offline. This one plays from ${e.name}, so it needs a connection.`); return; }
-    quiet(x); back(); const i = frameOf(e); x.append(i); x.classList.add("on");
-    i.focus({ preventScroll: true }); x.scrollIntoView({ block: "nearest" });
+    if (!navigator.onLine) { say(`You're offline. This one plays from ${home(e)}, so it needs a connection.`); return; }
+    play(e, b);
   });
-  /* One thing plays at a time: anything of ours starting puts their player away. */
-  document.addEventListener("play", ev => { if (!ev.target.muted) back(); }, true);
+  /* Apple Music's player only starts from a press inside it. */
+  const does = e => home(e) === "Apple Music" ? "Load" : "Play";
   return {
-    back,
-    /* The card. Their player takes its place when it's pressed. plus: with an Add to library button. by: whose it is, in place of where it's from. */
-    card(e, title, plus, by) {
-      known.set(e.src, e); const name = String(title || "").trim() || nameIn(e) || kindOf(e);
-      return `<div class="xs" data-xs="${esc(e.src)}"><button type="button" class="xs-go" aria-label="${esc(`${e.onPress ? "Play" : "Load"} ${name} from ${e.name}`)}"><i>${ico("play")}</i><span><b>${esc(name)}</b><small>${esc(by || `${e.onPress ? "Plays" : "Loads"} from ${e.name}`)}</small></span></button>${plus ? keep(e, title) : ""}<a class="xs-out" href="${esc(e.page)}" target="_blank" rel="noopener noreferrer" aria-label="${esc("Open in " + e.name)}" title="${esc("Open in " + e.name)}">${ico("open")}</a></div>`;
+    /* The card. plus: with an Add to library button. by: whose it is, in place of where it's from. cover: a picture, which nothing may sit on top of. from: the list it's in, for what plays next. */
+    card(e, title, plus, by, cover, from) {
+      known.set(e.src, e); const name = String(title || "").trim() || nameIn(e) || kindOf(e), is = at(e.src), icon = ico(is === "on" ? "pause" : "play");
+      return `<div class="xs${is ? " now" : ""}" data-xs="${esc(e.src)}"><button type="button" class="xs-go" data-src="${esc(e.src)}" data-title="${esc(name)}"${by ? ` data-by="${esc(by)}"` : ""}${from ? ` data-from="${esc(JSON.stringify(from))}"` : ""} aria-label="${esc(`${does(e)} ${name} from ${home(e)}`)}"><i${cover ? ` class="art"><img src="${esc(cover)}" alt="" referrerpolicy="no-referrer" data-bad="nopic">` : `>${icon}`}</i><span><b>${esc(name)}</b><small>${cover ? icon : ""}${esc(by || `${does(e)}s from ${home(e)}`)}</small></span></button>${plus ? keep(e, title) : ""}<a class="xs-out" href="${esc(e.page)}" target="_blank" rel="noopener noreferrer" aria-label="${esc("Open in " + e.name)}" title="${esc("Open in " + e.name)}">${ico("open")}</a></div>`;
+    },
+    /* Shows which card is playing. */
+    paint() {
+      document.querySelectorAll(".xs").forEach(x => { const is = at(x.dataset.xs), v = x.querySelector(".xs-go svg"), n = is === "on" ? "pause" : "play"; x.classList.toggle("now", !!is); if (v && !v.classList.contains("ic-" + n)) v.outerHTML = ico(n); });
     }
   };
 }

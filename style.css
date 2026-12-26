@@ -1046,7 +1046,7 @@ body.dropping::before{content:"Drop MP3s to add them to this project";position:f
 .gate-card form label{margin-bottom:6px} .gate-card form label:not(:first-child){margin-top:14px}
 .gate-card input{width:100%}
 .gate-hint{font-size:12.5px;line-height:1.45;color:var(--mute);margin:6px 0 0} .gate-hint.bad{color:var(--cut)}
-.gate-foot{margin-top:14px} .gate-card p{overflow-wrap:anywhere}
+.gate-foot{margin-top:14px} .gate-terms{margin:-8px 0 16px} .gate-terms a{color:var(--ink);text-underline-offset:3px} .gate-legal{display:flex;justify-content:center;gap:8px;margin:14px 0 0} .gate-legal a,.setlegal a{display:inline-flex;align-items:center;min-height:44px;color:var(--mute);font-size:13px} .gate-legal a{padding:0 10px} .setlegal{display:flex;flex-wrap:wrap;gap:0 20px} .gate-legal a:hover,.setlegal a:hover{color:var(--ink)} .gate-card p{overflow-wrap:anywhere}
 .agebox{border:0;padding:0;margin:0;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.1fr) minmax(0,1.2fr);gap:6px}
 .agebox legend{padding:0;margin:0 0 5px;font-size:13px;font-weight:500;color:var(--mute);font-family:var(--mono)}
 .agebox :is(input,select){height:44px;padding-inline:10px}
@@ -1265,7 +1265,7 @@ h2,.card h2,.card h3,.note-card h3{font-size:19px;font-weight:650;letter-spacing
 
 /* header */
 .top{padding:calc(10px + var(--safe-t)) 0 10px}
-.top::before{background:rgba(10,10,11,.94);border-bottom-color:transparent}
+.top::before{background:var(--bg);border-bottom-color:transparent}
 .brand{font-family:"Space Grotesk",system-ui,sans-serif;font-size:21px}
 nav a .ic{display:none}
 nav a{color:var(--mute)} nav a.on,nav a.on:hover{background:none;color:var(--ink)}
@@ -1708,7 +1708,7 @@ a.ps-row:hover b,.ps-link:hover .ps-name{text-decoration:underline}
 .xs-go small{display:block;margin-top:3px;color:var(--mute);font-family:inherit;font-size:13px;line-height:1.35;opacity:1}
 .xs-out{flex:none;display:grid;place-items:center;width:44px;height:44px;margin-right:6px;border-radius:50%;color:var(--mute)} .xs-out .ic{width:18px;height:18px}
 @media(hover:hover){.xs:hover{background:rgba(242,242,233,.08)} .xs-out:hover{color:var(--ink)}}
-.xs.on{display:block;background:none} .xs.on>:not(iframe){display:none} .xs iframe{display:block;width:100%;border:0;border-radius:12px}
+.xs.now .xs-go b{color:var(--acc)} .bubble.me .xs.now .xs-go b{color:inherit}
 .c-out{margin-top:10px} .c-out label{display:block;font-size:13px;color:var(--mute)} .c-out label input{display:block;width:100%;margin-top:6px} .c-out .note{margin:0}
 .bubble.has-song{width:min(420px,92%);max-width:92%} .bubble .xs{margin:0 -4px;background:none} .bubble>div+.xs{margin-top:8px}
 .bubble .xs-go,.bubble .xs-go:hover{min-height:52px;padding:4px 4px 4px 0;gap:12px} .bubble .xs-go b{font-size:15px} .bubble.me .xs-go small,.bubble.me .xs-out{color:inherit;opacity:.75} .bubble.me .xs-go i{background:#0a0a0b;color:var(--acid)}
@@ -1731,9 +1731,8 @@ a.ps-row:hover b,.ps-link:hover .ps-name{text-decoration:underline}
 .lib-what{flex:1;min-width:0} .lib-what b,.lib-what small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .lib-what b{font-size:16px;font-weight:600;line-height:1.35} .lib-what small{margin-top:2px;color:var(--mute);font-family:inherit;font-size:13.5px;line-height:1.35;opacity:1} .lib-row.now .lib-what b{color:var(--acid)}
 .lib-row.gone{opacity:.7} .lib-row.gone button:not(.pl-grip){flex:none;margin-left:10px}
 .lib-ic,.lib-ic:hover{flex:none;display:grid;place-items:center;width:44px;height:44px;min-height:44px;padding:0;border:0;border-radius:50%;background:none;color:var(--mute);box-shadow:none;transform:none} .lib-ic .ic{width:19px;height:19px} .lib-ic.on{color:var(--acid)}
-.lib-row .post-more summary{width:44px;height:44px;margin:0}
+.lib-row .post-more summary,.se-acts .post-more summary{width:44px;height:44px;margin:0}
 .lib-row .xs{flex:1;margin:0;background:none} .lib-row .xs-go,.lib-row .xs-go:hover{min-height:52px;padding:0} .lib-row .xs-go{gap:12px} .lib-row .xs-go i{width:52px;height:52px;border-radius:8px;background:var(--fill);color:var(--ink)} .lib-row .xs-go b{display:block;font-weight:600;white-space:nowrap;text-overflow:ellipsis;line-height:1.35} .lib-row .xs-go small{margin-top:2px;font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .lib-row .xs-out{display:none}
-.lib-row:has(.xs.on){flex-wrap:wrap;justify-content:flex-end} .lib-row .xs.on{flex:1 0 100%}
 .lib-name{flex:1;display:flex;align-items:center;gap:8px;min-width:0} .lib-name input{flex:1;min-width:0}
 .lib .feed-scope{flex-wrap:nowrap}
 /* search */
@@ -1744,8 +1743,15 @@ a.bellbtn{text-decoration:none} .bellbtn{flex:none} .who:has(#findBtn){gap:4px} 
 .se-go{flex:1;display:flex;align-items:center;gap:12px;min-width:0;min-height:52px;color:inherit;text-decoration:none} .se-go i{flex:none;display:grid;place-items:center;width:52px;height:52px;border-radius:8px;background:var(--fill);color:var(--mute)} .se-go[href*="/artist/"] i{border-radius:50%} .se-go i .ic{width:22px;height:22px} .se-go span{flex:1;min-width:0} .se-go b,.se-go small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .se-go b{font-size:16px;font-weight:600;line-height:1.35} .se-go small{margin-top:2px;color:var(--mute);font-family:inherit;font-size:13.5px;line-height:1.35;opacity:1}
 a.lib-row.se-who{gap:12px;min-height:64px;color:inherit;text-decoration:none} .se-who .pf-avatar{flex:none;width:52px;height:52px;font-size:17px}
 .se-one{display:grid;grid-template-columns:120px minmax(0,1fr);gap:0 22px;align-items:center;margin-top:26px} .se-face{display:grid;place-items:center;width:100%;aspect-ratio:1;border-radius:12px;background:var(--fill);color:var(--mute)} .se-face .ic{width:38%;height:38%} .lib-row.se-play{margin:18px 0 6px;padding:8px;background:rgba(242,242,233,.05)} .se-play .xs-go i{background:var(--acid);color:#0a0a0b} .se-play .xs-out{display:none}
+.se-name{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;flex-wrap:wrap} .se-name+.se-head{margin-top:10px} .se-badge{flex:none;display:inline-flex;font-size:0;line-height:0;border-radius:6px} .se-badge img{display:block;height:32px;width:auto} .se-badge:not(:has(img)){font-size:14px;line-height:1.4}
+.se-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;margin-top:10px} .pl-words small.se-by{margin-top:8px;font-size:12.5px;overflow-wrap:anywhere} .se-by a,.se-credit a{color:inherit}
+.xs-go i.art,.lib-row .xs-go i.art,.se-go i.art{overflow:hidden;border-radius:4px;background:var(--fill)} .se-go[href*="/artist/"] i.art{border-radius:50%} i.art img{display:block;width:100%;height:100%;object-fit:cover} .nopic{font-style:normal;font-size:20px;color:var(--mute)} .se-go[href*="/artist/"] i.art img,.se-face.round img{object-position:50% 20%} .xs-go small .ic{display:inline-block;width:11px;height:11px;margin-right:5px;fill:currentColor;vertical-align:0}
+.se-face.art{overflow:hidden;border-radius:4px} .se-face.round{border-radius:50%} .se-face img{display:block;width:100%;height:100%;object-fit:cover} .se-face .nopic{font-size:34px}
+.se-credit{margin-top:6px;color:var(--mute);font-size:13px} .se-credit summary{display:inline-flex;align-items:center;min-height:32px;cursor:pointer;list-style:none;text-decoration:underline;text-underline-offset:3px} .se-credit summary::-webkit-details-marker{display:none} .se-credit p{margin:2px 0;overflow-wrap:anywhere}
+.se-call{display:block;max-width:420px;margin-top:14px} .se .lib-acts{margin-top:18px}
+@media(max-width:800px){.se-credit summary{min-height:44px}} @media(max-width:560px){.se .lib-bar .feed-scope{width:100%} .se .feed-scope{justify-content:space-between;gap:6px} .se .feed-scope button,.se .feed-scope button.on{font-size:clamp(13px,4.1vw,16px)}}
 #plEvery h3{margin:22px 0 4px;font-size:16px} #plWide,#plWide:hover{display:flex;align-items:center;gap:12px;width:100%;min-height:52px;margin-top:12px;padding:8px 14px;text-align:left;transform:none} #plWide .ic{flex:none;width:18px;height:18px} #plWide span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-@media(max-width:800px){.se-one{grid-template-columns:clamp(72px,24vw,110px) minmax(0,1fr);gap:0 16px;margin-top:14px} .se-one h1{font-size:24px} .se-form{margin-top:10px} .se-head .link,.se-part .small{min-height:44px} .se .lib-bar .feed-scope{width:100%}}
+@media(max-width:800px){.se-one{grid-template-columns:clamp(72px,24vw,110px) minmax(0,1fr);gap:0 16px;margin-top:14px} .se-one h1{font-size:24px} .se-form{margin-top:10px} .se-head .link,.se-part .small{min-height:44px}}
 /* playlists */
 .pl-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(158px,1fr));gap:22px 18px;margin-top:16px} .pl-tile{display:block;min-width:0;color:inherit;text-decoration:none;border-radius:var(--radius)} .pl-tile b,.pl-tile small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} .pl-tile b{margin-top:10px;font-size:15.5px;font-weight:600;line-height:1.35} .pl-tile small{margin-top:2px;color:var(--mute);font-family:inherit;font-size:13.5px;line-height:1.35;opacity:1}
 .pl-cover{display:grid;place-items:center;aspect-ratio:1;border-radius:var(--radius);overflow:hidden;background:var(--fill);color:var(--mute)} .pl-cover>img,.pl-cover>.songcover{width:100%;height:100%;margin:0;border:0;border-radius:0;object-fit:cover} .pl-cover>.ic{width:32%;height:32%;max-width:56px;stroke-width:1.4}

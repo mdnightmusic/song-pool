@@ -1,3 +1,13 @@
+# SONG POOL v34.0.0 - Full songs and a new address
+
+**Rules:** the same as v33.0.0.
+
+**Song finder:** `songs/` is a small Cloudflare Worker that finds a song's video on YouTube. Its README has the steps. Its YouTube key is typed into Cloudflare and is never in this code. `FINDER` in `app.js` and `connect-src` in `index.html` hold its address, and `ORIGINS` in `songs/wrangler.toml` holds the site's.
+
+**Address:** the site is at `songpool.app` (the `CNAME` file; keep it). After a change of address: add it to Firebase's authorised domains and to `ORIGINS`, and run the command for `storage-cors.json` again, or song downloads stay hidden.
+
+**Privacy and terms:** `legal/privacy.html` and `legal/terms.html`. Keep them true when something new is added.
+
 # SONG POOL v33.0.0 - Playlists and search
 
 **Rules:** publish `firestore.rules` before the site goes live. It adds playlists (`users/<them>/playlists`), private to their owner until they put one on their profile. Storage rules are the same as before.

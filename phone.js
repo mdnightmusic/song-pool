@@ -2,7 +2,7 @@
    a new version of the site is fetched, put beside the one in use, and switched to. If it doesn't start,
    closing and opening the app goes back to the one before. */
 import { listOf, fontsIn, versionOf, libBase, forPhone, isText, LIBS } from "./phone-files.js";
-export const SITE = "https://mdnightmusic.github.io/song-pool/";
+export const SITE = "https://songpool.app/";
 const cap = window.Capacitor, P = cap.Plugins, android = cap.getPlatform() === "android", ROOT = "NoCloud/ionic_built_snapshots";
 const mine = versionOf((document.querySelector('script[type="module"][src*="app.js"]') || {}).outerHTML || "");
 document.documentElement.classList.add("is-phone-app");

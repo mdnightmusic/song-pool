@@ -22,6 +22,8 @@ export const forget = () => { yes = false; };
 export function held(now = Date.now()) { try { const t = Number(localStorage.getItem(HOLD)); return t > now && t <= now + DAY; } catch (_) { return false; } }
 export function hold() { yes = false; try { localStorage.setItem(HOLD, String(Date.now() + DAY)); } catch (_) {} }
 
+/* Everyone who joins is asked this, so it's also where the terms are. */
+const TERMS = `<p class="gate-hint gate-terms">By joining, you agree to the <a href="legal/terms.html" target="_blank" rel="noopener">terms</a> and the <a href="legal/privacy.html" target="_blank" rel="noopener">privacy policy</a>.</p>`;
 /* The three boxes. `form` ties them to a form they sit outside of, so Enter still works. */
 export const ageBoxes = (form = "") => {
   const f = form ? ` form="${form}"` : "";
@@ -29,7 +31,7 @@ export const ageBoxes = (form = "") => {
     <input id="ageD"${f} inputmode="numeric" maxlength="2" autocomplete="bday-day" placeholder="Day" aria-label="Day">
     <select id="ageM"${f} autocomplete="bday-month" aria-label="Month"><option value="">Month</option>${MONTHS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join("")}</select>
     <input id="ageY"${f} inputmode="numeric" maxlength="4" autocomplete="bday-year" placeholder="Year" aria-label="Year">
-  </fieldset><p class="gate-hint" id="ageHint" role="status">Only used to check your age. It isn't saved.</p>`;
+  </fieldset><p class="gate-hint" id="ageHint" role="status">Only used to check your age. It isn't saved.</p>${TERMS}`;
 };
 /* Reads the boxes. True: carry on. False: it has said why, or called `young`. */
 export function answer(box, young) {

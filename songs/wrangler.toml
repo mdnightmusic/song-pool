@@ -1,0 +1,22 @@
+# The song finder on Cloudflare. The YouTube key never goes in this file: it's typed into Cloudflare's own secret settings.
+name = "songs"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true           # the app has to be able to reach it. It only answers members
+preview_urls = false
+
+[[kv_namespaces]]
+binding = "SEEN"             # what was found, kept 29 days at most, and today's counts
+id = "ee98034af02b4918b7b532f4b5698399"
+
+[vars]
+PROJECT = "song-pool"
+ORIGINS = "https://songpool.app https://mdnightmusic.github.io"
+
+[observability]
+enabled = true               # counts and errors only, never songs or people
+
+[observability.logs]
+invocation_logs = false      # no line for each visit, so nobody's internet address is kept
+
+# One secret, typed into Cloudflare by the owner and nowhere else: YOUTUBE_KEY
