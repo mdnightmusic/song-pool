@@ -1,10 +1,11 @@
 /* The library: songs someone hearted, and ones they kept. Kept in users/<me>/library, where only they can look.
    An entry says which song it is. A Song Pool song is read from its post each time, so one that's been changed or
-   deleted shows as it is now. A Spotify, Apple Music or SoundCloud one is its link and what the person called it.
+   deleted shows as it is now. A YouTube, Spotify, Apple Music or SoundCloud one is its link and what the person called it.
      { title, owner, postId, singleId, link, likes: [posts of it I hearted, or "me"], saved, at } */
 const PAGE = 40, WEEK = 7 * 864e5, MOST_LIKES = 20, QUEUE = 300;
+const PLAYS = "[data-playbtn],.xs-go"; /* what starts a song in a row: ours, and other services' */
 const SELF = "me"; /* among the likes: a heart on a song from somewhere else that nobody here has posted. Post ids are longer, so it is never one. */
-const FROM = ["Song Pool", "Spotify", "Apple Music", "SoundCloud"];
+const FROM = ["Song Pool", "YouTube", "Spotify", "Apple Music", "SoundCloud"];
 
 export function setup(app) {
   const { esc, ico } = app, all = new Map(), songs = new Map(); /* songs: an entry's post or single as it is now, null once it's gone */
@@ -74,7 +75,7 @@ export function setup(app) {
   }
 
   /* ---- what each one is ---- */
-  const theirs = s => s.link ? app.embedOf(s.link) : null, from = s => { const e = theirs(s); return e ? e.name : "Song Pool"; };
+  const theirs = s => s.link ? app.embedOf(s.link) : null, from = s => { const e = theirs(s); return e ? app.homeOf(e) : "Song Pool"; }; /* a song in Apple's catalogue plays from YouTube */
   const titleOf = s => { const e = theirs(s), n = songs.get(s.id); return (n && (n.title || n.fileName)) || s.title || (e ? app.nameIn(e) || app.kindOf(e) : "Untitled"); };
   const ownerOf = s => { const d = songs.get(s.id); return String((d && (d.authorEmail || d.ownerEmail)) || s.owner || "").toLowerCase(); }, artistOf = s => ownerOf(s) ? app.nameOf(ownerOf(s), people) : "";
   const byName = f => (a, b) => f(a).localeCompare(f(b), undefined, { sensitivity: "base", numeric: true }) || app.ms(b.at) - app.ms(a.at);
@@ -95,12 +96,12 @@ export function setup(app) {
     const late = [...new Set(ask.map(ownerOf).filter(o => o && !people[o]))]; if (late.length) { const p = await app.people(late).catch(() => ({})); people = { ...people, ...p }; got++; }
     return got > 0;
   }
-  const playable = s => !s.link && songs.get(s.id) && app.srcOf(songs.get(s.id));
+  const playable = s => s.link ? (e => !!e && app.queues(e))(theirs(s)) : songs.get(s.id) && app.srcOf(songs.get(s.id));
   /* What plays after a press in a list: the list, in the order it's in. */
   async function queueOf(entries, src) {
-    const l = entries.filter(s => !s.link), i = Math.max(0, l.findIndex(s => songs.get(s.id) && app.srcOf(songs.get(s.id)) === src)), some = l.slice(l.length > QUEUE ? i : 0).slice(0, QUEUE);
+    const l = entries.filter(s => !s.link || playable(s)), i = Math.max(0, l.findIndex(s => s.link ? theirs(s).src === src : songs.get(s.id) && app.srcOf(songs.get(s.id)) === src)), some = l.slice(l.length > QUEUE ? i : 0).slice(0, QUEUE);
     await look(some);
-    return some.filter(playable).map(s => { const d = songs.get(s.id); return { src: app.srcOf(d), title: titleOf(s), storagePath: d.storagePath || "", cover: app.coverOf(d), projectId: "", songId: "", trackId: null, label: artistOf(s), singleOwner: ownerOf(s), singleId: d.singleId || s.singleId || "", postId: s.postId || "" }; });
+    return some.filter(playable).map(s => { if (s.link) return app.outItem(theirs(s), titleOf(s)); const d = songs.get(s.id); return { src: app.srcOf(d), title: titleOf(s), storagePath: d.storagePath || "", cover: app.coverOf(d), projectId: "", songId: "", trackId: null, label: artistOf(s), singleOwner: ownerOf(s), singleId: d.singleId || s.singleId || "", postId: s.postId || "" }; });
   }
   const queue = src => queueOf(list(), src);
 
@@ -119,7 +120,7 @@ export function setup(app) {
     const e = theirs(s), title = titleOf(s), d = songs.get(s.id), post = s.postId || (s.likes || []).find(x => x !== SELF), key = esc(o.key || s.id), who = ownerOf(s), first = o.first || "";
     if (isGone(s)) return `<div class="lib-row gone" data-key="${key}">${first}<span class="lib-cover"><span class="emptycover" aria-hidden="true">♪</span></span><div class="lib-what"><b>${esc(title)}</b><small>No longer on Song Pool</small></div>${o.drop || ""}</div>`;
     const menu = app.moreMenu("More about " + title, `${post ? `<button type="button" data-libpost="${esc(post)}">Go to post</button>` : ""}${who && who !== app.me ? `<a href="${esc(app.profileHref(who))}">View profile</a>` : ""}${e ? `${o.rename || ""}${linkMenu(e)}` : ""}${o.own || ""}`);
-    if (e) return `<div class="lib-row theirs" data-key="${key}">${first}${o.named || app.card(e, title)}${o.tail || ""}${menu}</div>`;
+    if (e) return `<div class="lib-row theirs" data-key="${key}">${first}${o.named || app.card(e, title, false, "", "", o.play)}${o.tail || ""}${menu}</div>`;
     return `<div class="lib-row ours" data-key="${key}">${first}<span class="lib-cover">${app.coverHTML(d || {}, "")}${d ? app.playButton(app.srcOf(d), title, app.coverOf(d), o.play) : ""}</span><div class="lib-what"><b>${esc(title)}</b><small>${esc(artistOf(s) || " ")}</small></div>${o.tail || ""}${menu}</div>`;
   }
   const myRow = s => rowHTML(s, { play: { q: "library" }, tail: heartBtn(s), drop: `<button type="button" class="small" data-libdrop="${esc(s.id)}">Remove</button>`,
@@ -135,20 +136,20 @@ export function setup(app) {
     const p = row.querySelector("[data-playbtn]"); if (p) p.click(); return !!p;
   }
   /* A box to paste a link into. done(song) says what happened, in words. */
-  const linkForm = says => `<form class="lib-add" id="libForm" hidden><label>Paste a song's link<input type="text" id="libLink" inputmode="url" maxlength="1000" placeholder="From Spotify, Apple Music or SoundCloud" autocomplete="off" spellcheck="false"></label><div class="c-out" id="libOut" hidden></div><p class="msg bad" id="libSays" hidden></p><button class="hot">${says}</button></form>`;
+  const linkForm = says => `<form class="lib-add" id="libForm" hidden><label>Paste a song's link<input type="text" id="libLink" inputmode="url" maxlength="1000" placeholder="From YouTube, Spotify, Apple Music or SoundCloud" autocomplete="off" spellcheck="false"></label><div class="c-out" id="libOut" hidden></div><p class="msg bad" id="libSays" hidden></p><button class="hot">${says}</button></form>`;
   function wireLink($, opener, done) {
     const form = $("#libForm"), link = $("#libLink"), outside = app.wireOutside($("#libOut"), link), says = t => { $("#libSays").textContent = t; $("#libSays").hidden = !t; };
     const show = on => { form.hidden = !on; opener.setAttribute("aria-expanded", on); if (on) link.focus(); else says(""); };
     link.oninput = () => says(""); opener.onclick = () => show(form.hidden);
     form.onsubmit = ev => {
       ev.preventDefault(); const s = app.songIn(link.value);
-      if (!s) return says(app.shortHelp(link.value) || "That isn't a song link from Spotify, Apple Music or SoundCloud.");
+      if (!s) return says(app.shortHelp(link.value) || "That isn't a song link from YouTube, Spotify, Apple Music or SoundCloud.");
       act(form.querySelector(".hot"), async () => { const t = await done(app.keepLink(s.e, outside.name())); link.value = ""; outside.clear(); show(false); return t; });
     };
   }
   const act = async (b, f) => { b.disabled = true; try { const t = await f(); if (t) app.toast(t); } catch (e) { console.error(e); app.toast(app.errText(e), true); } finally { b.disabled = false; } };
   const NOTHING = {
-    all: ["Nothing here yet", "Heart a song anywhere on Song Pool and it shows up here. You can also add a song without liking it, or paste a link from Spotify, Apple Music or SoundCloud."],
+    all: ["Nothing here yet", "Heart a song anywhere on Song Pool and it shows up here. You can also add a song without liking it, or paste a link from YouTube, Spotify, Apple Music or SoundCloud."],
     liked: ["No liked songs yet", "Heart a song anywhere on Song Pool and it shows up here."],
     saved: ["Nothing saved yet", "Choose Add to library on a song, or add a link. Only you can see what you save."]
   };
@@ -183,8 +184,8 @@ export function setup(app) {
     $("#libFrom").onchange = ev => { view.from = ev.target.value; view.shown = PAGE; paint(); };
     $("#libSort").onchange = ev => { view.sort = ev.target.value; view.shown = PAGE; paint(); };
     $("#libMore").onclick = () => { view.shown += PAGE; paint(); };
-    const plays = () => [...rows.querySelectorAll("[data-playbtn]")];
-    $("[data-alplay]").onclick = () => { const on = rows.querySelector(".lib-row.now [data-playbtn]"), b = on || plays()[0]; if (b) app.play(b); };
+    const plays = () => [...rows.children].filter(r => playable(all.get(r.dataset.key) || {})).map(r => r.querySelector(PLAYS)).filter(Boolean);
+    $("[data-alplay]").onclick = () => { const on = rows.querySelector(`.lib-row.now :is(${PLAYS})`), b = on || plays()[0]; if (b) app.play(b); };
     $("#libShuffle").onclick = () => { if (plays().length) app.shuffle(plays()); };
     box.firstElementChild.addEventListener("submit", ev => {
       const f = ev.target.closest("[data-libname]"); if (!f) return; ev.preventDefault();

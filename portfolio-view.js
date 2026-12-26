@@ -1,7 +1,9 @@
 /* What a portfolio can contain, how it's made safe, and how it's drawn. The public page (portfolio/) and the
    editor's canvas both use this, so they can't differ. A portfolio is made by someone else: it is a tree of
    known parts, never HTML. Text goes in as text, and every style value has to match a list or a number here. */
-const v = new URL(import.meta.url).search, [{ webUrl, contactUrl, videoOf, ICON, PLAY, PAUSE, icon, lum }, { embedOf, frameOf }] = await Promise.all([import("./page-view.js" + v), import("./players.js" + v)]);
+const v = new URL(import.meta.url).search, [{ webUrl, contactUrl, videoOf, ICON, PLAY, PAUSE, icon, lum }, { embedOf: playerOf, frameOf }] = await Promise.all([import("./page-view.js" + v), import("./players.js" + v)]);
+/* A YouTube link belongs in a Video block here, which loads nothing until it is pressed. */
+const embedOf = url => { const e = playerOf(url); return e && e.name !== "YouTube" ? e : null; };
 export { webUrl, contactUrl, videoOf, ICON, embedOf };
 export const MAX = 300000, SIZES = [["d", "Desktop", 1280], ["t", "Tablet", 768, 991], ["m", "Phone", 390, 600]];
 /* key: [name, CSS name, weights Google has] */

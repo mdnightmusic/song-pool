@@ -131,11 +131,11 @@ export function setup(app, rows) {
     const paint = () => {
       if (!box.isConnected) return; const said = find.value.replace(/\s+/g, " ").trim(), w = said.toLowerCase().split(" ").filter(Boolean), l = have.filter(s => !rows.isGone(s) && w.every(x => `${rows.titleOf(s)} ${rows.artistOf(s)}`.toLowerCase().includes(x)));
       if (every && every.words !== said) every = null;
-      app.repaint(box, l.slice(0, 60).map(s => { const e = s.link && app.embedOf(s.link); return line(plain(s), rows.titleOf(s), e ? e.name : rows.artistOf(s)); }).join("") + (l.length > 60 ? '<p class="note" data-key="more">Search to find the rest.</p>' : "")
+      app.repaint(box, l.slice(0, 60).map(s => { const e = s.link && app.embedOf(s.link); return line(plain(s), rows.titleOf(s), e ? app.homeOf(e) : rows.artistOf(s)); }).join("") + (l.length > 60 ? '<p class="note" data-key="more">Search to find the rest.</p>' : "")
         || `<div class="empty">${w.length ? "Nothing in your library matches." : "Your library is empty. Search for a song above, or paste a link."}</div>`);
       const near = new Set(l.slice(0, 60).map(s => s.id)), part = (key, name, all, list = all.filter(x => !near.has(x.s.id))) => list.length ? `<section data-key="${key}"><h3>${name}</h3>${list.map(x => line(x.s, x.title, x.by)).join("")}</section>` : "";
-      app.repaint(far, !w.length ? "" : !every ? `<button type="button" id="plWide" data-key="wide">${ico("search")}<span>Search everywhere for “${esc(said)}”</span></button><p class="note" data-key="note">Looks on Song Pool and Apple Music. Apple sees what you search for.</p>` : !every.got ? '<div class="empty" data-key="wait">Searching…</div>'
-        : part("ours", "On Song Pool", every.got.ours) + part("theirs", "On Apple Music", every.got.theirs) + (every.got.says ? `<div class="empty" data-key="says">${esc(every.got.says)}</div>` : every.got.ours.length || every.got.theirs.length ? "" : `<div class="empty" data-key="none">Nothing found for “${esc(said)}”.</div>`));
+      app.repaint(far, !w.length ? "" : !every ? `<button type="button" id="plWide" data-key="wide">${ico("search")}<span>Search everywhere for “${esc(said)}”</span></button><p class="note" data-key="note">Looks on Song Pool, then in Apple Music's catalogue. Apple sees what you search for.</p>` : !every.got ? '<div class="empty" data-key="wait">Searching…</div>'
+        : part("ours", "On Song Pool", every.got.ours) + part("theirs", every.got.name || "All music", every.got.theirs) + (every.got.says ? `<div class="empty" data-key="says">${esc(every.got.says)}</div>` : every.got.ours.length || every.got.theirs.length ? "" : `<div class="empty" data-key="none">Nothing found for “${esc(said)}”.</div>`));
       rows.look(l.slice(0, 60).map(s => ({ owner: s.owner, link: "-" }))).then(more => { if (more) paint(); });
     };
     const wide = async () => {
@@ -152,7 +152,7 @@ export function setup(app, rows) {
 
   /* ---- dragging: a finger, a mouse or the arrow keys. drop(key, before) puts it in front of another, or last. ---- */
   function wireDrag(list, state, drop) {
-    const all = () => [...list.children].filter(r => r.dataset.key), slide = (row, before) => { try { list.moveBefore(row, before); } catch (_) { list.insertBefore(row, before); } }; /* only the dragged one moves, so another service's player beside it keeps playing */
+    const all = () => [...list.children].filter(r => r.dataset.key), slide = (row, before) => { try { list.moveBefore(row, before); } catch (_) { list.insertBefore(row, before); } }; /* only the dragged one moves */
     let d = null, frame = 0;
     const shift = () => {
       const by = d.y - d.from + scrollY - d.top, mid = d.tops[d.i] + d.high[d.i] / 2 + by; d.row.style.transform = `translateY(${by}px)`;
@@ -191,16 +191,16 @@ export function setup(app, rows) {
       if (!list.isConnected || state.busy) return;
       if (mine) p = my.mine.get(id) || null;
       if (!p) { $("#plActs").hidden = true; const wait = mine ? my.waiting() && navigator.onLine : !gone; app.repaint($("#plHead"), ""); return app.repaint(list, `<div class="empty">${wait ? "Loading…" : `<b>${esc(gone || my.failed() || "That playlist isn't there any more.")}</b><br><a href="${mine ? "#/library/playlists" : esc(app.profileHref(who))}">${mine ? "Go to your playlists" : "Go to their profile"}</a>`}</div>`); }
-      const l = songsOf(p, mine ? my.keys(p) : keysOf(p)).filter(s => mine || !rows.isGone(s)), some = l.slice(0, shown), about = words(p.about, 300).trim(), ours = l.filter(s => !s.link).length, face = l.find(s => { const x = rows.read(s); return x && app.coverOf(x); });
+      const l = songsOf(p, mine ? my.keys(p) : keysOf(p)).filter(s => mine || !rows.isGone(s)), some = l.slice(0, shown), about = words(p.about, 300).trim(), goes = l.filter(s => !s.link || rows.playable(s)).length, face = l.find(s => { const x = rows.read(s); return x && app.coverOf(x); });
       app.repaint($("#plHead"), `<span class="pl-cover">${cover(face)}</span><div class="pl-words"><h1>${esc(nameOf(p))}</h1><small>${mine ? "" : `<a href="${esc(app.profileHref(who))}">${esc(app.nameOf(who, people))}</a> · `}${many(l.length)}${mine ? p.shown ? " · On your profile" : " · Only you can see this" : ""}</small></div>${about ? `<p>${esc(about)}</p>` : ""}`);
       app.repaint($("#plMenu"), app.moreMenu("More about this playlist", `${mine ? `<button type="button" data-pldo="edit">Edit details</button><button type="button" data-pldo="show">${p.shown ? "Take off my profile" : "Show on my profile"}</button>` : ""}${!mine || p.shown ? '<button type="button" data-pldo="link">Copy link</button>' : ""}${mine ? '<button type="button" class="danger" data-pldo="drop">Delete playlist</button>' : ""}`));
       $("#plActs").hidden = false; $("[data-alplay]").hidden = $("#plShuffle").hidden = !some.some(rows.playable); $("#plAll").hidden = l.length <= shown;
-      $("#plMix").hidden = !ours || ours === l.length; $("#plMix").textContent = "Play goes through the Song Pool songs. The others play from their own card.";
+      $("#plMix").hidden = !goes || goes === l.length; $("#plMix").textContent = `Play skips ${app.tube ? "" : "the ones from Apple Music, and "}whole albums, playlists and artists. Press one to play it by itself.`;
       app.repaint(list, some.map(row).join("") || `<div class="empty">${mine ? "<b>Nothing in it yet</b><br>Press Add, or choose Add to playlist in any song's menu." : "Nothing in it yet."}</div>`);
       app.wirePlayer(list); rows.look(some).then(more => { if (more) paint(); });
     }
-    const plays = () => [...list.querySelectorAll("[data-playbtn]")];
-    $("[data-alplay]").onclick = () => { const b = list.querySelector(".lib-row.now [data-playbtn]") || plays()[0]; if (b) app.play(b); }; $("#plShuffle").onclick = () => { if (plays().length) app.shuffle(plays()); };
+    const plays = () => { const keys = new Set(songsOf(p, mine ? my.keys(p) : keysOf(p)).filter(rows.playable).map(s => s.key)); return [...list.children].filter(r => keys.has(r.dataset.key)).map(r => r.querySelector("[data-playbtn],.xs-go")).filter(Boolean); };
+    $("[data-alplay]").onclick = () => { const b = list.querySelector(".lib-row.now :is([data-playbtn],.xs-go)") || plays()[0]; if (b) app.play(b); }; $("#plShuffle").onclick = () => { if (plays().length) app.shuffle(plays()); };
     $("#plAll").onclick = () => { shown += PAGE; paint(); }; if (mine) $("#plAdd").onclick = () => addSongs(id);
     /* key goes in front of before, or after the last one on show */
     const put = (key, before) => { const l = my.keys(p).filter(k => k !== key), last = [...list.children].filter(r => r.dataset.key && r.dataset.key !== key).pop(), to = before ? l.indexOf(before) : last ? l.indexOf(last.dataset.key) + 1 : 0; $("#plSays").textContent = `Moved to ${to + 1} of ${l.length + 1}.`; my.move(id, key, to).catch(e => { console.error(e); app.toast(app.errText(e), true); }); };

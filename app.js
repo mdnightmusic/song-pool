@@ -24,7 +24,8 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, plain, setup as setupPlayers } from "./players.js?v=33.0.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.0.0"; /* their songs, in our player */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.0.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -70,10 +71,15 @@ const VERSION = new URL(import.meta.url).search;
 /* A piece of the app, loaded when it's needed. One failed download (a bad moment, or an update going out) gets a second try. */
 const part = name => import(`./${name}.js${VERSION}`).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => import(`./${name}.js${VERSION}&again`)));
 const $ = (sel, rootEl = document) => rootEl.querySelector(sel);
-/* Songs from Spotify, Apple Music and SoundCloud, in posts and chats. */
-const players = setupPlayers({ esc: s => esc(s), ico: n => ico(n), say: t => toast(t, true), keep: (e, title) => keepBtn(keepLink(e, title), true), quiet: x => { quietOurs(); const c = x.closest("[data-post]"), p = c && postRefs.get(c.dataset.post); if (p) learn("open", p); } });
+/* The song finder's address (songs/). Empty: songs from Apple's catalogue play in Apple's own player. */
+const FINDER = "https://songs.mdnightmusic.workers.dev";
+/* Songs from YouTube, Spotify, Apple Music and SoundCloud, in posts and chats. */
+const players = setupPlayers({ esc: s => esc(s), ico: n => ico(n), say: t => toast(t, true), keep: (e, title) => keepBtn(keepLink(e, title), true), at: src => spState.src !== src ? "" : spAu().paused ? "now" : "on", home: e => homeOf(e),
+  play: (e, b) => { const c = b.closest("[data-post]"), p = c && postRefs.get(c.dataset.post); if (p) learn("open", p); spPress(b, e); } });
 /* Stops whatever Song Pool itself is playing. */
-function quietOurs() { document.querySelectorAll("audio,video").forEach(a => { if (!a.paused && !a.srcObject && !a.muted) a.pause(); }); if ($("#spAudio")) paintSpBar(); }
+function quietOurs() { document.querySelectorAll("audio,video").forEach(a => { if (!a.paused && !a.srcObject && !a.muted) a.pause(); }); if (theirs) theirs.pause(); if ($("#spAudio")) paintSpBar(); }
+/* A voice note or a video starting pauses another service's song. Our own songs never play at the same time as one: spLoadItem sees to that. */
+document.addEventListener("play", ev => { if (!ev.target.muted && !ev.target.srcObject && ev.target.id !== "spAudio" && theirs) theirs.pause(); }, true);
 /* Pictures that don't load, and links inside things you can press. Done here so the page's HTML never carries code:
    the policy in index.html refuses any that does. */
 document.addEventListener("error", e => {
@@ -142,7 +148,7 @@ const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 
   shield: "M12 3.500l7.500 3V12c0 4.500-3 7.500-7.500 9-4.500-1.500-7.500-4.500-7.500-9V6.500z",
   spark: "M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z",
   library: "M4.5 4v16M9 4v16M13.5 4.500l5.500 15", plus: "M12 5v14M5 12h14", list: "M4 6.500h11M4 12h11M4 17.500h6M18.500 17.500V7l2.500 1.500M13.500 17.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0 -5 0", grip: "M5 9h14M5 15h14",
-  play: "M8 5.5v13l11-6.5z", open: "M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10",
+  play: "M8 5.5v13l11-6.5z", pause: "M7 5h3.6v14H7zM13.4 5H17v14h-3.6z", open: "M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10",
   out: "M14 4.500H5.500v15H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500",
   mail: "M3.500 5.500h17v13h-17zM4 6.500l8 6.500 8-6.500",
   at: "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M16 8v5a2.500 2.500 0 0 0 4.500 1.500V12a8.500 8.500 0 1 0-3.500 6.900",
@@ -204,7 +210,6 @@ function patchKids(el, next) {
 function patchNode(a, b) {
   if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
   if (a.dataset.arm) return; /* it's asking "Sure?" */
-  if (a.dataset.xs && a.dataset.xs === b.dataset.xs) return; /* a Spotify, Apple Music or SoundCloud player keeps playing */
   if (a.dataset.busy) return a.replaceWith(b); /* what it was doing is done, or will finish on its own */
   for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
   for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !/^(open|data-up|data-side)$/.test(name)) a.removeAttribute(name);
@@ -865,7 +870,20 @@ const coverOf = d => (d && safeUrl(d.coverURL)) || "";
    them exactly like project tracks). Volume persists per
    browser (localStorage sp_volume) so it survives reloads. */
 let spState = { src: "", title: "", lastSrc: "", lastTitle: "", playing: false };
+let spNow = null;        // the item in the bar. out: what it is on another service
 let spSinglesShelf = []; // owner's singles, newest first when a single plays (v30.9.2)
+/* What's making the sound: our own <audio>, or another service's player (deck.js), which answers to the same names. */
+let theirs = null;
+/* Where a song plays from. Spotify's rules don't let its songs run into anyone else's by themselves, so a queue plays on
+   through songs from one place. The first from another place is lined up in the bar and waits for a press. */
+const homeOf = e => finds(e) ? "YouTube" : e.name, spHome = it => !it || !it.out ? "Song Pool" : (spVia.get(it.src) || { name: homeOf(it.out) }).name;
+/* A song in Apple's catalogue plays from its video on YouTube, which finder.js looks up when it's played. */
+const spVia = new Map(), spPoor = new Set(); /* a song's address: the player it was found in. poor: only till it's pressed again */
+const finds = e => !!FINDER && e.name === "Apple Music" && e.kind === "song", plays = e => finds(e) || queues(e);
+const appleSong = async (id, page) => { const m = await part("search"), at = ((/^\/([a-z]{2})\//i.exec(new URL(page).pathname) || [])[1] || "us").toUpperCase(); return (appleSong[at] || (appleSong[at] = m.apple({ country: at }))).single(id); };
+let finderUp = null;
+const finding = () => finderUp || (finderUp = part("finder").then(m => m.finder({ at: FINDER, token: () => auth.currentUser.getIdToken(), single: appleSong, kept: { get: () => { try { return JSON.parse(localStorage.getItem("sp_video_" + email)) || []; } catch (_) { return []; } }, set: l => { try { localStorage.setItem("sp_video_" + email, JSON.stringify(l)); } catch (_) { /* this visit only */ } } } })).catch(e => { finderUp = null; throw e; }));
+const spAu = () => { const bar = $("#spBar"); return theirs && spNow && spNow.out ? theirs : bar && bar.querySelector("#spAudio"); };
 let spQueue = [];        // [{src,title,cover,projectId,songId,trackId,label,singleOwner,singleId,postId}]
 let spIndex = -1;        // index into spQueue of the loaded item
 let spRepeat = "off";    // "off" | "all" | "one"
@@ -907,7 +925,7 @@ function spVolStored() {
 }
 function spVolSave(v) { try { localStorage.setItem("sp_volume", String(Math.round(v * 100) / 100)); } catch (_) {} }
 function spSetVolume(v) {
-  const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
+  const bar = $("#spBar"); const au = spAu();
   const vol = Math.max(0, Math.min(1, Number(v) || 0));
   spVolSave(vol);
   if (au) { au.volume = vol; if (vol > 0) au.muted = false; }
@@ -916,7 +934,7 @@ function spSetVolume(v) {
 function spParseMeta(btn) {
   try {
     const el = btn ? btn.querySelector("[data-spmetajson]") : null;
-    const raw = el ? el.getAttribute("data-spmetajson") : "";
+    const raw = el ? el.getAttribute("data-spmetajson") : (btn && btn.dataset.from) || "";
     if (raw) return JSON.parse(raw);
   } catch (_) {}
   return null;
@@ -1017,7 +1035,7 @@ function spStep(dir) {
   spIndex = spPlayOrder[spOrderPos];
   return spQueue[spIndex];
 }
-async function spResolveItem(btn, wanted) {
+async function spResolveItem(btn, wanted, out) {
   const setQueue = (...a) => { if (wanted()) spSetQueue(...a); };
   /* v30.9.1 unified engine: one resolver for every play button. Project
      buttons queue the whole project in sorted track order from ANY start
@@ -1028,8 +1046,8 @@ async function spResolveItem(btn, wanted) {
   if (!src) return null;
   const meta = spParseMeta(btn);
   const title = (btn.dataset.title || "song");
-    const base = { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" };
-  if (feed && btn.closest && btn.closest("#feedList")) { /* v31.1.0: play on through the feed */
+    const base = out ? outItem(out, btn.dataset.title, btn.dataset.by) : { src, title, cover: btn.dataset.cover || "", projectId: "", songId: "", trackId: null, label: "", singleOwner: "", singleId: "", postId: "" };
+  if (!out && feed && btn.closest && btn.closest("#feedList")) { /* v31.1.0: play on through the feed */
     const fq = feedSongQueue(), fhit = fq.find(x => x.src === src);
     if (fhit) { setQueue(fq, src); return fhit; }
   }
@@ -1105,15 +1123,15 @@ const pressedIn = (e, what) => e.composedPath().some(x => x.matches && x.matches
    (which can mean asking the database) is worked out behind it. spAsk is the latest
    press, so a slow answer to an older one can't take over the player. */
 let spAsk = 0;
-async function spPress(b) {
+async function spPress(b, out) {
   const src = b.dataset.src; if (!src) return;
-  if (spState.src === src) return spToggle();
-  spLoadItem({ src, title: b.dataset.title || "song", cover: b.dataset.cover || "" }, true);
-  const ask = spAsk, item = await spResolveItem(b, () => ask === spAsk);
+  if (spState.src === src) return theirs && theirs.e && !works(theirs.e) ? spOpenFull(true) : spToggle();
+  spLoadItem(out ? outItem(out, b.dataset.title, b.dataset.by) : { src, title: b.dataset.title || "song", cover: b.dataset.cover || "" }, true);
+  const ask = spAsk, item = await spResolveItem(b, () => ask === spAsk, out);
   if (item && ask === spAsk) spLoadItem(item, false);
 }
 function spToggle() {
-  const bar = $("#spBar"), au = bar && bar.querySelector("#spAudio"); if (!au) return;
+  const bar = $("#spBar"), au = bar && spAu(); if (!au || bar.classList.contains("finding")) return;
   if (au.paused) { const p = au.play(); if (p) p.catch(() => paintSpBar()); } else au.pause();
   paintSpBar();
 }
@@ -1121,6 +1139,7 @@ function spToggle() {
 function spLockScreen(item, bar, au) {
   const ms = navigator.mediaSession;
   if (!ms || typeof MediaMetadata === "undefined") return;
+  if (item.out) { /* their player shows its own */ ms.metadata = null; for (const n of ["play", "pause", "previoustrack", "nexttrack", "seekto"]) try { ms.setActionHandler(n, null); } catch (_) { /* not one it has */ } return; }
   try {
     const cover = safeUrl(item.cover), proj = item.projectId ? projects.find(x => x.id === item.projectId) : null;
     const who = proj ? proj.owner : item.singleOwner, artist = who && (proj || spProfiles[who]) ? displayLabel(who, spProfiles) : item.label;
@@ -1132,21 +1151,35 @@ function spLockScreen(item, bar, au) {
   } catch (_) {}
 }
 /* The title, and the line under it: the project and track, or whose song it is. */
-let spNow = null;
 function spSubFor(it) {
   if (!it) return "";
   if (it.projectId) return it.label || "";
   const who = it.singleOwner && spProfiles[it.singleOwner] ? displayLabel(it.singleOwner, spProfiles) : "", label = it.label && it.label !== "Single" ? it.label : "";
   return who ? (label && !label.includes(who) ? who + " · " + label : who) : label;
 }
+/* A song from another service, as something the player can play. named: what it's called when it's kept. */
+const outItem = (e, title, by, named) => ({ src: e.src, out: e, title: title || kindOf(e), named: named || title || "", cover: "", projectId: "", songId: "", trackId: null, label: by && by !== kindOf(e) ? `${by} · ${homeOf(e)}` : homeOf(e), singleOwner: "", singleId: "", postId: "" });
+/* Their player sits where the cover goes, in the strip and in the full player. It's laid over that spot instead of being put
+   in it: moving a frame from one place in the page to another starts it again. */
+function spOutLook(e) {
+  const bar = $("#spBar"), on = !!e; if (!bar) return; bar.classList.toggle("out", on); bar.dataset.from = on ? e.name : ""; bar.classList.toggle("nokeys", on && !works(e)); bar.classList.toggle("many", on && !["song", "episode", "video"].includes(e.kind)); bar.classList.toggle("noloud", on && !loud(e)); bar.classList.toggle("video", on && e.name === "YouTube");
+  if (on) bar.style.setProperty("--theirs", (e.name === "Spotify" ? 352 : e.h) + "px"); document.body.classList.toggle("sp-out", on); if (on) document.body.style.setProperty("--strip", ({ Spotify: 80, SoundCloud: 116, YouTube: 200 }[e.name] || 150) + "px"); const full = bar.querySelector("#spFull"); if (on && full.dataset.tab && full.dataset.tab !== "queue") spSetTab("queue"); spPlaceOut();
+}
+function spPlaceOut() {
+  const bar = $("#spBar"), out = bar && bar.querySelector("#spOut"); if (!out || bar.hidden || !bar.classList.contains("out")) return;
+  /* A video needs 200 pixels. Where there's room it stands on the strip, so the strip can stay as low as ever (up). */
+  const big = bar.classList.contains("is-full"), up = bar.classList.contains("video") && matchMedia("(min-width:641px)").matches; bar.classList.toggle("up", up); document.body.classList.toggle("sp-up", up);
+  const b = bar.getBoundingClientRect(), at = up && !big ? { left: document.documentElement.clientWidth - 370, top: b.top - 208, width: 356, height: 200 } : bar.querySelector(big ? "#spFvCover" : "#spBarMetaTap").getBoundingClientRect(); if (!at.width) return;
+  for (const [k, v] of Object.entries({ left: at.left - b.left, top: at.top - b.top, width: at.width, height: at.height })) out.style[k] = Math.round(v) + "px";
+}
 function paintSpNames() {
   const bar = $("#spBar"), it = spNow; if (!bar || !it) return;
   const put = (s, v) => { const el = bar.querySelector(s); if (el && el.textContent !== v) el.textContent = v; };
   const p = it.projectId && projects.find(x => x.id === it.projectId);
   put("#spBarTitle", it.title || "song"); put("#spFvTitle", it.title || "song");
-  const k = bar.querySelector("#spKeep"), s = it.projectId ? null : it.postId ? { id: "p_" + it.postId, postId: it.postId } : it.singleId && it.singleOwner ? { id: "s_" + it.singleId, singleId: it.singleId } : null; /* a project's songs stay in the project */
-  k.hidden = !s; if (s) { k.dataset.keep = keepable({ ...s, title: it.title || "", owner: it.singleOwner || "" }); paintKeep(k); } const pl = bar.querySelector("#spList"); pl.hidden = !s; pl.dataset.tolist = s ? k.dataset.keep : "";
-  put("#spBarSub", spSubFor(it)); put("#spFvSub", spSubFor(it)); put("#spFvFrom", p ? p.name || "" : "Now playing");
+  const k = bar.querySelector("#spKeep"), s = it.out ? keepLink(it.out, it.named) : it.projectId ? null : it.postId ? { id: "p_" + it.postId, postId: it.postId } : it.singleId && it.singleOwner ? { id: "s_" + it.singleId, singleId: it.singleId } : null; /* a project's songs stay in the project */
+  k.hidden = !s; if (s) { k.dataset.keep = keepable(it.out ? s : { ...s, title: it.title || "", owner: it.singleOwner || "" }); paintKeep(k); } const pl = bar.querySelector("#spList"); pl.hidden = !s; pl.dataset.tolist = s ? k.dataset.keep : "";
+  put("#spBarSub", spSubFor(it)); put("#spFvSub", spSubFor(it)); spWrongShow(false); put("#spFvFrom", p ? p.name || "" : it.out ? (bar.classList.contains("finding") ? "Finding it on " : "Playing from ") + spHome(it) : "Now playing");
 }
 /* The album view plays its own running order: one file a track, nothing that was cut. */
 function spAlbumQueue(pid) {
@@ -1154,11 +1187,44 @@ function spAlbumQueue(pid) {
   const all = spProjectQueue(p, pj.tracks, pj.songs);
   return pj.album.map(a => { const it = all.find(x => x.songId === a.id); return it && { ...it, label: (p.name || "") + " · Track " + a.n }; }).filter(Boolean);
 }
+/* What an outside song is playing in. Until its video is found, the space for it. */
+const SPACE = { name: "YouTube", kind: "video", h: 200 }, spFrom = it => !it.out ? null : spVia.get(it.src) || (finds(it.out) ? SPACE : it.out);
+const NO_VIDEO = { none: "It isn't on YouTube, so this one's from Apple Music.", full: "Today's YouTube lookups are used up, so this one's from Apple Music. More tomorrow.", you: "You've looked up a lot of new songs today, so this one's from Apple Music. More tomorrow.", down: "Couldn't look it up on YouTube, so this one's from Apple Music." };
+let spLooks = 0, spSpare = [], spSkips = 0, spOnward = false, spCame = false; /* spare: other videos of the same song. onward, came: the queue got here by itself */
+async function spBring(item, start) {
+  const bar = $("#spBar"), turn = ++spLooks, e = spFrom(item); spCame = spOnward; spOnward = false; if (!spCame) spSkips = 0; bar.classList.remove("finding"); spSpare = [];
+  if (e !== SPACE) return theirs.load(e, start, item.src);
+  theirs.close(); theirs.dataset.src = item.src; bar.classList.add("finding"); const say = document.createElement("p"); say.className = "sp-finding"; say.textContent = "Finding it on YouTube…"; bar.querySelector("#spOut").replaceChildren(say);
+  let got; try { got = await (await finding()).find(item.out, item.named || item.title); } catch (_) { got = { ids: [], why: "down" }; }
+  if (turn !== spLooks || spState.src !== item.src) return; bar.classList.remove("finding");
+  if (got.ids.length) { spSpare = got.ids.slice(1); spVia.set(item.src, video(got.ids[0])); spShowVia(item, start); } else spNoVideo(item, got.why);
+}
+function spShowVia(item, start) { spOutLook(spFrom(item)); theirs.load(spFrom(item), start, item.src); theirs.volume = spVolStored(); if (start) theirs.play(); paintSpNames(); paintSpBar(); paintSpQueue(); }
+/* A queue goes on to the next. One someone pressed opens in Apple's own player. */
+function spNoVideo(item, why) {
+  if (spCame && spSkips++ < 3) { const from = spHome(item), next = spStep(1); if (next) { toast(why === "none" ? `Skipped ${item.title}. It isn't on YouTube.` : `Skipped ${item.title}. It couldn't be looked up.`); spOnward = true; spLoadItem(next, spHome(next) === from); return; } }
+  if (!finds(item.out)) return toast("YouTube doesn't let that one play here. Open it on YouTube instead.", true);
+  spVia.set(item.src, item.out); spPoor.add(item.src); toast(NO_VIDEO[why] || NO_VIDEO.down); spShowVia(item, false);
+}
+/* Wrong song? The person pastes the right video, and this device remembers it. */
+function spWrongShow(open) {
+  const bar = $("#spBar"), b = bar.querySelector("#spWrong"), had = bar.querySelector("#spRight"), it = spNow; b.hidden = !it || !it.out || !finds(it.out); b.setAttribute("aria-expanded", !!open);
+  if (!open || b.hidden) { if (had && (b.hidden || open === null || had.dataset.src !== it.src)) had.remove(); return; } if (had) return;
+  const f = document.createElement("form"); f.id = "spRight"; f.dataset.src = it.src; f.innerHTML = `<label>Paste the right video's link<input type="text" inputmode="url" maxlength="1000" placeholder="youtube.com/…" autocomplete="off" spellcheck="false"></label><p class="msg bad" role="status" hidden></p><a href="https://www.youtube.com/results?search_query=${encodeURIComponent(it.named || it.title)}" target="_blank" rel="noopener noreferrer">Find it on YouTube</a>`; b.after(f);
+  const input = f.querySelector("input"), says = f.querySelector(".msg"); input.focus({ preventScroll: true }); f.onsubmit = ev => ev.preventDefault();
+  input.oninput = async () => {
+    const e = embedOf(input.value.trim()), ok = e && e.name === "YouTube" && e.kind === "video", id = ok && new URL(e.page).searchParams.get("v"); says.hidden = ok || !input.value.trim(); says.textContent = "That isn't a link to a video on YouTube."; if (!ok || spNow !== it) return;
+    (await finding()).pick(it.out.page, id); spLooks++; spSpare = []; spVia.set(it.src, video(id)); spPoor.delete(it.src); $("#spBar").classList.remove("finding"); spShowVia(it, true); spWrongShow(null); toast("Got it. This device will play that one from now on.");
+  };
+}
+/* Its owner doesn't let that video play on other sites. */
+function spRefused() { const item = spNow; if (!item || !item.out) return; const id = spSpare.shift(); if (id) { spVia.set(item.src, video(id)); return spShowVia(item, true); } spNoVideo(item, "none"); }
 function spLoadItem(item, autoplay) {
   if (!item || !item.src) return;
   if (autoplay !== false) spAsk++;
   const bar = ensureSpBar();
-  const au = bar.querySelector("#spAudio");
+  const own = bar.querySelector("#spAudio"), au = item.out ? theirs : own; /* one or the other, never both */
+  if (!item.out) theirs.close(); else if (own.dataset.src) { own.pause(); own.dataset.src = ""; own.removeAttribute("src"); own.load(); } /* emptied, so a keyboard's play key can't start it under theirs */
   if (au.dataset.src !== item.src) { spLyrOverride = null; spSyncOn = false; spSyncIdx = -1; spTranscribeStatus = ""; }
   spLyrics = []; spLyricKey = null;
   spFeedback = []; spFeedbackKey = null;
@@ -1178,12 +1244,12 @@ function spLoadItem(item, autoplay) {
   spState.lastSrc = item.src; spState.lastTitle = item.title || "song";
   spState.src = item.src; spState.title = item.title || "song";
   spNow = item; paintSpNames();
-  const art = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">♪</span>`;
+  const art = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">${(item.out && SOCIAL_SVG[spHome(item).toLowerCase()]) || "♪"}</span>`;
   ["#spBarCover", "#spFvCover"].forEach(s => { const el = bar.querySelector(s); if (el && el._art !== art) { el._art = art; el.innerHTML = art; } });
-  bar.hidden = false;
+  bar.hidden = false; if (item.out && theirs.dataset.src !== item.src && spPoor.delete(item.src)) spVia.delete(item.src); spOutLook(spFrom(item));
   document.body.classList.add("sp-on");
   if (au.dataset.src !== item.src) {
-    au.src = (off && off.localOf(item.src)) || item.src; au.dataset.src = item.src;
+    if (item.out) spBring(item, autoplay !== false); else { au.src = (off && off.localOf(item.src)) || item.src; au.dataset.src = item.src; }
     ["#spSeek", "#spSeekFull"].forEach(sel => { const s = bar.querySelector(sel); if (s) { s.value = "0"; s.style.setProperty("--fill", "0%"); } });
   }
   au.volume = spVolStored();
@@ -1216,7 +1282,7 @@ function spPurgeQueueForSong(match) {
   const hits = spQueue.map((it, i) => sameSong(it) ? i : -1).filter(i => i >= 0);
   if (!hits.length) return;
   const wasCurrent = hits.includes(spIndex);
-  const wasPlaying = (() => { const b = $("#spBar"); const a = b && b.querySelector("#spAudio"); return !!(a && !a.paused); })();
+  const wasPlaying = (() => { const b = $("#spBar"); const a = b && spAu(); return !!(a && !a.paused); })();
   spQueue = spQueue.filter(it => !sameSong(it));
   if (!spQueue.length) { hideSpBar(true); return; }
   if (wasCurrent) {
@@ -1266,7 +1332,7 @@ function ensureSpBar() {
       <div class="sp-full-body">
         <div class="sp-now">
           <div class="sp-full-cover" id="spFvCover"><span class="emptycover">♪</span></div>
-          <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div><button type="button" class="keep-ic" id="spKeep" data-keep="" data-keepicon hidden></button><button type="button" class="keep-ic" id="spList" data-tolist="" aria-label="Add to playlist" title="Add to playlist" hidden>${ico("list")}</button></div>
+          <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div><button type="button" class="keep-ic" id="spKeep" data-keep="" data-keepicon hidden></button><button type="button" class="keep-ic" id="spList" data-tolist="" aria-label="Add to playlist" title="Add to playlist" hidden>${ico("list")}</button><button type="button" class="link sp-wrong" id="spWrong" aria-expanded="false" aria-controls="spRight" hidden>Wrong song?</button></div>
           <div class="sp-seekrow">${seek("spSeekFull", "spPinsFull")}<div class="sp-times"><span class="sp-time" id="spTimeFull">0:00</span><span class="sp-time" id="spDurFull">0:00</span></div></div>
           <div class="sp-full-transport">${btn("spShuffleBtn", "sp-mode", "Shuffle", SP_SHUFFLE, ' aria-pressed="false"')}${btn("spPrevFull", "sp-navbig", "Previous track", SP_PREV)}${btn("spPlayFull", "sp-playbig", "Play", SP_PLAY)}${btn("spNextFull", "sp-navbig", "Next track", SP_NEXT)}${btn("spRepeatBtn", "sp-mode", "Repeat off", SP_REPEAT)}</div>
           <div class="sp-volrow">${btn("spMuteFull", "sp-mute", "Mute", SP_VOL)}<input type="range" class="sp-vol sp-volfull" id="spVolFull" min="0" max="100" value="85" step="1" aria-label="Volume"></div>
@@ -1279,6 +1345,7 @@ function ensureSpBar() {
         </div>
       </div>
     </div>
+    <div class="sp-out" id="spOut"></div>
     <audio id="spAudio" preload="metadata"></audio>`;
   document.body.appendChild(bar);
   wireSpBar(bar);
@@ -1293,8 +1360,8 @@ function spOpenFull(open) {
   bar.classList.toggle("is-full", want);
   document.body.classList.toggle("sp-full-open", want);
   spHidePinPops(bar);
-  if (!want) return;
-  spSetTab(full.dataset.tab || (spWide() ? "queue" : ""));
+  if (!want) return spPlaceOut();
+  spSetTab(full.dataset.tab || (spWide() ? "queue" : "")); spPlaceOut();
   paintSpBar(); paintSpQueue(); paintSpLyrics(); paintSpFeedback(); spShowCurrent();
 }
 window.addEventListener("resize", () => { const full = $("#spFull"); if (full && !full.hidden && !full.dataset.tab && spWide()) spSetTab("queue"); });
@@ -1319,7 +1386,7 @@ document.addEventListener("keydown", spLiveSyncEnterKeydown, { capture: true });
 function spSpacePlayPause(ev) {
   if (ev.key !== " " && ev.code !== "Space") return;
   const bar = $("#spBar"); if (!bar || bar.hidden) return;
-  const au = bar.querySelector("#spAudio"); if (!au || !au.src) return;
+  const au = spAu(); if (!au || !au.src) return;
   const el = ev.target;
   const tag = (el && el.tagName) || "";
   if (tag === "INPUT" || tag === "TEXTAREA" || (el && el.isContentEditable)) return;
@@ -1333,12 +1400,12 @@ function spSetTab(tab) {
   full.dataset.tab = tab; /* "" is the big cover, on phones */
   bar.querySelectorAll("[data-sptab]").forEach(b => { const on = b.dataset.sptab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
   [["queue", "#spQueue"], ["lyrics", "#spLyrics"], ["feedback", "#spFeedback"]].forEach(([k, s]) => { bar.querySelector(s).hidden = k !== tab; });
-  if (tab === "queue") { paintSpQueue(); spShowCurrent(); }
+  spPlaceOut(); if (tab === "queue") { paintSpQueue(); spShowCurrent(); }
   if (tab === "lyrics") paintSpLyrics();
   if (tab === "feedback") { paintSpFeedback(); paintSpBar(); } /* pins repaint in the author's colour */
 }
 function spPinKey() {
-  const bar0 = $("#spBar"); const au0 = bar0 ? bar0.querySelector("#spAudio") : null;
+  const bar0 = $("#spBar"); const au0 = bar0 && spAu();
   const dur0 = au0 && isFinite(au0.duration) ? Math.round(au0.duration) : 0;
     const bucket = dur0 ? Math.round(dur0 / 5) : 0; /* v30.9.2: duration settles within a few seconds — repaint once it buckets up so pins land at true positions */
   return bucket + "|" + (spFeedback || []).map(f => f.id).join(",");
@@ -1349,7 +1416,7 @@ function spHidePinPops(bar) {
 function spShowPinPop(bar, wrap, f) {
   const pop = wrap ? wrap.querySelector(".sp-pin-pop") : null;
   if (!pop || !f) return;
-  const au = bar.querySelector("#spAudio");
+  const au = spAu();
   const p = spLyricProject();
     const canDel = spMediaDeleteAuth(f); /* v30.9.2: author or parent owner (project owner / single owner) */
   pop.innerHTML = `<div class="sp-pin-pop-time">${esc(fmtClock(Number(f.at) || 0))}</div><div class="sp-pin-pop-body"><div class="sp-fb-who">${esc(f.byName || f.by || "")} <span>· ${esc(fmtWhen(f.createdAt))}</span></div><div class="sp-pin-pop-text">${esc(f.text || "")}</div></div><div class="sp-pin-pop-btns"><button type="button" class="small hot" data-pinpopjump>Jump here</button>${canDel ? `<button type="button" class="small danger" data-pinpopdel>Delete</button>` : ""}</div>`;
@@ -1380,7 +1447,7 @@ function spPaintPins(bar) {
      bubble with the full note (Jump here seeks, Delete for author/owner).
      Rebuilt only when the feedback set or duration changes — paint() runs
      every timeupdate tick and must not wipe a bubble mid-hover. */
-  const au = bar.querySelector("#spAudio");
+  const au = spAu();
   const key = spPinKey();
   if (bar._pinKey === key) return;
   bar._pinKey = key;
@@ -1417,7 +1484,7 @@ function paintSpBar() {
   bar._paint();
 }
 function wireSpBar(bar) {
-  const au = bar.querySelector("#spAudio"), playBtn = bar.querySelector("#spPlay"),
+  const own = bar.querySelector("#spAudio"), au = new Proxy(own, { get: (_, k) => { const a = spAu() || own, v = a[k]; return typeof v === "function" ? v.bind(a) : v; }, set: (_, k, v) => { (spAu() || own)[k] = v; return true; } }), playBtn = bar.querySelector("#spPlay"),
     seek = bar.querySelector("#spSeek"), seekF = bar.querySelector("#spSeekFull"),
     time = bar.querySelector("#spTime"), timeF = bar.querySelector("#spTimeFull"),
     muteBtn = bar.querySelector("#spMute"), muteBtnF = bar.querySelector("#spMuteFull"),
@@ -1486,7 +1553,8 @@ function wireSpBar(bar) {
       b.setAttribute("aria-label", (on ? "Pause " : "Play ") + (b.dataset.title || "song"));
     });
     /* the album view marks the song that's on, and its big button follows */
-    document.querySelectorAll(".al-row,.lib-row").forEach(r => { const b = r.querySelector("[data-playbtn]"); r.classList.toggle("now", !!b && !!spState.src && b.dataset.src === spState.src); });
+    players.paint();
+    document.querySelectorAll(".al-row,.lib-row").forEach(r => { const b = r.querySelector("[data-playbtn],.xs-go"); r.classList.toggle("now", !!b && !!spState.src && b.dataset.src === spState.src); });
     const ap = document.querySelector("[data-alplay]");
     if (ap) { const on = !au.paused && !!document.querySelector(".al-row.now,.lib-row.now"); if (ap._on !== on) { ap._on = on; ap.innerHTML = spIco(on ? SP_PAUSE : SP_PLAY) + (on ? "Pause" : "Play"); } }
   };
@@ -1600,40 +1668,45 @@ function wireSpBar(bar) {
   /* on a phone, pressing the open list's tab again goes back to the big cover */
   bar.querySelectorAll("[data-sptab]").forEach(b => { b.onclick = () => spSetTab(!spWide() && bar.querySelector("#spFull").dataset.tab === b.dataset.sptab ? "" : b.dataset.sptab); });
   if (closeBtn) closeBtn.onclick = () => hideSpBar(true);
-  au.addEventListener("error", () => { /* say so, and let the next press try again */
-    if (!au.dataset.src || bar.hidden) return;
-    au.dataset.src = ""; spState.src = ""; spState.playing = false;
+  own.addEventListener("error", () => { /* say so, and let the next press try again */
+    if (!own.dataset.src || bar.hidden) return;
+    own.dataset.src = ""; spState.src = ""; spState.playing = false;
     toast("That song didn't load. Check your connection and try again.", true); paint();
   });
-  au.addEventListener("loadedmetadata", paint);
-  au.addEventListener("timeupdate", paint);
+  own.addEventListener("loadedmetadata", paint);
+  own.addEventListener("timeupdate", paint);
   /* Fifteen seconds in counts as listening, for For you. Once per song, until another one plays. */
   let heard = "";
-  au.addEventListener("timeupdate", () => { const it = spQueue[spIndex]; if (it && it.src !== heard && au.currentTime >= 15) { heard = it.src; if (it.singleOwner) learn("play", { kind: "song", authorEmail: it.singleOwner }); } });
-  au.addEventListener("play", paint);
-  au.addEventListener("pause", paint);
-  au.addEventListener("volumechange", paint);
-  au.addEventListener("ended", () => {
+  own.addEventListener("timeupdate", () => { const it = spQueue[spIndex]; if (it && !it.out && it.src !== heard && own.currentTime >= 15) { heard = it.src; if (it.singleOwner) learn("play", { kind: "song", authorEmail: it.singleOwner }); } });
+  own.addEventListener("play", paint);
+  own.addEventListener("pause", paint);
+  own.addEventListener("volumechange", paint);
+  const ended = () => {
     if (spRepeat === "one") { au.currentTime = 0; au.play().catch(() => {}); paint(); return; }
-    const item = spStep(1);
-    if (item) spLoadItem(item, true);
+    const from = spHome(spNow), item = spStep(1), on = item && spHome(item) === from;
+    if (item) { spOnward = true; spLoadItem(item, on); spOnward = false; if (!on) toast(`Next is from ${spHome(item)}. Press play when you're ready.`); }
     else { spState.playing = false; paint(); }
-  });
+  };
+  own.addEventListener("ended", ended);
+  bar.querySelector("#spWrong").onclick = () => spWrongShow(bar.querySelector("#spRight") ? null : true);
+  theirs = setupDeck({ box: bar.querySelector("#spOut"), make: e => frameOf({ ...e, src: e.src + ({ SoundCloud: "&show_artwork=false&buying=false&sharing=false&liking=false&download=false&show_playcount=false", YouTube: "&origin=" + encodeURIComponent(location.origin) }[e.name] || "") }), changed: paint, ended, stuck: e => toast(e.name === "YouTube" ? "If it hasn't started, press play on the video." : `Press play on ${e.name}'s player in the bar to start it.`), refused: spRefused });
+  const seen = new ResizeObserver(spPlaceOut); ["#spBarMetaTap", "#spFvCover", ".sp-full-meta", ".sp-now"].forEach(s => seen.observe(bar.querySelector(s)));
+  bar.addEventListener("scroll", spPlaceOut, true); window.addEventListener("resize", spPlaceOut);
   bar._paint = paint;
   paint();
 }
 function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
-  const au = bar.querySelector("#spAudio");
-  if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
+  const au = spAu();
+  if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } if (theirs) theirs.close(); /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
     spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spPinColorNote = ""; spHidePinPops(bar);
-  bar.hidden = true; spAsk++;
+  bar.hidden = true; spAsk++; spLooks++; bar.classList.remove("finding"); spOutLook(null);
   bar.classList.remove("is-full");
   const full = bar.querySelector("#spFull");
   if (full) full.hidden = true;
   document.body.classList.remove("sp-on");
   document.body.classList.remove("sp-full-open");
-  spState.src = ""; spState.playing = false;
+  spState.src = ""; spState.playing = false; if (spNow && spNow.out) spNow = null;
   spQueue = []; spIndex = -1; spPlayOrder = []; spOrderPos = -1;
   spLyrics = []; spLyricKey = null; spFeedback = []; spFeedbackKey = null;
   paintSpBar();
@@ -1862,7 +1935,7 @@ async function spSaveLyrics() {
 }
 function spLyricsHighlight() {
   const bar = $("#spBar"); if (!bar) return;
-  const au = bar.querySelector("#spAudio");
+  const au = spAu();
   const box = bar.querySelector("#spLyrics");
   if (!au || !box || box.hidden) return;
   const t = isFinite(au.currentTime) ? au.currentTime : 0;
@@ -2361,7 +2434,7 @@ async function spTranscribeUploadedFile(file) {
 }
 async function spTranscribeAudioFile() {
   if (spTranscribing) return;
-  const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
+  const bar = $("#spBar"); const au = spAu();
   if (!au || !au.src) { toast("Play a song first, then transcribe it.", true); return; } /* v30.9.2: works for singles too */
   const keyAtStart = spLyricKey;
   spTranscribing = true;
@@ -2449,7 +2522,7 @@ function spNextUnstamped() {
   return spLyrics.findIndex(l => typeof l.t !== "number");
 }
 function spStampAtPlayhead(idx) {
-  const bar = $("#spBar"); const au = bar ? bar.querySelector("#spAudio") : null;
+  const bar = $("#spBar"); const au = spAu();
   if (!au || !spLyrics[idx]) return;
   spLyrics[idx].t = Math.round((isFinite(au.currentTime) ? au.currentTime : 0) * 10) / 10;
   spSortLyrics();
@@ -2464,7 +2537,7 @@ function spStampAtPlayhead(idx) {
 function paintSpLyrics() {
   const bar = $("#spBar"); const box = bar ? bar.querySelector("#spLyrics") : null;
   if (!box) return;
-  const au = bar.querySelector("#spAudio");
+  const au = spAu();
   const canEd = spCanEditLyrics();
   const has = !!spLyricKey;
   spLyrMode = spLyrOverride || "view";
@@ -2618,7 +2691,7 @@ function spFeedbackCanPost() {
 function paintSpFeedback() {
   const bar = $("#spBar"); const box = bar ? bar.querySelector("#spFeedback") : null;
   if (!box) return;
-  const au = bar.querySelector("#spAudio");
+  const au = spAu();
   const curT = au && isFinite(au.currentTime) ? au.currentTime : 0;
   /* v30.9.1: don't rebuild the notes list while a pin bubble is open (it would close it). */
   if (bar.querySelector(".sp-pin-pop:not([hidden])")) return;
@@ -2675,7 +2748,7 @@ function paintSpFeedback() {
 }
 /* ---- queue list ---- */
 function spQueueRowHTML(it, qi) {
-  const art = it.cover ? `<img src="${esc(it.cover)}" alt="" referrerpolicy="no-referrer">` : spIco(SP_NOTE);
+  const art = it.cover ? `<img src="${esc(it.cover)}" alt="" referrerpolicy="no-referrer">` : (it.out && SOCIAL_SVG[spHome(it).toLowerCase()]) || spIco(SP_NOTE);
   return `<div class="spq-row${qi === spIndex ? " on" : ""}" data-qi="${qi}" role="button" tabindex="0" aria-label="Play ${esc(it.title || "song")}"><span class="spq-ico">${art}</span><span class="spq-meta"><span class="spq-title">${esc(it.title || "song")}</span><span class="spq-sub">${esc(spSubFor(it))}</span></span><span class="spq-eq" aria-hidden="true"><i></i><i></i><i></i></span></div>`;
 }
 function paintSpQueue() {
@@ -2768,7 +2841,7 @@ function wirePlayer(rootEl) {
     };
     if (playBtn) playBtn.onclick = async () => {
       if (au.paused) {
-        const sbar = $("#spBar"), sau = sbar && sbar.querySelector("#spAudio");
+        const sau = $("#spBar") && spAu();
         if (sau && !sau.paused) { try { sau.pause(); } catch (_) {} }
         document.querySelectorAll("[data-player] audio").forEach(o => { if (o !== au && !o.paused) o.pause(); });
         try { await au.play(); } catch (_) {}
@@ -3641,8 +3714,8 @@ async function toggleLike(id, p) {
 let libraryUp = null;
 const songKeeping = () => ({
   db, me: email, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, arrayUnion, arrayRemove, stamp: serverTimestamp, time: ms => Timestamp.fromMillis(ms), fromDevice: c => getDocsFromCache(c),
-  esc, ico, toast, errText, repaint, ms: tsMsAny, postMs: postCreatedMs, embedOf, nameIn, kindOf, songIn, keepOf, keepLink, keepBtn: s => keepBtn(s), wireOutside, shortHelp: t => shortLinkIn(t) && shortLinkHelp(shortLinkIn(t)), card: (e, title, plus, by) => players.card(e, title, plus, by),
-  moreMenu, coverHTML, coverOf, srcOf: audioSrcOf, profileHref, people: peopleBy, nameOf: displayLabel, blocked: who => isBlockedNow(lowerEm(who)), openPost: openPostPopup, wirePlayer, icons: { play: spIco(SP_PLAY), shuffle: spIco(SP_SHUFFLE) },
+  esc, ico, toast, errText, repaint, ms: tsMsAny, postMs: postCreatedMs, embedOf, nameIn, kindOf, songIn, keepOf, keepLink, keepBtn: s => keepBtn(s), wireOutside, shortHelp: t => shortLinkIn(t) && shortLinkHelp(shortLinkIn(t)), card: (...a) => players.card(...a),
+  moreMenu, coverHTML, coverOf, srcOf: audioSrcOf, profileHref, people: peopleBy, nameOf: displayLabel, blocked: who => isBlockedNow(lowerEm(who)), openPost: openPostPopup, wirePlayer, outItem, homeOf, queues: plays, tube: !!FINDER, icons: { play: spIco(SP_PLAY), shuffle: spIco(SP_SHUFFLE) },
   playButton: (src, title, cover, from) => spPlayBtnHTML(src, title, JSON.stringify(from), cover), listBtn: s => listBtn(s), lists: host => playlists().then(l => l.tiles(host)).catch(e => toast(errText(e), true)),
   play: b => { if (b.dataset.src !== spState.src) spShuffle = false; b.click(); }, shuffle: shuffleFrom,
   copy: async link => { try { await navigator.clipboard.writeText(link); toast("Link copied."); } catch (_) { window.prompt("Copy this link", link); } },
@@ -3664,10 +3737,10 @@ const playlists = () => listsUp || (listsUp = Promise.all([part("playlists"), li
   findSongs: w => searching().then(l => l.songs(w)),
   listLink: (em, m, id) => siteAddress() + "#/profile/" + encodeURIComponent(headSubline(em, m).replace(/^@/, "")) + "/playlist/" + encodeURIComponent(id)
 }, l.rows)).catch(e => { listsUp = null; throw e; }));
-/* Search (search.js): Song Pool's own songs and people, then Apple Music's. */
+/* Search (search.js): Song Pool's own songs and people, then Apple's catalogue, which plays from YouTube. photos.js has the artists' pictures. */
 let searchUp = null;
-const searching = () => searchUp || (searchUp = Promise.all([part("search"), library()]).then(([m, l]) => m.setup({
-  ...songKeeping(), langs: navigator.languages || [navigator.language], songs: w => songsNamed(w, m.starts(w)), members: w => membersNamed(w, m.starts(w)),
+const searching = () => searchUp || (searchUp = Promise.all([part("search"), library(), part("photos")]).then(([m, l, x]) => m.setup({
+  ...songKeeping(), photos: x.finder({ plain: html => new DOMParser().parseFromString(String(html), "text/html").body.textContent }), langs: navigator.languages || [navigator.language], songs: w => songsNamed(w, m.starts(w)), members: w => membersNamed(w, m.starts(w)),
   person: em => { const ps = Object.fromEntries(peopleSeen); return `<a class="lib-row se-who" data-key="${esc(em)}" href="${esc(profileHref(em))}">${avatarFor(em, ps)}<span class="lib-what"><b>${esc(displayLabel(em, ps))}</b><small>${esc(subLabel(em, ps) || " ")}</small></span></a>`; }
 }, l.rows)).catch(e => { searchUp = null; throw e; }));
 /* Things in a collection whose field starts with any of these. The database can't look inside words. */
@@ -4052,7 +4125,7 @@ function composerHTML(opts = {}) {
       <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
     </div>
     <div class="c-row" data-csongrow style="display:none;flex-direction:column;align-items:stretch">
-      <p class="note" style="margin:0">Choose an MP3, or paste a Spotify, Apple Music or SoundCloud link above.</p>
+      <p class="note" style="margin:0">Choose an MP3, or paste a YouTube, Spotify, Apple Music or SoundCloud link above.</p>
       <div class="filepick"><span class="filepick-label">Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
       <div class="filepick"><span class="filepick-label">Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
       <div data-csongprev></div>
@@ -4118,7 +4191,7 @@ function wireComposer(box, onPosted) {
     const btn = ev.currentTarget;
     const text = (txt.value || "").trim().slice(0, 600);
     await run(btn, async () => {
-      const linked = kind !== "project" && !(kind === "song" && songData) && songIn(text); /* a song from Spotify, Apple Music or SoundCloud */
+      const linked = kind !== "project" && !(kind === "song" && songData) && songIn(text); /* a song from YouTube, Spotify, Apple Music or SoundCloud */
       const post = { kind: linked ? "thought" : kind, authorEmail: email, authorName: myName || email, text, likes: [], commentCount: 0, createdAt: serverTimestamp() };
       if (linked) post.title = outside.name();
       if (post.kind === "thought") {
@@ -4767,7 +4840,7 @@ function stopAll() { friendAsks = 0; keepables.clear(); if (libraryUp) { library
 function clearRouteSubs() { routeSubs.forEach(u => u()); routeSubs = []; }
 
 async function onAuth(u) {
-  const seq = ++authSeq; stopAll(); calls.then(m => m.stop()).catch(() => {});
+  const seq = ++authSeq; stopAll(); if (!u) hideSpBar(true); calls.then(m => m.stop()).catch(() => {});
   user = u; access = null; email = mail = ""; myPrivate = false; myName = ""; myProfile = {};
   projects = []; projectsLoaded = projectsSure = false; shelves.clear();
   /* v30.9.20: signed out = default green. The boot/login/verify screens
@@ -5442,6 +5515,8 @@ async function turnAway() {
   if (Date.now() - made < 864e5) try { await deleteUser(u); } catch (e) { console.warn("age:", e.code || e); }
   if (auth.currentUser) await signOut(auth);
 }
+/* The privacy policy and the terms (legal/). They open beside the app, so nothing being typed is lost. */
+const legalLink = (page, words) => `<a href="legal/${page}.html" target="_blank" rel="noopener">${words}</a>`;
 function renderLogin(mode = "in", keepEmail = "") {
   if (mode === "up" && !ageGate) return void loadAgeGate().then(() => { if (!user) renderLogin(mode, keepEmail); }, () => { if (!$("#f")) renderLogin("in", keepEmail); toast("That didn't load. Check your connection and try again.", true); });
   loadAgeGate().catch(() => {}); /* ready before they press Create account */
@@ -5468,7 +5543,7 @@ function renderLogin(mode = "in", keepEmail = "") {
       </form>
       ${up ? `<p class="gate-hint gate-foot">Song Pool is invite-only. Once your email is verified, an admin approves your account before you can get in.</p>`
         : `<div class="links"><button type="button" class="link" id="fg">Forgot password?</button></div>`}
-    </div></div>`;
+    </div><p class="gate-legal">${legalLink("privacy", "Privacy")}${legalLink("terms", "Terms")}</p></div>`;
   const msg = (t, bad = true) => { const m = $("#msg"); if (!m) return; m.textContent = t; m.className = "msg" + (bad ? " bad" : " ok"); }, typed = () => { const e = $("#em"); return e ? e.value.trim() : keepEmail; };
   $("#tabIn").onclick = () => { if (up) renderLogin("in", typed()); };
   $("#tabUp").onclick = () => { if (!up) renderLogin("up", typed()); };
@@ -5846,6 +5921,8 @@ function openSettingsPop(at) {
       <div id="setDl"></div>
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
+      <div class="setsec">Privacy and terms</div>
+      <div class="setrow"><div><div class="setrow-t">What Song Pool keeps, and the rules</div><div class="setrow-d setlegal">${legalLink("privacy", "Privacy policy")}${legalLink("terms", "Terms")}</div></div></div>
       <div class="setsec">Account</div>
       <div class="setrow"><div><div class="setrow-t">Password</div><div class="setrow-d">${hasPassword() ? "Change the password you sign in with." : "You sign in with Google, so Song Pool has no password for you."}</div></div>${hasPassword() ? '<button type="button" class="ghost" id="setPw">Change</button>' : ""}</div>
       ${p.owner === true ? "" : `<div class="setrow"><div><div class="setrow-t">Delete my account</div><div class="setrow-d">Removes your profile and everything you've posted. It can't be undone.</div></div><button type="button" class="ghost danger" id="setGone">Delete</button></div>`}
@@ -5976,8 +6053,22 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v33.0.0";
+const APP_VERSION = "v34.0.0";
 const WHATS_NEW = [
+{
+  "version": "v34.0.0 - Full songs and your own address",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>Full songs from search.</b> Songs you find in Search now play all the way through, from YouTube, in Song Pool's own player. They keep playing when you change pages.",
+    "<b>The video stays in sight.</b> YouTube asks for that. On a computer it sits above the player, and on a phone it's in the bar.",
+    "<b>Whole albums.</b> Open an album or artist and press Play or Shuffle.",
+    "<b>Wrong song?</b> Open the big player and paste the right YouTube link. Song Pool remembers it for you.",
+    "<b>Profiles in Search.</b> They have their own tab, and typing an @ finds that person.",
+    "<b>YouTube links.</b> Paste one in a post, a chat or your library, and it plays there.",
+    "<b>songpool.app.</b> That's our new address. The old one still brings you here. You'll need to sign in again once.",
+    "<b>Privacy and terms.</b> Both are in Settings, in plain words."
+  ]
+},
 {
   "version": "v33.0.0 - Playlists and search",
   "date": "26 Dec 2026",
@@ -7360,7 +7451,7 @@ function shuffleFrom(buttons) { const fresh = buttons.filter(b => b.dataset.src 
 const calls = part("call-ui"); calls.catch(() => {});
 const callKit = () => ({
   db, me: email, doc, collection, query, where, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, esc, toast, blocked: who => isBlockedFor(myProfile, who),
-  pause: () => { quietOurs(); players.back(); },
+  pause: quietOurs,
   nameOf: async who => displayLabel(who, await loadProfiles()), avatar: async who => avatarFor(who, await loadProfiles()),
   /* One line in the chat, from the person who rang. */
   record: async (other, c) => {
