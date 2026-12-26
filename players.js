@@ -64,9 +64,9 @@ export function setup({ esc, ico, say, keep, play, at, home = e => e.name }) {
   const does = e => home(e) === "Apple Music" ? "Load" : "Play";
   return {
     /* The card. plus: with an Add to library button. by: whose it is, in place of where it's from. cover: a picture, which nothing may sit on top of. from: the list it's in, for what plays next. */
-    card(e, title, plus, by, cover, from) {
+    card(e, title, plus, by, cover, from, n) { /* n: its number on an album */
       known.set(e.src, e); const name = String(title || "").trim() || nameIn(e) || kindOf(e), is = at(e.src), icon = ico(is === "on" ? "pause" : "play");
-      return `<div class="xs${is ? " now" : ""}" data-xs="${esc(e.src)}"><button type="button" class="xs-go" data-src="${esc(e.src)}" data-title="${esc(name)}"${by ? ` data-by="${esc(by)}"` : ""}${from ? ` data-from="${esc(JSON.stringify(from))}"` : ""} aria-label="${esc(`${does(e)} ${name} from ${home(e)}`)}"><i${cover ? ` class="art"><img src="${esc(cover)}" alt="" referrerpolicy="no-referrer" data-bad="nopic">` : `>${icon}`}</i><span><b>${esc(name)}</b><small>${cover ? icon : ""}${esc(by || `${does(e)}s from ${home(e)}`)}</small></span></button>${plus ? keep(e, title) : ""}<a class="xs-out" href="${esc(e.page)}" target="_blank" rel="noopener noreferrer" aria-label="${esc("Open in " + e.name)}" title="${esc("Open in " + e.name)}">${ico("open")}</a></div>`;
+      return `<div class="xs${is ? " now" : ""}" data-xs="${esc(e.src)}"><button type="button" class="xs-go" data-src="${esc(e.src)}" data-title="${esc(name)}"${by ? ` data-by="${esc(by)}"` : ""}${from ? ` data-from="${esc(JSON.stringify(from))}"` : ""} aria-label="${esc(`${does(e)} ${name} from ${home(e)}`)}"><i${cover ? ` class="art"><img src="${esc(cover)}" alt="" referrerpolicy="no-referrer" data-bad="nopic">` : n ? ` class="num"><em>${n}</em>${icon}` : `>${icon}`}</i><span><b>${esc(name)}</b><small>${cover ? icon : ""}${esc(by || `${does(e)}s from ${home(e)}`)}</small></span></button>${plus ? keep(e, title) : ""}<a class="xs-out" href="${esc(e.page)}" target="_blank" rel="noopener noreferrer" aria-label="${esc("Open in " + e.name)}" title="${esc("Open in " + e.name)}">${ico("open")}</a></div>`;
     },
     /* Shows which card is playing. */
     paint() {

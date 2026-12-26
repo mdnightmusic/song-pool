@@ -83,7 +83,7 @@ export function setup(app) {
   const kept = () => [...all.values()].filter(s => (s.saved || liked(s)) && (s.link ? theirs(s) : s.postId || s.singleId) && !(s.owner && app.blocked(s.owner)));
   function list() {
     const words = view.find.toLowerCase().split(/\s+/).filter(Boolean);
-    return kept().filter(s => (view.tab === "liked" ? liked(s) : view.tab === "saved" ? s.saved : true) && (!view.from || from(s) === view.from)
+    return kept().filter(s => (view.tab === "liked" ? liked(s) : view.tab === "saved" ? s.saved : view.tab === "albums" ? isAlbum(s) : true) && (!view.from || from(s) === view.from)
       && (!words.length || (t => words.every(w => t.includes(w)))(`${titleOf(s)} ${artistOf(s)} ${from(s)}`.toLowerCase()))).sort(SORT[view.sort]);
   }
   /* Reads the ones that haven't been looked at yet. True when that changed anything. */
@@ -96,6 +96,7 @@ export function setup(app) {
     const late = [...new Set(ask.map(ownerOf).filter(o => o && !people[o]))]; if (late.length) { const p = await app.people(late).catch(() => ({})); people = { ...people, ...p }; got++; }
     return got > 0;
   }
+  const isAlbum = s => (e => !!e && e.kind === "album")(theirs(s)), pageOf = s => (e => e ? app.albumPage(e) : "")(theirs(s)); /* one in Apple's catalogue has a page here */
   const playable = s => s.link ? (e => !!e && app.queues(e))(theirs(s)) : songs.get(s.id) && app.srcOf(songs.get(s.id));
   /* What plays after a press in a list: the list, in the order it's in. */
   async function queueOf(entries, src) {
@@ -119,13 +120,13 @@ export function setup(app) {
   function rowHTML(s, o) {
     const e = theirs(s), title = titleOf(s), d = songs.get(s.id), post = s.postId || (s.likes || []).find(x => x !== SELF), key = esc(o.key || s.id), who = ownerOf(s), first = o.first || "";
     if (isGone(s)) return `<div class="lib-row gone" data-key="${key}">${first}<span class="lib-cover"><span class="emptycover" aria-hidden="true">♪</span></span><div class="lib-what"><b>${esc(title)}</b><small>No longer on Song Pool</small></div>${o.drop || ""}</div>`;
-    const menu = app.moreMenu("More about " + title, `${post ? `<button type="button" data-libpost="${esc(post)}">Go to post</button>` : ""}${who && who !== app.me ? `<a href="${esc(app.profileHref(who))}">View profile</a>` : ""}${e ? `${o.rename || ""}${linkMenu(e)}` : ""}${o.own || ""}`);
-    if (e) return `<div class="lib-row theirs" data-key="${key}">${first}${o.named || app.card(e, title, false, "", "", o.play)}${o.tail || ""}${menu}</div>`;
+    const menu = app.moreMenu("More about " + title, `${post ? `<button type="button" data-libpost="${esc(post)}">Go to post</button>` : ""}${who && who !== app.me ? `<a href="${esc(app.profileHref(who))}">View profile</a>` : ""}${o.own || ""}${e ? `${o.rename || ""}${linkMenu(e)}` : ""}`);
+    if (e) return `<div class="lib-row theirs" data-key="${key}">${first}${o.named || (pageOf(s) ? `<a class="se-go" href="${esc(pageOf(s))}"><i>${ico("disc")}</i><span><b>${esc(title)}</b><small>Album</small></span></a>` : app.card(e, title, false, "", "", o.play))}${o.tail || ""}${menu}</div>`;
     return `<div class="lib-row ours" data-key="${key}">${first}<span class="lib-cover">${app.coverHTML(d || {}, "")}${d ? app.playButton(app.srcOf(d), title, app.coverOf(d), o.play) : ""}</span><div class="lib-what"><b>${esc(title)}</b><small>${esc(artistOf(s) || " ")}</small></div>${o.tail || ""}${menu}</div>`;
   }
   const myRow = s => rowHTML(s, { play: { q: "library" }, tail: heartBtn(s), drop: `<button type="button" class="small" data-libdrop="${esc(s.id)}">Remove</button>`,
     named: editing === s.id ? `<form class="lib-name" data-libname="${esc(s.id)}"><input type="text" maxlength="120" value="${esc(s.title || titleOf(s))}" aria-label="What it's called"><button class="small hot">Save</button></form>` : "",
-    rename: `<button type="button" data-librename="${esc(s.id)}">Rename</button>`, own: `${s.saved ? app.keepBtn(s) : ""}${app.listBtn({ ...fields(s), id: s.id, title: titleOf(s) })}` });
+    rename: `<button type="button" data-librename="${esc(s.id)}">Rename</button>`, own: `${app.listBtn({ ...fields(s), id: s.id, title: titleOf(s) })}${s.saved ? app.keepBtn(s) : ""}` });
   /* Presses every row answers to. True when it was one. */
   function pressed(ev) {
     const t = ev.target, b = t.closest("button"), d = b ? b.dataset : {}, shut = () => { const m = b.closest("details"); if (m) m.open = false; };
@@ -151,30 +152,32 @@ export function setup(app) {
   const NOTHING = {
     all: ["Nothing here yet", "Heart a song anywhere on Song Pool and it shows up here. You can also add a song without liking it, or paste a link from YouTube, Spotify, Apple Music or SoundCloud."],
     liked: ["No liked songs yet", "Heart a song anywhere on Song Pool and it shows up here."],
-    saved: ["Nothing saved yet", "Choose Add to library on a song, or add a link. Only you can see what you save."]
+    saved: ["Nothing saved yet", "Choose Add to library on a song, or add a link. Only you can see what you save."],
+    albums: ["No albums yet", "Search for an album, then heart it or choose Add to library in its menu."]
   };
   function open(box, tab) {
     Object.assign(view, { find: "", shown: PAGE }, tab && { tab }); editing = "";
     box.innerHTML = `<div class="lib"><div class="lib-top"><h1>Library</h1><button type="button" id="libAdd" aria-expanded="false">${ico("plus")}<span>Add a link</span></button></div>
       ${linkForm("Add to library")}
-      <div class="lib-bar" id="libBar"><div class="feed-scope" role="group" aria-label="Show">${[["all", "All"], ["liked", "Liked"], ["saved", "Saved"], ["lists", "Playlists"]].map(([k, t]) => `<button type="button" data-libtab="${k}">${t}</button>`).join("")}</div>
+      <div class="lib-bar" id="libBar"><div class="feed-scope" role="group" aria-label="Show">${[["all", "All"], ["liked", "Liked"], ["saved", "Saved"], ["albums", "Albums"], ["lists", "Playlists"]].map(([k, t]) => `<button type="button" data-libtab="${k}">${t}</button>`).join("")}</div>
         <div class="lib-tools" id="libTools"><input type="search" id="libFind" placeholder="Search your library" aria-label="Search your library" autocomplete="off"><select id="libFrom" aria-label="Where it's from"></select><select id="libSort" aria-label="Order"><option value="new">Newest</option><option value="title">By title</option><option value="artist">By artist</option></select></div></div>
       <div class="lib-acts" id="libActs"><button type="button" class="hot" data-alplay>${app.icons.play}Play</button><button type="button" id="libShuffle">${app.icons.shuffle}Shuffle</button><span class="note" id="libCount"></span></div>
-      <div id="libLists" hidden></div><div class="lib-list" id="libList"><div class="empty">Loading…</div></div><button type="button" class="lib-more" id="libMore" hidden>Show more</button></div>`;
+      <div id="libLists" hidden></div><div id="libAlbums" hidden></div><div class="lib-list" id="libList"><div class="empty">Loading…</div></div><button type="button" class="lib-more" id="libMore" hidden>Show more</button></div>`;
     const $ = s => box.querySelector(s), rows = $("#libList");
     const paint = () => {
       if (!rows.isConnected) return;
       const have = kept(), l = list(), some = l.slice(0, view.shown), places = FROM.filter(f => have.some(s => from(s) === f));
       if (view.from && !places.includes(view.from)) { view.from = ""; return paint(); }
-      const lists = view.tab === "lists"; for (const id of ["libTools", "libAdd", "libList"]) $("#" + id).hidden = lists; $("#libLists").hidden = !lists; if (lists) $("#libForm").hidden = true;
+      const lists = view.tab === "lists", albums = view.tab === "albums", covers = albums ? l.filter(pageOf) : []; for (const id of ["libTools", "libAdd", "libList"]) $("#" + id).hidden = lists; $("#libLists").hidden = !lists; if (lists) $("#libForm").hidden = true; $("#libAlbums").hidden = !covers.length;
       box.querySelectorAll("[data-libtab]").forEach(b => { const on = b.dataset.libtab === view.tab; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
       if (lists) { $("#libActs").hidden = $("#libMore").hidden = true; return void app.lists($("#libLists")); }
       $("#libBar").hidden = false; $("#libTools").hidden = !have.length; $("#libFrom").hidden = places.length < 2; $("#libSort").value = view.sort;
       app.repaint($("#libFrom"), `<option value="">Anywhere</option>${places.map(f => `<option>${f}</option>`).join("")}`); $("#libFrom").value = view.from;
       const [head, help] = NOTHING[view.tab], waiting = !sure && !failed && navigator.onLine;
-      app.repaint(rows, some.length ? some.map(myRow).join("") : failed ? `<p class="msg bad">${esc(failed)}</p>` : filling || waiting ? `<div class="empty">Loading…</div>`
+      if (covers.length) app.albumTiles($("#libAlbums"), covers.map(s => ({ link: s.link, title: titleOf(s) })));
+      app.repaint(rows, some.length ? some.filter(s => !covers.includes(s)).map(myRow).join("") : failed ? `<p class="msg bad">${esc(failed)}</p>` : filling || waiting ? `<div class="empty">Loading…</div>`
         : view.find || view.from ? `<div class="empty">Nothing matches that.</div>` : `<div class="empty"><b>${head}</b><br>${help}</div>`);
-      $("#libActs").hidden = !l.length; $("#libCount").textContent = l.length === 1 ? "1 song" : l.length + " songs";
+      $("#libActs").hidden = !l.length || albums; $("#libCount").textContent = l.length === 1 ? "1 song" : l.length + " songs";
       const ours = some.some(playable); $("[data-alplay]").hidden = $("#libShuffle").hidden = !ours; $("#libMore").hidden = l.length <= view.shown;
       app.wirePlayer(rows);
       look([...some, ...(view.find || view.sort === "artist" ? have.map(s => ({ owner: s.owner, link: "-" })) : [])]).then(more => { if (more) paint(); });
