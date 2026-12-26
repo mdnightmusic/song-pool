@@ -1,0 +1,31 @@
+# Lyrics on Cloudflare: listens to a piece of a member's own song and answers with the words and their times. No keys or passwords in here.
+name = "lyrics"
+main = "src/worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = true           # the app has to be able to reach it. It only answers members
+preview_urls = false
+
+[ai]
+binding = "AI"
+
+[[durable_objects.bindings]]
+name = "METER"               # how many seconds were used today, by whom (a scrambled id) and by everyone
+class_name = "Meter"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Meter"]
+
+[vars]
+PROJECT = "song-pool"
+ORIGINS = "https://songpool.app https://mdnightmusic.github.io"
+MODEL = "@cf/openai/whisper-large-v3-turbo"
+PICKER = "@cf/openai/gpt-oss-120b"   # settles which of two listens is right
+EACH = "2400"                # seconds of listening a member can use in a day: about 5 songs written out, or 13 synced
+ALL = "4500"                 # and everyone together. That's about 3,500 of the free 10,000 units a day. Ember needs about 6,000
+
+[observability]
+enabled = true               # counts and errors only, never words, songs or people
+
+[observability.logs]
+invocation_logs = false      # no line for each visit, so nobody's internet address is kept

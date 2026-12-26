@@ -155,9 +155,19 @@ html.sp-nomotion #spBar .spq-eq i{height:10px}
 #spBar .sp-lyr-vline.on{opacity:1}
 
 /* lyrics: editing */
+@media(max-width:360px){#spBar .sp-lyr-edittools .sp-lyr-meta{display:none}#spBar .sp-lyr-edittools button{padding-inline:11px}}
 #spBar .sp-lyr-edittools{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:4px 0 12px}
 #spBar .sp-lyr-meta{margin-right:auto;font-size:12.5px;color:var(--mute)}
 #spBar .sp-lyr-status{margin-bottom:10px;padding:10px 12px;border-radius:10px;background:var(--fill);font-size:13px}
+#spBar .sp-ai{margin-bottom:14px;padding:14px 16px;border-radius:14px;background:var(--fill)}
+#spBar .sp-ai-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#spBar .sp-ai-t{min-width:0;font-size:15px;font-weight:700;overflow-wrap:anywhere}
+#spBar .sp-ai-d{margin-top:3px;font-size:13px;line-height:1.5;color:var(--mute)}
+#spBar .sp-ai-b{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}
+#spBar .sp-ai-b>*{height:36px;margin:0;box-sizing:border-box}
+#spBar .sp-ai-n{margin-top:10px;font-size:12px;line-height:1.45;color:var(--mute)}
+#spBar .sp-ai-bar{height:4px;margin:12px 0 10px;border-radius:99px;background:var(--line);overflow:hidden}
+#spBar .sp-ai-bar i{display:block;height:100%;border-radius:99px;background:var(--acc);transition:width .4s}
 #spBar .sp-lyr-paste{display:block;margin-bottom:8px;font-size:12.5px;line-height:1.5;color:var(--mute)}
 #spBar .sp-lyr-paste textarea{display:block;width:100%;box-sizing:border-box;margin-top:6px}
 #spBar .sp-lyr-rowbtns{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:12px}
@@ -173,9 +183,19 @@ html.sp-nomotion #spBar .spq-eq i{height:10px}
 #spBar .sp-lyr-rowitem{display:flex;align-items:center;gap:8px;padding:2px 0;border-radius:10px}
 #spBar .sp-lyr-rowitem.on{background:var(--fill)}
 #spBar .sp-lyr-rowitem.sync{outline:2px solid var(--acc);outline-offset:-1px}
+#spBar .sp-lyr-rowitem.ask .sp-lyr-text{box-shadow:inset 0 0 0 1.5px var(--ask)}
+#spBar .sp-lyr-rowitem.ask .sp-lyr-time{color:var(--ask)}
+#spBar{--ask:#e8a33d}
+#spBar .sp-lyr-ask{margin-bottom:12px;font-size:13.5px;font-weight:600;line-height:1.45;color:var(--ask)}
+#spBar .sp-lyr-list+.sp-ai{margin-top:18px}
+#spBar .sp-ai+.sp-lyr-list{margin-bottom:14px}
+#spBar .sp-ai-b .sp-lyr-upload{height:36px;color:var(--ink)}
+#spBar .sp-lyr-swap{margin-top:4px}
+#spBar .sp-lyr-swap summary{display:inline-block;padding:8px 0;font-size:13px;font-weight:600;color:var(--mute);cursor:pointer}
+#spBar .sp-lyr-swap summary:hover,#spBar .sp-lyr-swap[open] summary{color:var(--ink)}
 #spBar .sp-lyr-rowitem input{height:36px;box-sizing:border-box;padding:0 10px}
 #spBar .sp-lyr-timein{flex:none;width:66px;padding:0 6px;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
-#spBar .sp-lyr-text{flex:1;min-width:0}
+#spBar .sp-lyr-text{flex:1;min-width:0;min-height:36px;box-sizing:border-box;margin:0;padding:8px 10px;line-height:20px;resize:none;overflow:hidden;overflow-wrap:anywhere;field-sizing:content}
 #spBar .sp-lyr-time{flex:none;min-width:48px;height:36px;padding:0 8px;border:0;border-radius:8px;background:none;color:var(--mute);font-size:12px;font-weight:700;font-variant-numeric:tabular-nums;cursor:pointer}
 #spBar .sp-lyr-time:hover{background:var(--fill);color:var(--ink)}
 #spBar .sp-lyr-rowitem>button:last-child{flex:none}
@@ -298,6 +318,7 @@ body.sp-up:not(.sp-full-open) #toast{bottom:304px}
   #spBar .sp-full-title{font-size:21px}
   #spBar .sp-full-transport .sp-mode{width:44px;height:44px}
   #spBar .sp-lyr-timein{width:58px}
+  #spBar .sp-lyr-edittools{gap:6px}
   #spBar .sp-lyr-time{min-width:40px;padding:0 2px}
   #spBar .sp-lyr-rowitem{gap:5px}
   #spBar .sp-fb-form button{padding:0 11px}
