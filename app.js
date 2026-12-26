@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.3.1"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.3.1"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.3.1";
-import { sleeper, lately } from "./listening.js?v=34.3.1"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.3.1"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.4.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.4.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.4.0";
+import { sleeper, lately } from "./listening.js?v=34.4.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.4.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -1022,6 +1022,8 @@ function spWrapRepeat(dir) {
   spIndex = spPlayOrder[spOrderPos];
   return spQueue[spIndex];
 }
+/* One song may run straight into the next, wherever each is from. Only Spotify's rules forbid it: theirs never runs into anyone else's, or the other way. */
+const spFlows = (a, b) => a === b || (a !== "Spotify" && b !== "Spotify");
 /* Someone pressed Next on the last song: round to the first one in the queue, repeat or not. A queue that runs out by itself still stops. */
 function spRound() { if (!spPlayOrder.length) return null; spOrderPos = 0; spIndex = spPlayOrder[0]; return spQueue[spIndex]; }
 function spStep(dir) {
@@ -1233,7 +1235,7 @@ async function spBring(item, start) {
 function spShowVia(item, start) { spOutLook(spFrom(item)); theirs.load(spFrom(item), start, item.src); theirs.volume = spVolStored(); if (start) theirs.play(); paintSpNames(); paintSpBar(); paintSpQueue(); }
 /* A queue goes on to the next. One someone pressed opens in Apple's own player. */
 function spNoVideo(item, why) {
-  if (spCame && spSkips++ < 3) { const from = spHome(item), next = spStep(1); if (next) { toast(why === "none" ? `Skipped ${item.title}. It isn't on YouTube.` : `Skipped ${item.title}. It couldn't be looked up.`); spOnward = true; spLoadItem(next, spHome(next) === from); return; } }
+  if (spCame && spSkips++ < 3) { const from = spHome(item), next = spStep(1); if (next) { toast(why === "none" ? `Skipped ${item.title}. It isn't on YouTube.` : `Skipped ${item.title}. It couldn't be looked up.`); spOnward = true; spLoadItem(next, spFlows(from, spHome(next))); return; } }
   if (!finds(item.out)) return toast("YouTube doesn't let that one play here. Open it on YouTube instead.", true);
   spVia.set(item.src, item.out); spPoor.add(item.src); toast(NO_VIDEO[why] || NO_VIDEO.down); spShowVia(item, false);
 }
@@ -1277,6 +1279,7 @@ function spLoadItem(item, autoplay) {
   spNow = item; paintSpNames();
   const art = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : `<span class="emptycover">${(item.out && SOCIAL_SVG[spHome(item).toLowerCase()]) || "♪"}</span>`;
   ["#spBarCover", "#spFvCover"].forEach(s => { const el = bar.querySelector(s); if (el && el._art !== art) { el._art = art; el.innerHTML = art; } });
+  const glow = bar.querySelector("#spGlow"); if (glow._art !== item.cover) { glow._art = item.cover; glow.innerHTML = item.cover ? `<img src="${esc(item.cover)}" alt="" referrerpolicy="no-referrer">` : ""; }
   bar.hidden = false; if (item.out && theirs.dataset.src !== item.src && spPoor.delete(item.src)) spVia.delete(item.src); spOutLook(spFrom(item));
   document.body.classList.add("sp-on");
   if (au.dataset.src !== item.src) {
@@ -1359,6 +1362,7 @@ function ensureSpBar() {
       </div>
     </div>
     <div class="sp-full" id="spFull" data-tab="" hidden>
+      <div class="sp-glow" id="spGlow" aria-hidden="true"></div>
       <div class="sp-full-top">${btn("spResizeBtn", "sp-icon", "Minimise player", SP_DOWN)}<span class="sp-full-from" id="spFvFrom"></span>${btn("spFullCloseBtn", "sp-icon", "Close player", SP_X)}</div>
       <div class="sp-full-body">
         <div class="sp-now">
@@ -1371,6 +1375,7 @@ function ensureSpBar() {
         <div class="sp-side">
           <div class="sp-tabs" role="tablist"><button type="button" class="sp-tab" data-sptab="queue" role="tab">Queue</button><button type="button" class="sp-tab" data-sptab="lyrics" role="tab">Lyrics</button><button type="button" class="sp-tab" data-sptab="feedback" role="tab">Feedback</button></div>
           <div class="sp-queue sp-panel" id="spQueue" hidden></div>
+          <div class="sp-lyr-top" id="spLyrTop" hidden></div>
           <div class="sp-lyrics sp-panel" id="spLyrics" hidden></div>
           <div class="sp-feedback sp-panel" id="spFeedback" hidden></div>
         </div>
@@ -1432,7 +1437,7 @@ function spSetTab(tab) {
   bar.querySelectorAll("[data-sptab]").forEach(b => { const on = b.dataset.sptab === tab; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); });
   [["queue", "#spQueue"], ["lyrics", "#spLyrics"], ["feedback", "#spFeedback"]].forEach(([k, s]) => { bar.querySelector(s).hidden = k !== tab; });
   spPlaceOut(); if (tab === "queue") { paintSpQueue(); spShowCurrent(); }
-  if (tab === "lyrics") paintSpLyrics();
+  if (tab === "lyrics") paintSpLyrics(); else spLyrTopShow("");
   if (tab === "feedback") { paintSpFeedback(); paintSpBar(); } /* pins repaint in the author's colour */
 }
 function spPinKey() {
@@ -1712,7 +1717,7 @@ function wireSpBar(bar) {
     if (sleepy.ended()) { spState.playing = false; own.pause(); toast("Sleep timer: the music's paused."); return paint(); }
     if (spRepeat === "one") { au.currentTime = 0; au.play().catch(() => {}); paint(); return; }
     if (spLyrOverride === "edit" && $("#spLyrics") && $("#spLyrics").offsetWidth) { spState.playing = false; return paint(); } /* writing lyrics: stay on this song */
-    const from = spHome(spNow), item = spStep(1), on = item && spHome(item) === from;
+    const from = spHome(spNow), item = spStep(1), on = item && spFlows(from, spHome(item));
     if (item) { spOnward = true; spGoTo(item, item.src === spState.src, on); spOnward = false; if (!on) toast(`Next is from ${spHome(item)}. Press play when you're ready.`); }
     else { spState.playing = false; paint(); }
   };
@@ -1720,6 +1725,7 @@ function wireSpBar(bar) {
   bar.querySelector("#spWrong").onclick = () => spWrongShow(bar.querySelector("#spRight") ? null : true);
   theirs = setupDeck({ box: bar.querySelector("#spOut"), make: e => frameOf({ ...e, src: e.src + ({ SoundCloud: "&show_artwork=false&buying=false&sharing=false&liking=false&download=false&show_playcount=false", YouTube: "&origin=" + encodeURIComponent(location.origin) }[e.name] || "") }), changed: paint, ended, stuck: e => toast(e.name === "YouTube" ? "If it hasn't started, press play on the video." : `Press play on ${e.name}'s player in the bar to start it.`), refused: spRefused });
   const seen = new ResizeObserver(spPlaceOut); ["#spBarMetaTap", "#spFvCover", ".sp-full-meta", ".sp-now"].forEach(s => seen.observe(bar.querySelector(s)));
+  ["wheel", "touchmove"].forEach(t => bar.querySelector("#spLyrics").addEventListener(t, spLyrLook, { passive: true }));
   bar.addEventListener("scroll", spPlaceOut, true); window.addEventListener("resize", spPlaceOut);
   bar._paint = paint;
   paint();
@@ -1964,6 +1970,10 @@ async function spSaveLyrics() {
   } catch (e) { toast(errText(e), true); }
   return false;
 }
+function spLyrTopShow(html) { const t = $("#spLyrTop"), b = $("#spLyrics"); if (!t || !b) return; const on = !!html && !b.hidden; t.hidden = !on; t.innerHTML = on ? html : ""; b.classList.toggle("has-top", on); b.classList.toggle("words", !b.hidden && spLyrMode === "view" && !!spLyricKey); }
+/* Reading along: the line being sung is sharp and the rest go softer the further away they are. Scrolling by hand sharpens them all for a moment, and nothing jumps while that lasts. */
+let spLyrHand = 0; const SP_HAND = 3500;
+function spLyrLook() { spLyrHand = Date.now(); const b = $("#spLyrics"); if (!b || spLyrMode !== "view") return; b.classList.add("by-hand"); clearTimeout(spLyrLook.t); spLyrLook.t = setTimeout(() => { b.classList.remove("by-hand"); }, SP_HAND); }
 function spLyricsHighlight() {
   const bar = $("#spBar"); if (!bar) return;
   const au = spAu();
@@ -1979,11 +1989,12 @@ function spLyricsHighlight() {
       row.classList.toggle("on", on);
       /* v30.9.1 viewer: keep the active line centred (Musixmatch focus). */
       if (on && spLyrMode === "view") {
-        const br = box.getBoundingClientRect(), rr = row.getBoundingClientRect();
-        box.scrollTop += (rr.top - br.top) - (box.clientHeight / 2 - rr.height / 2);
+        const br = box.getBoundingClientRect(), rr = row.getBoundingClientRect(), top = box.scrollTop + (rr.top - br.top) - (box.clientHeight / 2 - rr.height / 2), far = Math.abs(top - box.scrollTop) > box.clientHeight;
+        if (Date.now() - spLyrHand > SP_HAND) box.scrollTo({ top, behavior: far || document.documentElement.classList.contains("sp-nomotion") || matchMedia("(prefers-reduced-motion:reduce)").matches ? "instant" : "smooth" });
       }
     }
   });
+  if (spLyrMode === "view" && box._near !== active + "/" + box.childElementCount + spLyricKey) { box._near = active + "/" + box.childElementCount + spLyricKey; const l = [...box.querySelectorAll(".sp-lyr-vline")], at = l.findIndex(x => x.classList.contains("on")); l.forEach((x, i) => x.style.setProperty("--off", Math.min(4, Math.abs(i - at)))); }
   if (spSyncOn) {
     box.querySelectorAll("[data-lyrsync]").forEach(row => row.classList.toggle("sync", Number(row.dataset.lyrsync) === spSyncIdx));
   }
@@ -2076,18 +2087,18 @@ function paintSpLyrics() {
     /* synced lines only; draft lines without a time stay in the editor */
     const synced = spLyrics.map((l, i) => ({ l, i })).filter(x => typeof x.l.t === "number");
     const editable = has && (canEd || !!(spQueue[spIndex] && spQueue[spIndex].projectId && spQueue[spIndex].songId));
-    box.innerHTML = (editable ? `<div class="sp-lyr-top"><button type="button" class="small" id="spLyrEditBtn">Edit lyrics</button></div>` : "")
-      + (!has ? `<div class="sp-lyr-empty">Play a song to read its lyrics here.</div>`
+    spLyrTopShow(editable ? `<button type="button" class="small" id="spLyrEditBtn">Edit lyrics</button>` : "");
+    box.innerHTML = (!has ? `<div class="sp-lyr-empty">Play a song to read its lyrics here.</div>`
         : synced.length ? `<div class="sp-lyr-view">${synced.map(x => `<button type="button" class="sp-lyr-vline" data-lyridx="${x.i}" data-lyrseek="${x.i}"><span class="sp-lyr-vtext">${esc(x.l.text || "")}</span></button>`).join("")}</div>`
         : `<div class="sp-lyr-empty">No lyrics on this song yet.</div>`);
     box.querySelectorAll("[data-lyrseek]").forEach(el => { el.onclick = () => seekTo(Number(el.dataset.lyrseek)); });
-    const eb = box.querySelector("#spLyrEditBtn");
+    const eb = bar.querySelector("#spLyrEditBtn");
     if (eb) eb.onclick = () => { spLyrOverride = "edit"; paintSpLyrics(); };
     spLyricsHighlight();
     return;
   }
   /* editor */
-  let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
+  spLyrTopShow(""); let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
     html += `<button type="button" class="small" id="spLyrViewBtn" title="Back to the lyrics">Done</button>`;
     html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
@@ -5602,8 +5613,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.3.1";
+const APP_VERSION = "v34.4.0";
 const WHATS_NEW = [
+{
+  "version": "v34.4.0 - Lyrics that glow, and a queue that flows",
+  "date": "27 Dec 2026",
+  "items": [
+    "<b>The queue plays straight through</b>, whoever each song is from. A Song Pool song now runs into a YouTube or SoundCloud one, and back, with nothing to press. Only Spotify still asks, because its rules don&rsquo;t let its songs run into anyone else&rsquo;s.",
+    "<b>New look for lyrics.</b> The line being sung is sharp and bright, the rest are softly out of focus, and the cover&rsquo;s colours glow behind. Scroll by hand and they all sharpen so you can read ahead."
+  ]
+},
 {
   "version": "v34.3.1 - Lyrics you can read",
   "date": "27 Dec 2026",
