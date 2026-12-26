@@ -4636,7 +4636,7 @@ async function onAuth(u) {
   /* v30.9.20: signed out = default green. The boot/login/verify screens
      never wear the previous session's app accent. */
   const had = kept.get("sp_kept"); if (had && had !== "clear" && had !== (u && u.uid)) return forgetDevice();
-  if (!u) { try { applyAppAccent("#c8ff16"); } catch (_) {} return renderLogin(); }
+  if (!u) { if (ageGate) ageGate.forget(); try { applyAppAccent("#c8ff16"); } catch (_) {} const told = kept.get("sp_age_told"); if (told) kept.set("sp_age_told", ""); return renderLogin(told ? "up" : "in"); }
   if (!u.emailVerified) return renderVerify();
   email = mail = (u.email || "").toLowerCase();
   root.innerHTML = '<div class="boot">LOADING…</div>';
@@ -4644,7 +4644,7 @@ async function onAuth(u) {
   if (seq !== authSeq) return;
   if (!access) return renderNoAccess(seq);
   kept.set("sp_kept", u.uid); if (!off) part("offline").then(async m => { await m.start(email); off = m; repaintDownloads(); }).catch(e => console.warn("offline:", e));
-  await ensureProfile();
+  if (await ensureProfile() === "age") return renderAge(seq);
   startProjects(); route(); calls.then(m => { if (seq === authSeq) m.start(callKit()); }).catch(e => console.warn("calls:", e));
   /* v9: first-run What's New — one modal per new release, then never again
      (until the next version bumps). Also reopenable from the profile popover. */
@@ -4680,6 +4680,7 @@ async function ensureProfile() {
     const photo = safeUrl(existing.photoURL) || safeUrl(user.photoURL);
     /* v31.0.1: a new profile starts with the name and handle asked for at sign-up. */
     const fresh = !snap.exists(), pend = fresh ? pendingSignup(mail) : {};
+    if (fresh && allowEntry.of16 !== true && !oldEnough()) return "age"; /* an admin added them by email, so nobody has asked yet */
     const wantedH = fresh ? normHandle(allowEntry.wantedHandle || pend.handle || "") : "";
     const startHandle = storedHandle(existing) || (fresh ? await pickStartHandle(wantedH) : normHandle(nameBit(email) || existing.displayName));
     /* Blocks, mutes and alert settings: where only I can read them. Older profiles still carry their own. */
@@ -5279,13 +5280,39 @@ function wireHandleBox(input, hint, onEdit) {
   });
   paint(); return paint;
 }
+/* ---------- 16 and over (age-gate.js) ---------- */
+let ageGate = null;
+const loadAgeGate = () => ageGate ? Promise.resolve(ageGate) : part("age-gate").then(m => ageGate = m);
+/* Answered on this visit, or on the sign-up form before their email was verified. */
+const oldEnough = () => !!(ageGate && ageGate.passed()) || pendingSignup(mail).of16 === true;
+/* Signed in already, but new and never asked: Google sign-ups, and people an admin added. */
+async function renderAge(seq) {
+  try { await loadAgeGate(); } catch (e) { if (seq === authSeq) renderFatal(e); return; }
+  if (seq !== authSeq) return;
+  const no = ageGate.held();
+  root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div><div class="card gate-card" style="margin-top:20px">
+    ${no ? ageGate.tooYoung() : `<h1>One quick question</h1><p>You're signed in as <b>${esc(user.email)}</b>.</p>
+    <form id="ageF" novalidate>${ageGate.ageBoxes()}<button class="big hot">Continue</button></form>`}
+    <div class="links"><button class="link" id="out">Sign out / use another account</button></div></div></div>`;
+  if (!no) $("#ageF").onsubmit = ev => { ev.preventDefault(); if (ageGate.answer(root, turnAway)) onAuth(auth.currentUser); };
+  $("#out").onclick = e => leaveAccount(e.currentTarget);
+}
+/* Under 16. A sign-in made today is theirs from this sign-up and holds nothing else, so it goes. An older one is only signed out. */
+async function turnAway() {
+  const u = auth.currentUser, made = Date.parse((u && u.metadata && u.metadata.creationTime) || "") || 0;
+  kept.set("sp_age_told", "1"); clearSignup(mail); /* signing out can reload the page: this is how the next one knows to say why */ root.innerHTML = '<div class="boot">LOADING…</div>';
+  if (Date.now() - made < 864e5) try { await deleteUser(u); } catch (e) { console.warn("age:", e.code || e); }
+  if (auth.currentUser) await signOut(auth);
+}
 function renderLogin(mode = "in", keepEmail = "") {
-  const up = mode === "up";
+  if (mode === "up" && !ageGate) return void loadAgeGate().then(() => { if (!user) renderLogin(mode, keepEmail); }, () => { if (!$("#f")) renderLogin("in", keepEmail); toast("That didn't load. Check your connection and try again.", true); });
+  loadAgeGate().catch(() => {}); /* ready before they press Create account */
+  const up = mode === "up", no = up && ageGate.held();
   root.innerHTML = `<div class="gate"><div class="brandbig">${brand()}</div>
     <p class="sub">${up ? "Join the workspace" : "Private workspace · approved team only"}</p>
     <div class="card gate-card">
       <div class="gate-tabs"><button type="button" class="${up ? "" : "on"}" id="tabIn" aria-pressed="${!up}">Sign in</button><button type="button" class="${up ? "on" : ""}" id="tabUp" aria-pressed="${up}">Create account</button></div>
-      ${up ? `<ol class="gate-steps"><li class="on"><b>1</b>Your details</li><li><b>2</b>Verify email</li><li><b>3</b>Get approved</li></ol>` : ""}
+      ${up ? `<ol class="gate-steps"><li class="on"><b>1</b>Your details</li><li><b>2</b>Verify email</li><li><b>3</b>Get approved</li></ol>${ageGate.ageBoxes("f")}` : ""}
       <button id="g" class="big" type="button">${up ? "Sign up with Google" : "Continue with Google"}</button>
       ${inPhoneApp && !up ? `<p class="gate-hint">Joined with Google? Press Forgot password to set one for the app.</p>` : ""}
       <div class="or">or use email</div>
@@ -5304,15 +5331,17 @@ function renderLogin(mode = "in", keepEmail = "") {
       ${up ? `<p class="gate-hint gate-foot">Song Pool is invite-only. Once your email is verified, an admin approves your account before you can get in.</p>`
         : `<div class="links"><button type="button" class="link" id="fg">Forgot password?</button></div>`}
     </div></div>`;
-  const msg = (t, bad = true) => { const m = $("#msg"); if (!m) return; m.textContent = t; m.className = "msg" + (bad ? " bad" : " ok"); };
-  $("#tabIn").onclick = () => { if (up) renderLogin("in", $("#em").value.trim()); };
-  $("#tabUp").onclick = () => { if (!up) renderLogin("up", $("#em").value.trim()); };
-  $("#g").onclick = e => run(e.currentTarget, async () => {
+  const msg = (t, bad = true) => { const m = $("#msg"); if (!m) return; m.textContent = t; m.className = "msg" + (bad ? " bad" : " ok"); }, typed = () => { const e = $("#em"); return e ? e.value.trim() : keepEmail; };
+  $("#tabIn").onclick = () => { if (up) renderLogin("in", typed()); };
+  $("#tabUp").onclick = () => { if (!up) renderLogin("up", typed()); };
+  if (no) { [...root.querySelector(".gate-card").children].forEach(x => { if (!x.matches(".gate-tabs")) x.remove(); }); root.querySelector(".gate-card").insertAdjacentHTML("beforeend", ageGate.tooYoung()); root.querySelector(".sub").remove(); scrollTo(0, 0); return; }
+  const ageOk = () => !up || ageGate.answer(root, () => renderLogin("up", typed()));
+  $("#g").onclick = e => ageOk() && run(e.currentTarget, async () => {
     const provider = new GoogleAuthProvider();
     try { await signInWithPopup(auth, provider); }
     catch (err) { if (err.code === "auth/popup-blocked") return signInWithRedirect(auth, provider); msg(authErr(err)); }
   });
-  if (window.songPoolApp) $("#g").onclick = async () => { /* the Windows app: Google only signs in from a real browser, which hands the result back */
+  if (window.songPoolApp) $("#g").onclick = async () => { if (!ageOk()) return; /* the Windows app: Google only signs in from a real browser, which hands the result back */
     msg("Finish in your browser, then come back here. Closed it? Click the button again.", false);
     try {
       const t = await window.songPoolApp.googleSignIn();
@@ -5328,7 +5357,7 @@ function renderLogin(mode = "in", keepEmail = "") {
     const paintHint = wireHandleBox(hEl, $("#suHandleHint"), () => { picked = !!hEl.value; });
     nameEl.addEventListener("input", () => { if (!picked) { hEl.value = normHandle(nameEl.value); paintHint(); } });
   }
-  $("#f").onsubmit = ev => { ev.preventDefault(); run($("#go"), async () => {
+  $("#f").onsubmit = ev => { ev.preventDefault(); if (ageOk()) run($("#go"), async () => {
     const em = $("#em").value.trim(), pw = $("#pw").value;
     try {
       if (!up) { await signInWithEmailAndPassword(auth, em, pw); return; }
@@ -5338,7 +5367,7 @@ function renderLogin(mode = "in", keepEmail = "") {
       if (pw.length < 8) return msg("Use a password with at least 8 characters.");
       if (pw !== $("#pw2").value) return msg("Those passwords don't match.");
       const c = await createUserWithEmailAndPassword(auth, em, pw);
-      try { localStorage.setItem(signupKey(em), JSON.stringify({ name, handle })); } catch (_) {}
+      try { localStorage.setItem(signupKey(em), JSON.stringify({ name, handle, of16: true })); } catch (_) {}
       try { await updateProfile(c.user, { displayName: name }); } catch (_) {}
       await sendEmailVerification(c.user);
     } catch (err) { if ($("#msg")) msg(authErr(err)); else toast(authErr(err), true); }
@@ -5369,8 +5398,9 @@ async function renderNoAccess(seq) {
   let requested = false;
   try { requested = (await getDoc(doc(db, "access_requests", mail))).exists(); } catch (_) {}
   if (seq !== authSeq) return;
+  if (!requested && !accountBanned && !oldEnough()) return renderAge(seq);
   const pend = pendingSignup(email);
-  const send = async (name, handle) => setDoc(doc(db, "access_requests", mail), { email: mail, name: String(name || "").trim().slice(0, 60), handle: isValidHandle(handle) ? handle : "", requestedAt: serverTimestamp() });
+  const send = async (name, handle) => setDoc(doc(db, "access_requests", mail), { email: mail, of16: true, name: String(name || "").trim().slice(0, 60), handle: isValidHandle(handle) ? handle : "", requestedAt: serverTimestamp() });
   /* Came through the sign-up form: they've already answered everything, so send it. */
   if (!requested && pend.name && !accountBanned) { try { await send(pend.name, pend.handle); requested = true; } catch (_) {} if (seq !== authSeq) return; }
   const startName = pend.name || user.displayName || "";
@@ -5393,7 +5423,7 @@ async function renderNoAccess(seq) {
       const name = $("#suName").value.trim(), handle = normHandle($("#suHandle").value);
       if (!name) return m("Add the name people will see.");
       if (!isValidHandle(handle)) return m("Pick a handle with at least 3 letters or numbers.");
-      try { await send(name, handle); try { localStorage.setItem(signupKey(email), JSON.stringify({ name, handle })); } catch (_) {} renderNoAccess(authSeq); }
+      try { await send(name, handle); try { localStorage.setItem(signupKey(email), JSON.stringify({ name, handle, of16: true })); } catch (_) {} renderNoAccess(authSeq); }
       catch (err) { m(errText(err)); }
     }); };
   }
@@ -5808,8 +5838,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.5.2";
+const APP_VERSION = "v32.6.0";
 const WHATS_NEW = [
+{
+  "version": "v32.6.0 - 16 and over, and our own fonts",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>New people give their birth date.</b> Song Pool is for people aged 16 and over, so sign-up now checks. The date is only used for that and isn't saved.",
+    "<b>Fonts come from Song Pool itself.</b> They used to load from Google. Everything looks the same."
+  ]
+},
 {
   "version": "v32.5.2 - New messages show up again",
   "date": "26 Dec 2026",
@@ -9995,7 +10033,7 @@ function renderAdmin() {
   let asks = {};
   const approve = async em => {
     const b = writeBatch(db), ask = asks[em] || {}, wantedHandle = normHandle(ask.handle || "");
-    if (!allowed.some(a => a.email === em)) b.set(doc(db, "allowlist", em), { email: em, id: newPid(), role: "member", addedBy: mail, addedAt: serverTimestamp(), wantedName: String(ask.name || "").slice(0, 60), wantedHandle: isValidHandle(wantedHandle) ? wantedHandle : "" });
+    if (!allowed.some(a => a.email === em)) b.set(doc(db, "allowlist", em), { email: em, id: newPid(), role: "member", addedBy: mail, addedAt: serverTimestamp(), ...(ask.of16 === true ? { of16: true } : {}), wantedName: String(ask.name || "").slice(0, 60), wantedHandle: isValidHandle(wantedHandle) ? wantedHandle : "" });
     b.delete(doc(db, "access_requests", em)); await b.commit();
   };
   routeSubs.push(onSnapshot(collection(db, "access_requests"), snap => {

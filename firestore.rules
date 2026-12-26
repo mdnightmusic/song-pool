@@ -265,7 +265,8 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if signedIn() && em == mail()
         && request.resource.data.email == mail()
-        && request.resource.data.keys().hasOnly(["email", "name", "handle", "requestedAt"])
+        && request.resource.data.keys().hasOnly(["email", "name", "handle", "requestedAt", "of16"])
+        && request.resource.data.of16 == true // they've said they're 16 or over
         && request.resource.data.get("name", "").size() <= 100
         && request.resource.data.get("handle", "").matches("[a-z0-9_.]{0,30}");
       allow update, delete: if isAdmin();

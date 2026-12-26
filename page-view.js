@@ -78,4 +78,5 @@ export function drawPage(root, raw, { preview = false } = {}) {
   p.blocks.filter(b => !b.off).forEach(b => { const e = DRAW[b.type](b, ctx); if (!e) return; const k = b.type === "contact" ? "link" : b.type; if (k !== kind || !run) { run = el("div", "pg-run pg-run-" + k); wrap.append(run); kind = k; } run.append(e); });
   const foot = el("footer", "pg-foot"), a = el("a", "", "Made with Song Pool"); a.href = preview ? "#/page" : "../"; foot.append(a); wrap.append(foot); pg.append(wrap, ctx.audio); root.replaceChildren(...root.querySelectorAll("link"), pg); return p;
 }
-export const fontHref = k => FACES[k] ? `https://fonts.googleapis.com/css2?family=${FACES[k].replace(/ /g, "+")}:wght@400;500;600;700&display=swap` : "";
+/* Our own copies, in fonts/. Files there go by the portfolio's names for them. */
+export const fontHref = k => FACES[k] ? new URL(`fonts/${k === "mono" ? "jetbrains" : k}.css${new URL(import.meta.url).search}`, import.meta.url).href : "";

@@ -1,3 +1,9 @@
+# SONG POOL v32.6.0 - 16 and over, and our own fonts
+
+**Rules:** publish `firestore.rules` before the site goes live. A request to join now has to say the person is 16 or over. Storage rules are the same as before.
+
+**Fonts:** they live in `fonts/`. To add one, see the top of `fonts/make.mjs`.
+
 # SONG POOL v32.5.2 - New messages show up again
 
 **Rules:** nothing to publish. They're the same as v32.4.0.
