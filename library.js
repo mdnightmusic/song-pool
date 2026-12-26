@@ -1,8 +1,9 @@
 /* The library: songs someone hearted, and ones they kept. Kept in users/<me>/library, where only they can look.
    An entry says which song it is. A Song Pool song is read from its post each time, so one that's been changed or
    deleted shows as it is now. A Spotify, Apple Music or SoundCloud one is its link and what the person called it.
-     { title, owner, postId, singleId, link, likes: [posts of it I hearted], saved, at } */
+     { title, owner, postId, singleId, link, likes: [posts of it I hearted, or "me"], saved, at } */
 const PAGE = 40, WEEK = 7 * 864e5, MOST_LIKES = 20, QUEUE = 300;
+const SELF = "me"; /* among the likes: a heart on a song from somewhere else that nobody here has posted. Post ids are longer, so it is never one. */
 const FROM = ["Song Pool", "Spotify", "Apple Music", "SoundCloud"];
 
 export function setup(app) {
@@ -68,14 +69,14 @@ export function setup(app) {
       else f.likes.filter(x => !(have.likes || []).includes(x)).forEach(x => jobs.push([id, { likes: app.arrayUnion(x) }]));
     });
     while (jobs.length) { const b = app.writeBatch(app.db); jobs.splice(0, 400).forEach(([id, v]) => b.set(at(id), v, { merge: true })); await b.commit(); }
-    for (const s of [...all.values()]) for (const id of s.likes || []) if (!hearted.has(id) && (await app.getDoc(app.doc(app.db, "posts", id))).exists()) await unheart(all.get(s.id) || s, id);
+    for (const s of [...all.values()]) for (const id of s.likes || []) if (id !== SELF && !hearted.has(id) && (await app.getDoc(app.doc(app.db, "posts", id))).exists()) await unheart(all.get(s.id) || s, id);
     await app.setDoc(mark, { filledAt: app.stamp() });
   }
 
   /* ---- what each one is ---- */
   const theirs = s => s.link ? app.embedOf(s.link) : null, from = s => { const e = theirs(s); return e ? e.name : "Song Pool"; };
   const titleOf = s => { const e = theirs(s), n = songs.get(s.id); return (n && (n.title || n.fileName)) || s.title || (e ? app.nameIn(e) || app.kindOf(e) : "Untitled"); };
-  const artistOf = s => s.owner ? app.nameOf(s.owner, people) : "";
+  const ownerOf = s => { const d = songs.get(s.id); return String((d && (d.authorEmail || d.ownerEmail)) || s.owner || "").toLowerCase(); }, artistOf = s => ownerOf(s) ? app.nameOf(ownerOf(s), people) : "";
   const byName = f => (a, b) => f(a).localeCompare(f(b), undefined, { sensitivity: "base", numeric: true }) || app.ms(b.at) - app.ms(a.at);
   const SORT = { new: (a, b) => app.ms(b.at) - app.ms(a.at), title: byName(titleOf), artist: byName(s => artistOf(s) || "\uffff") };
   const kept = () => [...all.values()].filter(s => (s.saved || liked(s)) && (s.link ? theirs(s) : s.postId || s.singleId) && !(s.owner && app.blocked(s.owner)));
@@ -91,65 +92,93 @@ export function setup(app) {
     let got = 0;
     await Promise.all([...ask.map(async s => { try { songs.set(s.id, await app.read(s)); got++; } catch (_) { /* offline, and never opened here */ } }),
       who.length && app.people(who).then(p => { who.forEach(o => { if (p[o]) got++; }); people = { ...people, ...p }; })]);
+    const late = [...new Set(ask.map(ownerOf).filter(o => o && !people[o]))]; if (late.length) { const p = await app.people(late).catch(() => ({})); people = { ...people, ...p }; got++; }
     return got > 0;
   }
   const playable = s => !s.link && songs.get(s.id) && app.srcOf(songs.get(s.id));
-  /* What plays after a press in the list: the list, in the order it's in. */
-  async function queue(src) {
-    const l = list().filter(s => !s.link), i = Math.max(0, l.findIndex(s => songs.get(s.id) && app.srcOf(songs.get(s.id)) === src)), some = l.slice(l.length > QUEUE ? i : 0).slice(0, QUEUE);
+  /* What plays after a press in a list: the list, in the order it's in. */
+  async function queueOf(entries, src) {
+    const l = entries.filter(s => !s.link), i = Math.max(0, l.findIndex(s => songs.get(s.id) && app.srcOf(songs.get(s.id)) === src)), some = l.slice(l.length > QUEUE ? i : 0).slice(0, QUEUE);
     await look(some);
-    return some.filter(playable).map(s => { const d = songs.get(s.id); return { src: app.srcOf(d), title: titleOf(s), storagePath: d.storagePath || "", cover: app.coverOf(d), projectId: "", songId: "", trackId: null, label: artistOf(s), singleOwner: s.owner || "", singleId: d.singleId || s.singleId || "", postId: s.postId || "" }; });
+    return some.filter(playable).map(s => { const d = songs.get(s.id); return { src: app.srcOf(d), title: titleOf(s), storagePath: d.storagePath || "", cover: app.coverOf(d), projectId: "", songId: "", trackId: null, label: artistOf(s), singleOwner: ownerOf(s), singleId: d.singleId || s.singleId || "", postId: s.postId || "" }; });
   }
+  const queue = src => queueOf(list(), src);
 
   /* ---- the page ---- */
-  const heartBtn = (s, title) => s.link && !liked(s) ? "" : `<button type="button" class="lib-ic${liked(s) ? " on" : ""}" data-libheart="${esc(s.id)}" aria-pressed="${liked(s)}" aria-label="${esc((liked(s) ? "Unlike " : "Like ") + title)}">${ico("heart", liked(s))}</button>`;
-  function rowHTML(s) {
-    const e = theirs(s), title = titleOf(s), who = artistOf(s), d = songs.get(s.id), post = s.postId || (s.likes || [])[0];
-    const nameForm = editing === s.id ? `<form class="lib-name" data-libname="${esc(s.id)}"><input type="text" maxlength="120" value="${esc(s.title || title)}" aria-label="What it's called"><button class="small hot">Save</button></form>` : "";
-    if (!e && (d === null || (d && !app.srcOf(d)))) return `<div class="lib-row gone" data-key="${esc(s.id)}"><span class="lib-cover"><span class="emptycover" aria-hidden="true">♪</span></span><div class="lib-what"><b>${esc(title)}</b><small>No longer on Song Pool</small></div><button type="button" class="small" data-libdrop="${esc(s.id)}">Remove</button></div>`;
-    const menu = app.moreMenu("More about " + title, `${post ? `<button type="button" data-libpost="${esc(post)}">Go to post</button>` : ""}${s.owner && s.owner !== app.me ? `<a href="${esc(app.profileHref(s.owner))}">View profile</a>` : ""}${e ? `<button type="button" data-librename="${esc(s.id)}">Rename</button><button type="button" data-libcopy="${esc(e.page)}">Copy link</button><a href="${esc(e.page)}" target="_blank" rel="noopener noreferrer">Open in ${esc(e.name)}</a>` : ""}${s.saved ? app.keepBtn(s) : ""}`);
-    if (e) return `<div class="lib-row theirs" data-key="${esc(s.id)}">${nameForm || app.card(e, title)}${heartBtn(s, title)}${menu}</div>`;
-    return `<div class="lib-row ours" data-key="${esc(s.id)}"><span class="lib-cover">${app.coverHTML(d || {}, "")}${d ? app.playButton(app.srcOf(d), title, app.coverOf(d)) : ""}</span><div class="lib-what"><b>${esc(title)}</b><small>${esc(who || " ")}</small></div>${heartBtn(s, title)}${menu}</div>`;
+  const shown = new Map(); /* songs with a heart button on the page, in the library or not */
+  const heartBtn = s => { const on = liked(all.get(s.id) || {}); shown.set(s.id, s); return `<button type="button" class="lib-ic${on ? " on" : ""}" data-libheart="${esc(s.id)}" aria-pressed="${on}" aria-label="${esc((on ? "Unlike " : "Like ") + titleOf(s))}">${ico("heart", on)}</button>`; };
+  async function hearted(id) {
+    const s = all.get(id) || shown.get(id); if (!s) return; const have = all.get(id);
+    if (!have || !liked(have)) return void await (s.link ? inLine(heart)(s, SELF, true) : app.like(s.postId, true));
+    for (const p of [...have.likes]) { if (p !== SELF) await app.like(p, false); await inLine(async () => { const left = all.get(id); if (left) await unheart(left, p); })(); }
   }
+  const linkMenu = e => `<button type="button" data-libcopy="${esc(e.page)}">Copy link</button><a href="${esc(e.page)}" target="_blank" rel="noopener noreferrer">Open in ${esc(e.name)}</a>`;
+  const isGone = s => { const d = songs.get(s.id); return !s.link && (d === null || !!(d && !app.srcOf(d))); };
+  /* A row, here and in a playlist. o: first (before the cover), play (what the play button queues), named (a form in place of the name), tail (after the name), own (more in its menu), drop (the button on one that's gone). */
+  function rowHTML(s, o) {
+    const e = theirs(s), title = titleOf(s), d = songs.get(s.id), post = s.postId || (s.likes || []).find(x => x !== SELF), key = esc(o.key || s.id), who = ownerOf(s), first = o.first || "";
+    if (isGone(s)) return `<div class="lib-row gone" data-key="${key}">${first}<span class="lib-cover"><span class="emptycover" aria-hidden="true">♪</span></span><div class="lib-what"><b>${esc(title)}</b><small>No longer on Song Pool</small></div>${o.drop || ""}</div>`;
+    const menu = app.moreMenu("More about " + title, `${post ? `<button type="button" data-libpost="${esc(post)}">Go to post</button>` : ""}${who && who !== app.me ? `<a href="${esc(app.profileHref(who))}">View profile</a>` : ""}${e ? `${o.rename || ""}${linkMenu(e)}` : ""}${o.own || ""}`);
+    if (e) return `<div class="lib-row theirs" data-key="${key}">${first}${o.named || app.card(e, title)}${o.tail || ""}${menu}</div>`;
+    return `<div class="lib-row ours" data-key="${key}">${first}<span class="lib-cover">${app.coverHTML(d || {}, "")}${d ? app.playButton(app.srcOf(d), title, app.coverOf(d), o.play) : ""}</span><div class="lib-what"><b>${esc(title)}</b><small>${esc(artistOf(s) || " ")}</small></div>${o.tail || ""}${menu}</div>`;
+  }
+  const myRow = s => rowHTML(s, { play: { q: "library" }, tail: heartBtn(s), drop: `<button type="button" class="small" data-libdrop="${esc(s.id)}">Remove</button>`,
+    named: editing === s.id ? `<form class="lib-name" data-libname="${esc(s.id)}"><input type="text" maxlength="120" value="${esc(s.title || titleOf(s))}" aria-label="What it's called"><button class="small hot">Save</button></form>` : "",
+    rename: `<button type="button" data-librename="${esc(s.id)}">Rename</button>`, own: `${s.saved ? app.keepBtn(s) : ""}${app.listBtn({ ...fields(s), id: s.id, title: titleOf(s) })}` });
+  /* Presses every row answers to. True when it was one. */
+  function pressed(ev) {
+    const t = ev.target, b = t.closest("button"), d = b ? b.dataset : {}, shut = () => { const m = b.closest("details"); if (m) m.open = false; };
+    if (d.libpost) { shut(); app.openPost(d.libpost); return true; }
+    if (d.libcopy) { shut(); app.copy(d.libcopy); return true; }
+    if (d.libheart) { act(b, () => hearted(d.libheart)); return true; }
+    const row = t.closest(".lib-row.ours"); if (!row || t.closest("button,a,summary,details,input,form") || String(getSelection() || "")) return false;
+    const p = row.querySelector("[data-playbtn]"); if (p) p.click(); return !!p;
+  }
+  /* A box to paste a link into. done(song) says what happened, in words. */
+  const linkForm = says => `<form class="lib-add" id="libForm" hidden><label>Paste a song's link<input type="text" id="libLink" inputmode="url" maxlength="1000" placeholder="From Spotify, Apple Music or SoundCloud" autocomplete="off" spellcheck="false"></label><div class="c-out" id="libOut" hidden></div><p class="msg bad" id="libSays" hidden></p><button class="hot">${says}</button></form>`;
+  function wireLink($, opener, done) {
+    const form = $("#libForm"), link = $("#libLink"), outside = app.wireOutside($("#libOut"), link), says = t => { $("#libSays").textContent = t; $("#libSays").hidden = !t; };
+    const show = on => { form.hidden = !on; opener.setAttribute("aria-expanded", on); if (on) link.focus(); else says(""); };
+    link.oninput = () => says(""); opener.onclick = () => show(form.hidden);
+    form.onsubmit = ev => {
+      ev.preventDefault(); const s = app.songIn(link.value);
+      if (!s) return says(app.shortHelp(link.value) || "That isn't a song link from Spotify, Apple Music or SoundCloud.");
+      act(form.querySelector(".hot"), async () => { const t = await done(app.keepLink(s.e, outside.name())); link.value = ""; outside.clear(); show(false); return t; });
+    };
+  }
+  const act = async (b, f) => { b.disabled = true; try { const t = await f(); if (t) app.toast(t); } catch (e) { console.error(e); app.toast(app.errText(e), true); } finally { b.disabled = false; } };
   const NOTHING = {
     all: ["Nothing here yet", "Heart a song anywhere on Song Pool and it shows up here. You can also add a song without liking it, or paste a link from Spotify, Apple Music or SoundCloud."],
     liked: ["No liked songs yet", "Heart a song anywhere on Song Pool and it shows up here."],
     saved: ["Nothing saved yet", "Choose Add to library on a song, or add a link. Only you can see what you save."]
   };
-  function open(box) {
-    Object.assign(view, { find: "", shown: PAGE }); editing = "";
+  function open(box, tab) {
+    Object.assign(view, { find: "", shown: PAGE }, tab && { tab }); editing = "";
     box.innerHTML = `<div class="lib"><div class="lib-top"><h1>Library</h1><button type="button" id="libAdd" aria-expanded="false">${ico("plus")}<span>Add a link</span></button></div>
-      <form class="lib-add" id="libForm" hidden><label>Paste a song's link<input type="text" id="libLink" inputmode="url" maxlength="1000" placeholder="From Spotify, Apple Music or SoundCloud" autocomplete="off" spellcheck="false"></label><div class="c-out" id="libOut" hidden></div><p class="msg bad" id="libSays" hidden></p><button class="hot">Add to library</button></form>
-      <div class="lib-bar" id="libBar"><div class="feed-scope" role="group" aria-label="Show">${[["all", "All"], ["liked", "Liked"], ["saved", "Saved"]].map(([k, t]) => `<button type="button" data-libtab="${k}">${t}</button>`).join("")}</div>
-        <div class="lib-tools"><input type="search" id="libFind" placeholder="Search your library" aria-label="Search your library" autocomplete="off"><select id="libFrom" aria-label="Where it's from"></select><select id="libSort" aria-label="Order"><option value="new">Newest</option><option value="title">By title</option><option value="artist">By artist</option></select></div></div>
+      ${linkForm("Add to library")}
+      <div class="lib-bar" id="libBar"><div class="feed-scope" role="group" aria-label="Show">${[["all", "All"], ["liked", "Liked"], ["saved", "Saved"], ["lists", "Playlists"]].map(([k, t]) => `<button type="button" data-libtab="${k}">${t}</button>`).join("")}</div>
+        <div class="lib-tools" id="libTools"><input type="search" id="libFind" placeholder="Search your library" aria-label="Search your library" autocomplete="off"><select id="libFrom" aria-label="Where it's from"></select><select id="libSort" aria-label="Order"><option value="new">Newest</option><option value="title">By title</option><option value="artist">By artist</option></select></div></div>
       <div class="lib-acts" id="libActs"><button type="button" class="hot" data-alplay>${app.icons.play}Play</button><button type="button" id="libShuffle">${app.icons.shuffle}Shuffle</button><span class="note" id="libCount"></span></div>
-      <div class="lib-list" id="libList"><div class="empty">Loading…</div></div><button type="button" class="lib-more" id="libMore" hidden>Show more</button></div>`;
-    const $ = s => box.querySelector(s), form = $("#libForm"), link = $("#libLink"), rows = $("#libList"), outside = app.wireOutside($("#libOut"), link);
-    const says = t => { $("#libSays").textContent = t; $("#libSays").hidden = !t; };
+      <div id="libLists" hidden></div><div class="lib-list" id="libList"><div class="empty">Loading…</div></div><button type="button" class="lib-more" id="libMore" hidden>Show more</button></div>`;
+    const $ = s => box.querySelector(s), rows = $("#libList");
     const paint = () => {
       if (!rows.isConnected) return;
       const have = kept(), l = list(), some = l.slice(0, view.shown), places = FROM.filter(f => have.some(s => from(s) === f));
       if (view.from && !places.includes(view.from)) { view.from = ""; return paint(); }
+      const lists = view.tab === "lists"; for (const id of ["libTools", "libAdd", "libList"]) $("#" + id).hidden = lists; $("#libLists").hidden = !lists; if (lists) $("#libForm").hidden = true;
       box.querySelectorAll("[data-libtab]").forEach(b => { const on = b.dataset.libtab === view.tab; b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); });
-      $("#libBar").hidden = !have.length; $("#libFrom").hidden = places.length < 2; $("#libSort").value = view.sort;
+      if (lists) { $("#libActs").hidden = $("#libMore").hidden = true; return void app.lists($("#libLists")); }
+      $("#libBar").hidden = false; $("#libTools").hidden = !have.length; $("#libFrom").hidden = places.length < 2; $("#libSort").value = view.sort;
       app.repaint($("#libFrom"), `<option value="">Anywhere</option>${places.map(f => `<option>${f}</option>`).join("")}`); $("#libFrom").value = view.from;
       const [head, help] = NOTHING[view.tab], waiting = !sure && !failed && navigator.onLine;
-      app.repaint(rows, some.length ? some.map(rowHTML).join("") : failed ? `<p class="msg bad">${esc(failed)}</p>` : filling || waiting ? `<div class="empty">Loading…</div>`
+      app.repaint(rows, some.length ? some.map(myRow).join("") : failed ? `<p class="msg bad">${esc(failed)}</p>` : filling || waiting ? `<div class="empty">Loading…</div>`
         : view.find || view.from ? `<div class="empty">Nothing matches that.</div>` : `<div class="empty"><b>${head}</b><br>${help}</div>`);
       $("#libActs").hidden = !l.length; $("#libCount").textContent = l.length === 1 ? "1 song" : l.length + " songs";
       const ours = some.some(playable); $("[data-alplay]").hidden = $("#libShuffle").hidden = !ours; $("#libMore").hidden = l.length <= view.shown;
       app.wirePlayer(rows);
       look([...some, ...(view.find || view.sort === "artist" ? have.map(s => ({ owner: s.owner, link: "-" })) : [])]).then(more => { if (more) paint(); });
     };
-    const act = async (b, f) => { b.disabled = true; try { const t = await f(); if (t) app.toast(t); } catch (e) { console.error(e); app.toast(app.errText(e), true); } finally { b.disabled = false; } };
-    form.onsubmit = ev => {
-      ev.preventDefault(); const s = app.songIn(link.value);
-      if (!s) return says(app.shortHelp(link.value) || "That isn't a song link from Spotify, Apple Music or SoundCloud.");
-      act(form.querySelector(".hot"), async () => { const t = await inLine(keep)(app.keepLink(s.e, outside.name()), true); link.value = ""; outside.clear(); toggleForm(false); return t; });
-    };
-    link.oninput = () => says("");
-    const toggleForm = on => { form.hidden = !on; $("#libAdd").setAttribute("aria-expanded", on); if (on) link.focus(); else says(""); };
-    $("#libAdd").onclick = () => toggleForm(form.hidden);
+    wireLink($, $("#libAdd"), one => inLine(keep)(one, true));
     $("#libFind").oninput = ev => { view.find = ev.target.value; view.shown = PAGE; paint(); };
     $("#libFrom").onchange = ev => { view.from = ev.target.value; view.shown = PAGE; paint(); };
     $("#libSort").onchange = ev => { view.sort = ev.target.value; view.shown = PAGE; paint(); };
@@ -166,20 +195,14 @@ export function setup(app) {
     box.firstElementChild.addEventListener("click", ev => {
       const t = ev.target, b = t.closest("button"), d = b ? b.dataset : {}, shut = () => { const m = b.closest("details"); if (m) m.open = false; };
       if (d.libtab) { view.tab = d.libtab; view.shown = PAGE; return paint(); }
-      if (d.libpost) { shut(); return app.openPost(d.libpost); }
-      if (d.libcopy) { shut(); return app.copy(d.libcopy); }
       if (d.librename) { shut(); editing = d.librename; paint(); const i = rows.querySelector(".lib-name input"); if (i) { i.focus(); i.select(); } return; }
       if (d.libdrop) return act(b, async () => { await app.deleteDoc(at(d.libdrop)); });
-      if (d.libheart) return act(b, async () => {
-        const s = all.get(d.libheart); if (!s) return;
-        if (!liked(s)) return void await app.like(s.postId, true);
-        for (const p of [...s.likes]) { await app.like(p, false); await inLine(async () => { const left = all.get(s.id); if (left) await unheart(left, p); })(); }
-      });
-      /* anywhere else on one of our rows plays it */
-      const row = t.closest(".lib-row.ours"); if (row && !t.closest("button,a,summary,details,input,form") && !String(getSelection() || "")) { const p = row.querySelector("[data-playbtn]"); if (p) p.click(); }
+      pressed(ev);
     });
     page = paint; watch(); paint();
     return () => { if (page === paint) page = null; };
   }
-  return { open, has, keep: inLine(keep), heart: inLine(heart), queue, stop() { if (stopWatch) stopWatch(); stopWatch = null; sure = false; page = null; } };
+  /* What playlists share: how a song is read, named and drawn. listen: my library, now and whenever it changes. */
+  const rows = { titleOf, artistOf, ownerOf, look, queueOf, rowHTML, heartBtn, linkMenu, isGone, pressed, linkForm, wireLink, act, playable, read: s => songs.get(s.id), listen(f) { const g = () => f(kept().sort(SORT.new)); page = g; watch(); g(); return () => { if (page === g) page = null; }; } };
+  return { open, has, keep: inLine(keep), heart: inLine(heart), queue, rows, stop() { if (stopWatch) stopWatch(); stopWatch = null; sure = false; page = null; } };
 }

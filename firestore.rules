@@ -438,6 +438,23 @@ service cloud.firestore {
           && request.resource.data.at is timestamp;
       }
 
+      // Playlists: mine alone, until I show one on my profile. Then members
+      // can look at that one. Admins included: a private one stays private.
+      // songs says which songs, order says in what order. What's in them is
+      // checked again on the page that shows them.
+      match /playlists/{plid} {
+        allow read: if approved() && (em == me() || resource.data.shown == true);
+        allow delete: if approved() && em == me();
+        allow create, update: if approved() && em == me()
+          && request.resource.data.keys().hasOnly(["name", "about", "shown", "songs", "order", "at", "changedAt"])
+          && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 120
+          && request.resource.data.get("about", "") is string && request.resource.data.get("about", "").size() <= 300
+          && request.resource.data.shown is bool
+          && request.resource.data.songs is map && request.resource.data.songs.size() <= 500
+          && request.resource.data.order is list && request.resource.data.order.size() <= 600
+          && request.resource.data.at is timestamp && request.resource.data.changedAt is timestamp;
+      }
+
       // Friends: readable for the friends count. An entry needs an accepted
       // request between the two people; either one can remove it.
       match /friends/{other} {
