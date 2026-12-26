@@ -1,3 +1,11 @@
+# SONG POOL v34.2.0 - Lyrics that sync themselves
+
+**Rules:** the same as v33.0.0.
+
+**New files:** `lyric-ai.js` (the box in the lyrics editor), `vocals.js` (cuts the song up and sends it) and `lyric-sync.js` (matches what was heard to the lines). They load when the editor opens. `lyrics/` is a small Cloudflare Worker that does the listening; `lyrics/README.md` says how it works and how to put it live.
+
+**Taken out:** the old transcriber that ran in the browser, with `listen.html` and `listen.js`. Nothing is downloaded from jsDelivr or Hugging Face any more.
+
 # SONG POOL v34.1.0 - Albums, queue and sleep timer
 
 **Rules:** the same as v33.0.0.

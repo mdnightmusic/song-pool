@@ -21,14 +21,14 @@ import {
   query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch as fbBatch, arrayUnion, arrayRemove, increment, getCountFromServer, FieldPath, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
-  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
+  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.1.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.1.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.1.0";
-import { sleeper, lately } from "./listening.js?v=34.1.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.1.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.2.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.2.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.2.0";
+import { sleeper, lately } from "./listening.js?v=34.2.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.2.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -62,7 +62,7 @@ async function forgetDevice() { kept.set("sp_kept", "clear"); kept.set("sp_bin",
 async function leaveAccount(b) {
   const done = await Promise.race([waitForPendingWrites(db).then(() => true, () => true), new Promise(r => setTimeout(() => r(false), navigator.onLine ? 4000 : 300))]);
   if (!done && b && !confirmClick(b, "Lose unsent changes?")) return toast("Some of what you wrote hasn't been sent yet. Get back online first, or press again to sign out without it.", true);
-  recent().clear(); await signOut(auth);
+  recent().clear(); if (lyricBox) lyricBox.stop(); await signOut(auth);
 }
 function netBar() { document.body.classList.toggle("is-offline", !navigator.onLine); } /* shows the Offline tag beside the bell */
 addEventListener("offline", () => { netBar(); if (access) toast("You're offline. What you write sends when you're back."); }); addEventListener("online", () => { netBar(); if (!user || !access) return; if (oldProfile) ensureProfile(); const bin = kept.get("sp_bin"); if (bin) { kept.set("sp_bin", ""); deleteStoredPaths(JSON.parse(bin)).catch(() => {}); } });
@@ -76,6 +76,7 @@ const part = name => import(`./${name}.js${VERSION}`).catch(() => new Promise(r 
 const $ = (sel, rootEl = document) => rootEl.querySelector(sel);
 /* The song finder's address (songs/). Empty: songs from Apple's catalogue play in Apple's own player. */
 const FINDER = "https://songs.mdnightmusic.workers.dev";
+const LYRICS = "https://lyrics.mdnightmusic.workers.dev";
 /* Songs from YouTube, Spotify, Apple Music and SoundCloud, in posts and chats. */
 const players = setupPlayers({ esc: s => esc(s), ico: n => ico(n), say: t => toast(t, true), keep: (e, title) => keepBtn(keepLink(e, title), true), at: src => spState.src !== src ? "" : spAu().paused ? "now" : "on", home: e => homeOf(e),
   play: (e, b) => { const c = b.closest("[data-post]"), p = c && postRefs.get(c.dataset.post); if (p) learn("open", p); spPress(b, e); } });
@@ -1253,7 +1254,7 @@ function spLoadItem(item, autoplay) {
   const bar = ensureSpBar();
   const own = bar.querySelector("#spAudio"), au = item.out ? theirs : own; /* one or the other, never both */
   if (!item.out) theirs.close(); else if (own.dataset.src) { own.pause(); own.dataset.src = ""; own.removeAttribute("src"); own.load(); } /* emptied, so a keyboard's play key can't start it under theirs */
-  if (au.dataset.src !== item.src) { spLyrOverride = null; spSyncOn = false; spSyncIdx = -1; spTranscribeStatus = ""; }
+  if (au.dataset.src !== item.src) { spLyrOverride = null; spSyncOn = false; spSyncIdx = -1; }
   spLyrics = []; spLyricKey = null;
   spFeedback = []; spFeedbackKey = null;
     if (item.projectId && item.songId) {
@@ -1397,7 +1398,7 @@ function spLiveSyncEnterKeydown(ev) {
   if (!spSyncOn || spSyncIdx < 0 || ev.key !== "Enter") return;
   const t = ev.target;
   const tag = (t && t.tagName) || "";
-  if (tag === "TEXTAREA" || tag === "SELECT" || (t && t.isContentEditable)) return;
+  if ((tag === "TEXTAREA" && !t.matches(".sp-lyr-text")) || tag === "SELECT" || (t && t.isContentEditable)) return;
   const bar = $("#spBar"); const lyr = bar ? bar.querySelector("#spLyrics") : null;
   if (!bar || bar.hidden || !lyr || lyr.hidden) return;
   ev.preventDefault(); ev.stopPropagation();
@@ -1726,7 +1727,7 @@ function hideSpBar(stop) {
   const bar = $("#spBar"); if (!bar) return;
   const au = spAu();
   if (stop && au) { try { au.pause(); au.currentTime = 0; } catch (_) {} } if (theirs) theirs.close(); /* v30.9.5 patch: closing the player resets playback — the next play starts from 0:00, never resumes mid-track */
-    spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spTranscribeStatus = ""; spPinColorNote = ""; spHidePinPops(bar);
+    spSyncOn = false; spSyncIdx = -1; spLyrOverride = null; spPinColorNote = ""; spHidePinPops(bar);
   bar.hidden = true; spAsk++; spLooks++; bar.classList.remove("finding"); spOutLook(null);
   bar.classList.remove("is-full");
   const full = bar.querySelector("#spFull");
@@ -1745,7 +1746,8 @@ function spSortLyrics() {
      lines in place after the last stamp. */
   const clean = (spLyrics || []).filter(l => l && (typeof l.text === "string" || l.text != null)).map(l => {
     const hasT = typeof l.t === "number" && isFinite(l.t);
-    return hasT ? { t: Math.max(0, Number(l.t)), text: String(l.text || "") } : { t: null, text: String(l.text || ""), ...(typeof l.was === "number" ? { was: l.was } : {}) };
+    const ask = l.ask ? { ask: true } : {}; /* a line to check */
+    return hasT ? { t: Math.max(0, Number(l.t)), text: String(l.text || ""), ...ask } : { t: null, text: String(l.text || ""), ...(typeof l.was === "number" ? { was: l.was } : {}), ...ask };
   });
   const stamped = clean.filter(l => l.t === null ? false : true).sort((a, b) => a.t - b.t);
   const plain = clean.filter(l => l.t === null);
@@ -1892,7 +1894,7 @@ async function spLoadLyrics(projectId, songId) {
         else if (typeof d.lyricsText === "string" && d.lyricsText.trim()) { spLyrics = spParsePastedLyrics(d.lyricsText); spSortLyrics(); }
       }
     } catch (_) {}
-    if (spLyricKey === key) paintSpLyrics();
+    spLyricsIn(key);
     return;
   }
   if (spLyricKey && spLyricKey.indexOf("post/") === 0) { /* v30.9.2: post-only lane */
@@ -1905,7 +1907,7 @@ async function spLoadLyrics(projectId, songId) {
         else if (typeof d.lyricsText === "string" && d.lyricsText.trim()) { spLyrics = spParsePastedLyrics(d.lyricsText); spSortLyrics(); }
       }
     } catch (_) {}
-    if (spLyricKey === key) paintSpLyrics();
+    spLyricsIn(key);
     return;
   }
   try {
@@ -1919,7 +1921,7 @@ async function spLoadLyrics(projectId, songId) {
       spSortLyrics();
     }
   } catch (_) {}
-  if (spLyricKey === key) paintSpLyrics();
+  spLyricsIn(key);
 }
 /* True once it's really saved. */
 async function spSaveLyrics() {
@@ -1985,555 +1987,25 @@ function spLyricsHighlight() {
     box.querySelectorAll("[data-lyrsync]").forEach(row => row.classList.toggle("sync", Number(row.dataset.lyrsync) === spSyncIdx));
   }
 }
-/* ---- audio-file transcriber (v30.9.11: upload-a-file lane + shared Whisper core) ----
-   Runs Transformers.js Whisper (tiny.en) in the browser, on the track loaded
-   in the player. Read lane (v30.9.10): the track's own Storage object is
-   downloaded in bounded 1 MB Range pieces, each a SEPARATE short GET stored
-   in Cache Storage under the real track URL plus a #sp= marker, so finished
-   pieces survive retries, tab closes and whole sessions, and a re-run
-   resumes at the first missing piece instead of re-reading the song.
-   A whole-file fetch is used ONLY when the endpoint answers a Range
-   request with 200 (Range unsupported): that body IS the whole file, it
-   is cached under .../track-whole/<name>, and returned as-is - progress
-   is never wiped by a 200 the way the v30.9.8 streaming reader did.
-   Every piece (including piece 0) retries on its own with a timeout that
-   covers headers AND body, so a stalled read aborts and retries instead
-   of hanging or dying at the SDK's fixed retry window - the
-   "storage/retry-limit-exceeded" / "Failed to fetch" deaths of v30.9.6
-   and v30.9.8, both of which relied on one long transfer. Tokens in
-   Storage download URLs never expire, so cached pieces stay valid. The
-   draft lands in the EDITOR only; nothing saves until Save lyrics.
-   v30.9.13: fixed the mangled text + the transcriber's language error - guaranteed 16 kHz mono prep + whisper-base.en + text fallback - the primary lane is Upload audio to transcribe - the
-   Commander picks the track's audio file on their own device and it is
-   transcribed straight from that local file (Musixmatch-style), with NO
-   Storage download at all, after the ranged-read lanes above kept dying
-   instantly ("Failed to fetch") in the live signed-in session. The
-   loaded-track ranged read stays as a secondary lane. Both lanes share
-   spRunWhisperOnBuffer (decode + Whisper). */
-let spTranscribing = false;
-let spTranscribeStatus = "";
-let spTrackBytesCache = null; /* key -> Promise: dedupes repeat taps while a read runs */
-function spTranscribeReadError(e) {
-  const code = (e && e.code) || "";
-  const msg = (e && e.message) || String(e || "unknown");
-  const both = code + " " + msg;
-  if (/unauthor|unauthenticated|permission/i.test(both)) return "Storage denied the read (" + (code || msg) + ") - check you are signed in and that storage.rules allows the read, then retry";
-  if (/not-found|404/i.test(both)) return "the uploaded file was not found in Storage (" + (code || msg) + ") - it may have been moved; paste or upload lyrics instead";
-  return "could not read the track file (" + (code || msg) + ")";
+/* ---- auto sync, and lyrics written from the song: the box is lyric-ai.js, and it asks our own small server (lyrics/) ---- */
+let lyricBox = null, lyricBoxAsked = false;
+function lyricHelp() {
+  if (lyricBox || lyricBoxAsked) return lyricBox; lyricBoxAsked = true;
+  part("lyric-ai").then(m => {
+    lyricBox = m.lyricAI({ at: LYRICS, token: () => auth.currentUser.getIdToken(), ears: () => part("vocals"), sync: () => part("lyric-sync"), esc, toast, confirmClick, paint: () => paintSpLyrics(),
+      bytes: async it => { const r = await fetch((off && off.localOf(it.src)) || it.src, { cache: "no-store" }).catch(() => null); if (!r || !r.ok) throw new Error("The song couldn't be opened. Try again in a minute."); return r.arrayBuffer(); },
+      done: (key, title) => { if (spLyricKey === key) spLyricsIn(key); else toast(`The lyrics for “${title}” are ready. Play it and open Lyrics to check them.`); } });
+    paintSpLyrics();
+  }).catch(() => { lyricBoxAsked = false; });
+  return null;
 }
-function spSleep(ms) { return new Promise(r => setTimeout(r, ms)); }
-const SP_TRACK_PIECE = 1024 * 1024; /* 1 MB pieces: each finishes well inside any retry window, so a failure costs seconds, never the whole song */
-const SP_TRACK_PIECE_TIMEOUT_MS = 45000; /* per-piece budget covering headers AND body; a healthy piece never gets near this */
-function spTrackPieceUrl(url, start, endInclusive) {
-  /* v30.9.10: piece keys are the REAL track URL with a #sp= marker fragment
-     (start-end). The synthetic https://sp.local/... keys of v30.9.9 were
-     allowed by cache.put but REJECTED by cache.match (the Cache Storage API
-     enforces response rules against the key URL), so every piece re-fetched
-     and the first fetch died instantly ("Failed to fetch") with the read
-     never starting. A fragment on the real URL has no network meaning and
-     is ignored by the match/put rules. */
-  return String(url || "") + "#sp=" + start + "-" + endInclusive;
-}
-function spTrackWholeUrl(url) { return String(url || "") + "#sp=whole"; }
-function spTrackDbOpen() {
-  /* IndexedDB backup store for track pieces: used only when Cache Storage
-     is unavailable, so a read always has somewhere durable to resume from. */
-  if (typeof indexedDB === "undefined") return Promise.resolve(null);
-  return new Promise(res => {
-    let req;
-    try { req = indexedDB.open("sp-track-bytes-db", 1); } catch (_) { res(null); return; }
-    req.onupgradeneeded = () => { try { req.result.createObjectStore("pieces"); } catch (_) {} };
-    req.onsuccess = () => res(req.result);
-    req.onerror = () => res(null);
-  });
-}
-async function spTrackDbGet(db, key) {
-  if (!db) return null;
-  return new Promise(res => {
-    try {
-      const rq = db.transaction("pieces", "readonly").objectStore("pieces").get(key);
-      rq.onsuccess = () => res(rq.result || null);
-      rq.onerror = () => res(null);
-    } catch (_) { res(null); }
-  });
-}
-async function spTrackDbPut(db, key, buf) {
-  if (!db || !buf) return false;
-  return new Promise(res => {
-    try {
-      const rq = db.transaction("pieces", "readwrite").objectStore("pieces").put(buf, key);
-      rq.onsuccess = () => res(true);
-      rq.onerror = () => res(false);
-    } catch (_) { res(false); }
-  });
-}
-async function spTrackCacheOpen() {
-  /* v2 cache: v1 stored pieces under synthetic sp.local keys whose matches
-     always miss (see spTrackPieceUrl), so v1 entries are dead weight. */
-  try { return ("caches" in window) ? await caches.open("sp-track-bytes-v2") : null; } catch (_) { return null; }
-}
-function spTrackBufToArrayBuffer(u8) {
-  /* slices (cache hits, subarrays) are not the buffer's start - detach once */
-  const b = u8.buffer;
-  return (b.byteOffset === 0 && b.byteLength === u8.byteLength) ? b : u8.slice(0).buffer;
-}
-async function spFetchRangePiece(url, start, endInclusive, cache, synthUrl, wholeSynthUrl, db) {
-  /* One bounded Range GET, cache-first under the real-URL piece key. Returns
-     { u8, whole } - whole:true means the server ignored Range and u8 is
-     the entire file (cached too). Throws on HTTP error, network failure,
-     timeout or a short piece, so the caller retries THIS piece only.
-     The timeout spans headers and body. No keepalive: it is a page-unload
-     hint and per-piece keepalive requests can fail the fetch outright on
-     some browsers. The piece is written to Cache Storage AND verified by
-     reading it straight back before success is reported. */
-  const want = endInclusive - start + 1;
-  if (cache && synthUrl) {
-    try {
-      const hit = await cache.match(new Request(synthUrl));
-      if (hit) {
-        const hu8 = new Uint8Array(await hit.arrayBuffer());
-        if (hu8.byteLength === want) return { u8: hu8, whole: false, fromCache: true };
-      }
-    } catch (_) {}
-  }
-  if (db && synthUrl) {
-    try {
-      const du = await spTrackDbGet(db, "piece|" + synthUrl);
-      if (du && du.byteLength === want) return { u8: new Uint8Array(du), whole: false, fromCache: true };
-    } catch (_) {}
-  }
-  let ctrl = null;
-  let timer = null;
-  try {
-    if (typeof AbortController !== "undefined") {
-      ctrl = new AbortController();
-      timer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, SP_TRACK_PIECE_TIMEOUT_MS);
-    }
-    const init = { mode: "cors", credentials: "omit", cache: "no-store", headers: { Range: "bytes=" + start + "-" + endInclusive } };
-    if (ctrl) init.signal = ctrl.signal;
-    const resp = await fetch(url, init);
-    if (resp.status === 206) {
-      const ab = await resp.arrayBuffer();
-      const u8 = new Uint8Array(ab);
-      if (u8.byteLength !== want) throw new Error("track piece at " + start + " came back short (" + u8.byteLength + " of " + want + " bytes)");
-      if (cache && synthUrl) {
-        try {
-          await cache.put(new Request(synthUrl), new Response(u8.slice(0)));
-          const back = await cache.match(new Request(synthUrl));
-          if (!back) throw new Error("track piece at " + start + " could not be stored");
-          const bk = new Uint8Array(await back.arrayBuffer());
-          if (bk.byteLength !== want) throw new Error("track piece at " + start + " stored short (" + bk.byteLength + " of " + want + " bytes)");
-        } catch (_) { await spTrackDbPut(db, "piece|" + synthUrl, u8.slice(0)); }
-      } else { await spTrackDbPut(db, "piece|" + synthUrl, u8.slice(0)); }
-      return { u8, whole: false, fromCache: false };
-    }
-    if (resp.status === 200) {
-      const ab = await resp.arrayBuffer();
-      const u8 = new Uint8Array(ab);
-      if (!u8.byteLength) throw new Error("track piece at " + start + " came back empty");
-      if (cache && wholeSynthUrl) {
-        try { await cache.put(new Request(wholeSynthUrl), new Response(u8.slice(0))); }
-        catch (_) { await spTrackDbPut(db, "whole|" + wholeSynthUrl, u8.slice(0)); }
-      } else if (wholeSynthUrl) { await spTrackDbPut(db, "whole|" + wholeSynthUrl, u8.slice(0)); }
-      return { u8, whole: true, fromCache: false };
-    }
-    throw new Error("HTTP " + resp.status + " while reading the track file");
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-async function spRunRangedTrackRead(url, expected, cache, name, onProgress, db) {
-  /* Every piece - piece 0 included - gets the same retry treatment.
-     A 200 whole-file answer at any piece returns the whole file at once
-     (already cached by spFetchRangePiece): never a buffer wipe.
-     Piece keys are the real URL plus a #sp= fragment (see
-     spTrackPieceUrl); the name param is kept for the dedupe lane only. */
-  const total = expected || 0;
-  if (!total) {
-    const whole = await spFetchWholeCached(url, cache, name, db);
-    return { u8: whole, total: whole.length, resumed: true, ranged: false };
-  }
-  const wholeSynth = spTrackWholeUrl(url);
-  const chunks = [];
-  let got = 0;
-  for (let start = 0; start < total; start += SP_TRACK_PIECE) {
-    const end = Math.min(total, start + SP_TRACK_PIECE) - 1;
-    const synthUrl = spTrackPieceUrl(url, start, end);
-    let piece = null;
-    let wholeU8 = null;
-    let lastErr = null;
-    for (let attempt = 0; attempt < 4 && !piece && !wholeU8; attempt++) {
-      if (attempt) await spSleep(Math.min(4000, 500 * attempt));
-      try {
-        const r = await spFetchRangePiece(url, start, end, cache, synthUrl, wholeSynth, db);
-        if (r.whole) wholeU8 = r.u8; else piece = r.u8;
-      } catch (e) { lastErr = e; }
-    }
-    if (wholeU8) {
-      if (onProgress) { try { onProgress(wholeU8.length, total); } catch (_) {} }
-      return { u8: wholeU8, total: wholeU8.length, resumed: false, ranged: false };
-    }
-    if (!piece) throw (lastErr || new Error("track read stopped at piece " + start));
-    chunks.push(piece);
-    got += piece.length;
-    if (onProgress) { try { onProgress(got, total); } catch (_) {} }
-  }
-  if (got !== total) throw new Error("track read stopped short (" + got + " of " + total + " bytes) - tap Transcribe audio file again to resume the rest");
-  const out = new Uint8Array(total);
-  let off = 0;
-  chunks.forEach(c => { out.set(c, off); off += c.length; });
-  return { u8: out, total, resumed: chunks.length > 1, ranged: true };
-}
-async function spFetchWholeCached(url, cache, name, db) {
-  /* Whole-file lane (unknown length, or a Range-refusing endpoint):
-     one GET through the promise cache so a repeat tap is free, stored
-     under a real-URL key (see spTrackPieceUrl), verified on write. */
-  const synth = spTrackWholeUrl(url);
-  if (cache) {
-    try {
-      const hit = await cache.match(new Request(synth));
-      if (hit) { const hab = await hit.arrayBuffer(); if (hab && hab.byteLength) return new Uint8Array(hab); }
-    } catch (_) {}
-  }
-  if (db) {
-    try {
-      const du = await spTrackDbGet(db, "whole|" + synth);
-      if (du && du.byteLength) return new Uint8Array(du);
-    } catch (_) {}
-  }
-  let dbRef = db;
-  if (!dbRef) { try { dbRef = await spTrackDbOpen(); } catch (_) {} }
-  const synthLive = synth;
-  if (!spTrackBytesCache) spTrackBytesCache = {};
-  const dedupeKey = synth ? ("whole|" + synth) : ("whole-url|" + url);
-  if (spTrackBytesCache[dedupeKey]) {
-    try { return await spTrackBytesCache[dedupeKey]; } catch (_) { delete spTrackBytesCache[dedupeKey]; }
-  }
-  const p = (async () => {
-    const resp = await fetch(url, { mode: "cors", credentials: "omit", cache: "no-store" });
-    if (!resp.ok) throw new Error("HTTP " + resp.status + " while reading the track file");
-    const ab = await resp.arrayBuffer();
-    const u8 = new Uint8Array(ab);
-    if (cache) {
-      try {
-        await cache.put(new Request(synthLive), new Response(u8.slice(0)));
-        const back = await cache.match(new Request(synthLive));
-        if (back) { const bk = new Uint8Array(await back.arrayBuffer()); if (bk.byteLength === u8.byteLength) return u8; }
-      } catch (_) {}
-    }
-    await spTrackDbPut(dbRef, "whole|" + synthLive, u8.slice(0));
-    return u8;
-  })();
-  spTrackBytesCache[dedupeKey] = p;
-  try { return await p; }
-  catch (e) { delete spTrackBytesCache[dedupeKey]; throw e; }
-}
-async function spReadTrackBytes(url, expected, cacheName, onProgress) {
-  /* v30.9.10 entry point: shared promise cache (same track re-tapped while
-     a read runs - or after it finished this session - costs zero network),
-     ranged 1 MB pieces with per-piece retries + Cache Storage persistence
-     across sessions (real-URL keys, verified writes, IndexedDB backup),
-     whole-file GET only when the server refuses Range. */
-  const totalHint = expected || 0;
-  const cache = await spTrackCacheOpen();
-  const db = await spTrackDbOpen();
-  if (!cacheName && !totalHint) {
-    const whole = await spFetchWholeCached(url, cache, "", db);
-    return { u8: whole, total: whole.length, resumed: true, ranged: false };
-  }
-  if (!cacheName) return spRunRangedTrackRead(url, totalHint, cache, "", onProgress, db);
-  if (!spTrackBytesCache) spTrackBytesCache = {};
-  const key = cacheName + "|" + (totalHint || 0);
-  if (spTrackBytesCache[key]) {
-    try { return await spTrackBytesCache[key]; } catch (_) { delete spTrackBytesCache[key]; }
-  }
-  const p = (async () => {
-    if (totalHint) return spRunRangedTrackRead(url, totalHint, cache, cacheName, onProgress, db);
-    const whole = await spFetchWholeCached(url, cache, cacheName, db);
-    return { u8: whole, total: whole.length, resumed: true, ranged: false };
-  })();
-  spTrackBytesCache[key] = p;
-  try { return await p; }
-  catch (e) { delete spTrackBytesCache[key]; throw e; }
-}
-function spTranscribeErrText(e) {
-  const code = (e && e.code) || "";
-  const msg = (e && e.message) || String(e || "unknown");
-  const both = code + " " + msg;
-  if (/unauthor|unauthenticated|permission/i.test(both)) return "Storage denied the read (" + (code || msg) + ") - check you are signed in and that storage.rules allows the read, then retry";
-  if (/not-found|404/i.test(both)) return "the uploaded file was not found in Storage (" + (code || msg) + ") - it may have been moved; paste or upload lyrics instead";
-  if (/timed out after|stopped short/i.test(msg)) return msg;
-  if (/came back short/i.test(msg)) return msg + " - tap Transcribe audio file again; finished pieces are kept, so it resumes where it stopped";
-  if (/HTTP \d+/i.test(msg)) return "could not read the track file (" + msg + ") - check you are signed in, then retry";
-  return "could not read the track file (" + (code ? code + " - " : "") + msg + ")";
-}
-function spPcmLevel(pcm) {
-  let peak = 0, sum = 0;
-  if (!pcm) return { peak: 0, rms: 0 };
-  for (let i = 0; i < pcm.length; i++) { const a = Math.abs(pcm[i]); if (a > peak) peak = a; sum += pcm[i] * pcm[i]; }
-  return { peak: peak, rms: pcm.length ? Math.sqrt(sum / pcm.length) : 0 };
-}
-async function spOnlineAudioToPcm16k(ab) {
-  /* v30.9.12: provably correct 16 kHz mono. Decode at the file's native
-     rate (no AudioContext sampleRate hint), average every channel into
-     one mono signal, then resample with OfflineAudioContext to exactly
-     16000 Hz and peak-normalize. The old lane trusted a 16kHz
-     AudioContext to do all three and fed channel 0 only - silent or
-     music-only left channels reached Whisper as if the song had no
-     vocals at all. */
-  const AC = window.AudioContext || window.webkitAudioContext;
-  const probeCtx = new AC();
-  let buf;
-  try { buf = await probeCtx.decodeAudioData(ab); }
-  catch (e) {
-    try { probeCtx.close(); } catch (_) {}
-    throw new Error("could not decode this audio file (" + ((e && e.message) || "decode failed") + ") - the file may be truncated or in an unsupported format (try MP3/WAV/M4A)");
-  }
-  try { probeCtx.close(); } catch (_) {}
-  const nCh = Math.max(1, buf.numberOfChannels || 1);
-  const mono = new Float32Array(buf.length);
-  for (let c = 0; c < nCh; c++) {
-    const ch = buf.getChannelData(c);
-    for (let i = 0; i < buf.length; i++) mono[i] += ch[i] / nCh;
-  }
-  let pcm = mono;
-  const srcRate = buf.sampleRate || 16000;
-  if (srcRate !== 16000) {
-    const Oc = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-    const outLen = Math.max(1, Math.round((buf.length / srcRate) * 16000));
-    const off = new Oc(1, outLen, 16000);
-    const src = off.createBuffer(1, buf.length, srcRate);
-    src.copyToChannel(mono, 0);
-    const node = off.createBufferSource();
-    node.buffer = src;
-    node.connect(off.destination);
-    node.start();
-    const rendered = await off.startRendering();
-    pcm = rendered.getChannelData(0);
-  }
-  const lvl = spPcmLevel(pcm);
-  if (lvl.peak > 0.0001 && lvl.peak < 0.95) {
-    const g = 0.95 / lvl.peak;
-    for (let i = 0; i < pcm.length; i++) pcm[i] *= g;
-  }
-  return { pcm: pcm, sampleRate: 16000, channels: nCh, srcRate: srcRate, duration: buf.duration, peak: lvl.peak, rms: lvl.rms };
-}
-let spEar = null, spEarJob = 0;
-function spListen(pcm, say) {
-  if (!spEar) {
-    const f = document.createElement("iframe"); f.setAttribute("sandbox", "allow-scripts"); f.hidden = true; f.title = "Transcriber"; f.src = `listen.html${VERSION}`;
-    spEar = { f, ready: new Promise((ok, no) => {
-      const t = setTimeout(() => { f.remove(); spEar = null; no(new Error("the transcriber didn't start - check your connection and try again")); }, 20000);
-      addEventListener("message", function hi(e) { if (e.source !== f.contentWindow || !e.data || !e.data.ready) return; clearTimeout(t); removeEventListener("message", hi); ok(); });
-    }) };
-    document.body.append(f);
-  }
-  const { f, ready } = spEar, id = ++spEarJob;
-  return ready.then(() => new Promise((ok, no) => {
-    addEventListener("message", function on(e) {
-      const m = e.data; if (e.source !== f.contentWindow || !m || m.id !== id) return;
-      if (typeof m.status === "string") return say(m.status);
-      removeEventListener("message", on);
-      if (m.out) ok(m.out); else no(new Error(String(m.error || "it stopped")));
-    });
-    f.contentWindow.postMessage({ id, pcm }, "*"); /* "*" because a sealed frame has no address of its own */
-  }));
-}
-async function spRunWhisperOnBuffer(ab, sourceLabel, keyAtStart) {
-  /* v30.9.11 shared core: decode an in-memory audio buffer and run Whisper,
-     landing the draft in the editor only. Both transcription lanes end here:
-     the uploaded-file lane (a local File's arrayBuffer) and the loaded-track
-     lane (bytes read out of Storage). keyAtStart guards against the track
-     changing underneath a long transcription. */
-  if (!ab || !ab.byteLength) throw new Error("that audio file came back empty - pick the track file again");
-  try {
-    const prep = await spOnlineAudioToPcm16k(ab);
-    const pcm = prep.pcm;
-    /* The speech code comes from outside, so it runs in a sealed frame (listen.html) that can't see the rest of the app. */
-    const out = await spListen(pcm, t => { spTranscribeStatus = t; paintSpLyrics(); });
-    if (typeof keyAtStart !== "undefined" && spLyricKey !== keyAtStart) throw new Error("track changed while transcribing - nothing was applied");
-    const chunks = (out && Array.isArray(out.chunks) ? out.chunks : []);
-    const diag = Math.round((prep.duration || 0)) + "s at " + prep.srcRate + " Hz, " + prep.channels + " ch tracked, peak " + prep.peak.toFixed(3);
-    /* v30.9.14: word chunks ("word" timestamps) group into lyric lines. Music
-       tags like "(upbeat music)" are Whisper describing the backing track,
-       not lyrics - dropped.
-       v30.9.15 FIX (Commander screenshot: 111 one-word "lines" on a real song),
-       corrected after re-running the model: captured real word chunks prove
-       (a) they carry NO "word" marker and always have a numeric start, so the
-       v30.9.14 guard never matched and grouping never ran at all - every word
-       fell through to the per-word map; and (b) each word END equals the next
-       word START exactly (0.1s rounding), so sub-second "pauses" do not exist
-       in this data - the only usable breath signal is a start-gap >= ~1s.
-       New rule: ANY chunk with a numeric start takes the word lane (segment
-       labels keep the old path via the shape test - multi-word first chunk
-       with a following chunk that starts BEFORE it ends). Breaks land only
-       at start-gaps >= 1.0s, sentence enders after >= 3 words, or the 14-word
-       cap; 1-2 word fragments merge back unless preceded by a >= 2s gap. */
-    const slugOf = s => String(s || "").toLowerCase().replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
-    const isMusicTag = s => { const slug = slugOf(s); return !slug || /^(music|upbeat music|instrumental|music playing|song playing|background music|intro|outro|interlude|beat|drums?|guitar|piano|verse|chorus|hook|bridge|breakdown|applause|cheering|laughter|singing|humming|whistling|beat drops?|music fades?)/.test(slug) || slug.split(" ").length <= 3 && /music|instrumental|beat|melody|song/.test(slug); };
-    const grouped = [];
-    const firstTs = chunks[0] && chunks[0].timestamp;
-    const startsNumeric = !!(firstTs && firstTs[0] != null && !isNaN(Number(firstTs[0])));
-    const firstWordCount = chunks[0] ? String(chunks[0].text || "").trim().split(/\s+/).filter(Boolean).length : 0;
-    const secondStartsInside = !!(chunks[1] && chunks[1].timestamp && chunks[0].timestamp && chunks[1].timestamp[0] != null && chunks[0].timestamp[1] != null && Number(chunks[1].timestamp[0]) < Number(chunks[0].timestamp[1]));
-    const looksLikeWordLane = startsNumeric && !(firstWordCount > 1 && secondStartsInside);
-    if (chunks.length && looksLikeWordLane) {
-      const words = [];
-      for (const wc of chunks) {
-        const wtxt = String(wc.text || "").trim();
-        if (!wtxt) continue;
-        const wt = wc.timestamp && wc.timestamp[0] != null && !isNaN(Number(wc.timestamp[0])) ? Number(wc.timestamp[0]) : null;
-        words.push({ t: wt, text: wtxt });
-      }
-      let cur = null;
-      for (const w of words) {
-        if (!cur) { cur = { t: w.t, text: w.text, n: 1, lastT: w.t }; continue; }
-        const gap = (w.t != null && cur.lastT != null) ? Math.max(0, w.t - cur.lastT) : 0;
-        const sentenceEnd = /[.!?]["')\]]*$/.test(cur.text);
-        if (gap >= 1.0 || (sentenceEnd && cur.n >= 3) || cur.n >= 14) {
-          grouped.push(cur);
-          cur = { t: w.t, text: w.text, n: 1, lastT: w.t };
-        } else {
-          cur.text += " " + w.text;
-          cur.lastT = w.t != null ? w.t : cur.lastT;
-          cur.n++;
-        }
-      }
-      if (cur) grouped.push(cur);
-      /* merge 1-2 word fragments back (a fragment after a >= 2s pause stays
-         its own line - e.g. a lone "Yeah" ad-lib after a breath) */
-      const merged = [];
-      for (const g of grouped) {
-        const prev = merged[merged.length - 1];
-        const pauseBefore = (prev && g.t != null && prev.lastT != null) ? g.t - prev.lastT : 0;
-        if (prev && g.n <= 2 && pauseBefore < 2) {
-          prev.text += " " + g.text;
-          prev.lastT = g.lastT != null ? g.lastT : prev.lastT;
-          prev.n += g.n;
-        } else {
-          merged.push(g);
-        }
-      }
-      grouped.length = 0;
-      for (const g of merged) grouped.push(g);
-    }
-    if (grouped.length) {
-      spLyrics = grouped.map(g => ({ t: g.t == null ? null : Math.round(g.t * 10) / 10, text: g.text })).filter(l => l.text && !(l.text.trim().split(/\s+/).filter(Boolean).length <= 2 && isMusicTag(l.text)));
-      /* v30.9.15: a tag-shaped WORD or two is still dropped, but a longer line
-         that merely mentions music is a lyric line, not a tag - keep it. */
-    } else if (chunks.length) {
-      spLyrics = chunks.map(c => ({ t: (c.timestamp && c.timestamp[0] != null) ? Math.round(Number(c.timestamp[0]) * 10) / 10 : null, text: String(c.text || "").trim() })).filter(l => l.text && !isMusicTag(l.text));
-    } else if (out && out.text && String(out.text).trim() && !isMusicTag(String(out.text))) {
-      /* v30.9.12 fallback: the model heard words but returned no usable
-         timestamps. Keep the words as unstamped lines for Live Sync
-         instead of throwing the whole draft away. */
-      const body = String(out.text).replace(/\uFFFD/g, " ").split(/(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
-      spLyrics = [{ t: 0, text: "" }].concat((body.length > 1 ? body : [String(out.text).trim()]).map(txt => ({ t: null, text: txt })));
-    }
-    if (!spLyrics.length) throw new Error("no lyrics were detected in this audio - try a clearer vocal recording (" + diag + ")");
-    spSortLyrics();
-    spTranscribeStatus = "Draft transcribed from " + sourceLabel + " (" + spLyrics.length + " lines). Edit the lines, run Live sync to fix timestamps, then Save lyrics.";
-    toast("Transcribed draft ready - edit it, then Save lyrics.");
-  } catch (e) { throw e; }
-}
-
-async function spTranscribeUploadedFile(file) {
-  /* v30.9.11 Musixmatch-style lane: transcribe a LOCAL audio file the
-     Commander picks on their own device. The file is read straight from
-     disk (file.arrayBuffer) - no Storage download, no Cache Storage pieces,
-     no network read of the track at all - so the instant "Failed to fetch"
-     deaths of the ranged-read lane cannot happen here. The draft lands in
-     the editor only; nothing saves until Save lyrics. */
-  if (spTranscribing) return;
-  if (!file) return;
-  const keyAtStart = spLyricKey;
-  spTranscribing = true;
-  spTranscribeStatus = "Reading " + (file.name || "audio file") + " from your device...";
-  paintSpLyrics();
-  try {
-    const ab = await file.arrayBuffer();
-    await spRunWhisperOnBuffer(ab, "your uploaded file" + (file.name ? " " + file.name : ""), keyAtStart);
-  } catch (e) {
-    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Paste or upload lyrics below instead - nothing was changed.";
-    toast("Audio transcription failed - paste or upload lyrics instead.", true);
-  }
-  spTranscribing = false;
+/* The song's lyrics are in. A draft that was finished meanwhile goes on top, to check and save. */
+function spLyricsIn(key) {
+  if (spLyricKey !== key) return; const draft = lyricBox && spCanEditLyrics() && lyricBox.take(key);
+  if (draft) { spLyrics = draft; spSortLyrics(); spSyncOn = false; spSyncIdx = spNextUnstamped(); spLyrOverride = "edit"; toast("Done. Check the lines, then press Save lyrics."); }
   paintSpLyrics();
 }
-async function spTranscribeAudioFile() {
-  if (spTranscribing) return;
-  const bar = $("#spBar"); const au = spAu();
-  if (!au || !au.src) { toast("Play a song first, then transcribe it.", true); return; } /* v30.9.2: works for singles too */
-  const keyAtStart = spLyricKey;
-  spTranscribing = true;
-  spTranscribeStatus = "Reading the audio track...";
-  paintSpLyrics();
-  try {
-    const itemNow = spQueue[spIndex] || {};
-    const trackUrl = itemNow.src || au.src || "";
-    if (!trackUrl) throw new Error("No audio loaded for this track yet - play it once, then transcribe.");
-    let ab = null;
-    let readErr = null;
-    const storedPath = bucketPathOf(itemNow.storagePath || "") || bucketPathOf(trackUrl);
-    if (storageReady() && storedPath) {
-      /* v30.9.9 read order: (1) ranged 1 MB pieces, each cached in Cache
-         Storage, resuming across retries and sessions. (2) no
-         whole-object getBytes() lane anymore - it burns a fixed retry
-         window and dies on this exact file (the error the Commander kept
-         seeing). Short reads are still never decoded. (3) pre-Storage
-         data: tracks decode locally. (4) truly external URLs fall back
-         to one fetch. */
-      const refNow = sref(storage, storedPath);
-      let dlUrl = "";
-      let expected = 0;
-      const hbStart = Date.now();
-      const hb = setInterval(() => {
-        if (spTranscribing) {
-          spTranscribeStatus = "Reading the audio track... (" + Math.max(1, Math.round((Date.now() - hbStart) / 1000)) + "s)";
-          paintSpLyrics();
-        }
-      }, 1000);
-      try { dlUrl = await getDownloadURL(refNow); } catch (e) { readErr = new Error(spTranscribeErrText(e)); }
-      try { const md = await getMetadata(refNow); expected = (md && md.size) || 0; } catch (_) {}
-      if (dlUrl) {
-        let lastPaint = 0;
-        try {
-          const rd = await spReadTrackBytes(dlUrl, expected, storedPath, function (gotB, totB) {
-            const now = Date.now();
-            const tot = totB || expected || 0;
-            if (now - lastPaint < 350 && tot && gotB < tot) return;
-            lastPaint = now;
-            spTranscribeStatus = "Reading the audio track..." + (tot ? " " + Math.round((gotB / tot) * 100) + "% (" + (gotB / 1048576).toFixed(1) + " / " + (tot / 1048576).toFixed(1) + " MB)" : " " + (gotB / 1048576).toFixed(1) + " MB");
-            paintSpLyrics();
-          });
-          ab = spTrackBufToArrayBuffer(rd.u8);
-          if (ab && expected && ab.byteLength < expected) ab = null; /* truncated - do not decode a partial file */
-        } catch (e) { readErr = e; }
-      }
-      clearInterval(hb);
-      if (!ab) throw new Error(readErr ? spTranscribeErrText(readErr) : "could not read the track file from Storage - check you are signed in, then retry");
-    }
-    if (!ab && /^data:audio\//i.test(trackUrl)) {
-      const comma = trackUrl.indexOf(",");
-      const b64 = comma >= 0 ? trackUrl.slice(comma + 1) : "";
-      const bin = atob(b64);
-      const bytes = new Uint8Array(bin.length);
-      for (let bi = 0; bi < bin.length; bi++) bytes[bi] = bin.charCodeAt(bi);
-      ab = bytes.buffer;
-    }
-    if (!ab) {
-      const resp = await fetch(trackUrl, { mode: "cors", credentials: "omit" });
-      if (!resp.ok) throw new Error("could not read the track file (HTTP " + resp.status + ")");
-      ab = await resp.arrayBuffer();
-    }
-    await spRunWhisperOnBuffer(ab, "the loaded track", keyAtStart);
-  } catch (e) {
-    spTranscribeStatus = "Transcriber failed (" + (e && e.message ? e.message : "unknown error") + "). Try Upload audio to transcribe, or paste or upload lyrics below instead - nothing was changed.";
-    toast("Audio transcription failed - paste or upload lyrics instead.", true);
-  }
-  spTranscribing = false;
-  paintSpLyrics();
-}
+const spWords = () => spLyrics.filter(l => /[\p{L}\p{N}]/u.test(l.text || "")).length;
 function spParsePlainLines(text) {
   /* A blank intro line sits on top for the instrumental. It starts at 0:00 by itself, so the first
      Enter in Live sync lands on the first real line, not on the blank (that put every line one late). */
@@ -2599,12 +2071,7 @@ function paintSpLyrics() {
   /* editor */
   let html = `<div class="sp-lyr-edittools"><span class="sp-lyr-meta">${spLyrics.length} line${spLyrics.length === 1 ? "" : "s"}</span>`; /* v30.9.2: editor-only tools row (viewer is tool-free) */
   if (has) {
-    html += `<button type="button" class="small" id="spLyrViewBtn">Done — back to lyrics</button>`;
-    /* v30.9.16: transcribe buttons tucked away for now (Commander call -
-       transcription still flaky). ALL the transcriber code below is kept
-       intact; to bring the buttons back, uncomment these two lines and
-       the #spLyrAudioFile input. */
-    // html += `<button type="button" class="small hot" id="spLyrTranscribeUpload" ${spTranscribing ? "disabled" : ""}>${spTranscribing ? "Transcribing…" : "Upload audio to transcribe"}</button><button type="button" class="small" id="spLyrTranscribe" ${spTranscribing ? "disabled" : ""}>Transcribe loaded track</button><input type="file" id="spLyrAudioFile" accept="audio/*,.mp3,.wav,.m4a,.ogg,.opus,.flac" hidden>`;
+    html += `<button type="button" class="small" id="spLyrViewBtn" title="Back to the lyrics">Done</button>`;
     html += `<button type="button" class="small${spSyncOn ? " hot" : ""}" id="spLyrSyncToggle">${spSyncOn ? "Stop live sync" : "Live sync"}</button>`;
     html += `<button type="button" class="small hot" id="spLyrSave">Save lyrics</button>`;
   }
@@ -2614,31 +2081,17 @@ function paintSpLyrics() {
     box.innerHTML = html;
     return;
   }
-  if (spTranscribeStatus) html += `<div class="sp-lyr-status">${esc(spTranscribeStatus)}</div>`;
-    html += `<label class="sp-lyr-paste"><span>Paste lyrics or upload a .txt/.lrc — [m:ss] stamps win, plain lines start unstamped for Live sync</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label>`;
-  /* v30.9.2: the note next to the paste tools names the save lane for singles. */
-    html += `<div class="sp-lyr-rowbtns"><button type="button" class="small hot" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">Then edit lines below and Save. ${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
-  if (spSyncOn) {
-    const cur = spLyrics[spSyncIdx];
-        html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Press Enter, or the button, when this line starts. Space pauses.</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>This line starts now</button></div>`;
-  }
-  if (!spLyrics.length) html += `<div class="sp-lyr-empty">No lines yet. Paste or upload lyrics above.</div>`;
-    else html += `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><input type="text" class="sp-lyr-text" data-lyrtext="${i}" value="${esc(l.text || "")}" aria-label="Lyric line ${i + 1}"><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>`;
-  box.innerHTML = html;
+  const help = lyricHelp(), item = spQueue[spIndex] || {}, ai = { key: spLyricKey, item, title: item.title || "", words: spWords(), timed: spLyrics.length > 0 && spNextUnstamped() < 0, lines: (k => () => spLyricKey === k ? spLyrics.map(l => l.text || "") : null)(spLyricKey) };
+  /* The lines come first once they're timed; until then, whatever gets them timed does. While syncing by hand there's nothing else to see. */
+  const cur = spLyrics[spSyncIdx], ask = spLyrics.filter(l => l.ask).length, listHTML = spLyrics.length ? `<div class="sp-lyr-list">` + spLyrics.map((l, i) => `<div class="sp-lyr-rowitem${spSyncOn && i === spSyncIdx ? " sync" : ""}${l.ask ? " ask" : ""}" data-lyridx="${i}" data-lyrsync="${i}"><input type="text" class="sp-lyr-timein" data-lyrtimein="${i}" value="${typeof l.t === "number" ? esc(fmtClock(l.t)) : ""}" placeholder="m:ss" aria-label="Timestamp for line ${i + 1} (m:ss)" inputmode="numeric"><button type="button" class="sp-lyr-time" data-lyrtime="${i}" aria-label="Seek or stamp line ${i + 1}">${typeof l.t === "number" ? esc(fmtClock(l.t)) : "––:––"}</button><textarea rows="1" class="sp-lyr-text" data-lyrtext="${i}" aria-label="Lyric line ${i + 1}">${esc(l.text || "")}</textarea><button type="button" class="small danger" data-lyrdel="${i}" aria-label="Delete line">×</button></div>`).join("") + `</div>` : "", helpHTML = help ? help.html(ai) : "";
+  const pasteHTML = `<label class="sp-lyr-paste"><span>${ai.words ? "This replaces the lines above. " : "Or paste them yourself. "}Lines that start with a time, like [0:12], keep it.</span><textarea id="spLyrPaste" rows="3" placeholder="[0:12] First line&#10;[0:18] Second line&#10;or plain lyric lines…"></textarea></label><div class="sp-lyr-rowbtns"><button type="button" class="small" id="spLyrApplyPaste">Use this text</button><label class="small sp-lyr-upload">Upload .txt / .lrc<input type="file" id="spLyrFile" accept=".txt,.lrc,text/plain" hidden></label><span class="note">${spSingleKey() || (spLyricKey && spLyricKey.indexOf("post/") === 0) ? "You own this single — Save writes straight to it." : "Owners save live; editors' lyrics go to the owner for approval."}</span></div>`;
+  if (spSyncOn) html += `<div class="sp-lyr-syncbar"><div class="sp-lyr-syncinfo"><span class="sp-lyr-synclabel">Press Enter, or the button, when this line starts. Space pauses.</span><span class="sp-lyr-synctext">${esc(cur ? (cur.text || "(empty line)") : "All lines stamped ✓")}</span></div><button type="button" class="small hot sp-lyr-stampbig" id="spLyrStampNext" ${cur ? "" : "disabled"}>This line starts now</button></div>` + listHTML;
+  else html += (ask ? `<div class="sp-lyr-ask" role="status">${ask === 1 ? "1 line" : ask + " lines"} to check, marked in orange. Press a time to hear it.</div>` : "") + (ai.timed ? listHTML + helpHTML : helpHTML + listHTML) + (ai.words ? `<details class="sp-lyr-swap"><summary>Use different lyrics</summary>${pasteHTML}</details>` : pasteHTML);
+  const was = box.querySelector("#spLyrPaste"), typed = was && box.dataset.song === spLyricKey ? was.value : ""; box.dataset.song = spLyricKey;
+  box.innerHTML = html; if (typed && box.querySelector("#spLyrPaste")) box.querySelector("#spLyrPaste").value = typed;
   const viewBtn = box.querySelector("#spLyrViewBtn");
   if (viewBtn) viewBtn.onclick = () => { if (spSyncOn) { spSyncOn = false; spSyncRest(); } spLyrOverride = "view"; paintSpLyrics(); };
-  const trBtn = box.querySelector("#spLyrTranscribe");
-  if (trBtn) trBtn.onclick = () => { void spTranscribeAudioFile(); };
-  const trUpBtn = box.querySelector("#spLyrTranscribeUpload");
-  const trFileEl = box.querySelector("#spLyrAudioFile");
-  if (trUpBtn && trFileEl) trUpBtn.onclick = () => { try { trFileEl.click(); } catch (_) {} };
-  if (trFileEl) trFileEl.onchange = async () => {
-    const f = trFileEl.files && trFileEl.files[0];
-    try { trFileEl.value = ""; } catch (_) {}
-    if (!f) return;
-    if (spTranscribing) { toast("Transcription already running.", true); return; }
-    await spTranscribeUploadedFile(f);
-  };
+  if (help && !spSyncOn) help.wire(box, ai);
   const syncBtn = box.querySelector("#spLyrSyncToggle");
   if (syncBtn) syncBtn.onclick = () => {
     if (!spSyncOn) return spSyncStart();
@@ -2663,8 +2116,8 @@ function paintSpLyrics() {
   if (applyBtn && pasteEl) applyBtn.onclick = () => {
     const lines = spLyricsLinesFromText(pasteEl.value);
     if (!lines.length) { toast("Paste some lyrics first.", true); return; }
-    spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
-    toast("Lines loaded — stamp them with Live sync, then Save lyrics.");
+    pasteEl.value = ""; spLyrics = lines; spSortLyrics(); spSyncIdx = spNextUnstamped(); paintSpLyrics();
+    toast("Lines loaded. Press Auto sync to time them, or Live sync to do it by hand.");
   };
   const fileEl = box.querySelector("#spLyrFile");
   if (fileEl) fileEl.onchange = async () => {
@@ -2679,7 +2132,9 @@ function paintSpLyrics() {
   };
   const stampNext = box.querySelector("#spLyrStampNext");
   if (stampNext) stampNext.onclick = () => { if (spSyncIdx >= 0) spStampAtPlayhead(spSyncIdx); try { stampNext.blur(); } catch (_) {} }; /* v30.9.10: blur so a later Enter stamps once, never double-fires this button */
-  box.querySelectorAll("[data-lyrtext]").forEach(inp => { inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (spLyrics[i]) spLyrics[i].text = inp.value; }; });
+  /* Long lines wrap so all of it can be read, but each is still one line: Enter goes to the next one. */
+  const fits = CSS.supports("field-sizing", "content"), fit = t => { if (!fits) { t.style.height = "auto"; t.style.height = t.scrollHeight + "px"; } };
+  box.querySelectorAll("[data-lyrtext]").forEach(inp => { fit(inp); inp.onkeydown = e => { if (e.key !== "Enter" || e.isComposing || spSyncOn) return; e.preventDefault(); const next = box.querySelector(`[data-lyrtext="${Number(inp.dataset.lyrtext) + 1}"]`); if (next) next.focus(); }; inp.oninput = () => { const i = Number(inp.dataset.lyrtext); if (/\n/.test(inp.value)) inp.value = inp.value.replace(/\s*\n\s*/g, " "); fit(inp); if (!spLyrics[i]) return; spLyrics[i].text = inp.value; if (spLyrics[i].ask) { delete spLyrics[i].ask; inp.closest(".sp-lyr-rowitem").classList.remove("ask"); } }; });
   box.querySelectorAll("[data-lyrdel]").forEach(b => { b.onclick = () => { const i = Number(b.dataset.lyrdel); if (i >= 0) spLyrics.splice(i, 1); spSyncIdx = spNextUnstamped(); paintSpLyrics(); }; });
     box.querySelectorAll("[data-lyrtimein]").forEach(inp => { inp.onchange = () => { const i = Number(inp.dataset.lyrtimein); if (!spLyrics[i]) return; const v = String(inp.value || "").trim(); if (!v) { spLyrics[i].t = null; } else { const m = v.match(/^(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?$/); if (m) spLyrics[i].t = Number(m[1]) * 60 + Number(m[2]) + (m[3] ? Number(m[3]) / Math.pow(10, m[3].length) : 0); else { toast("Use m:ss (e.g. 0:12).", true); inp.value = typeof spLyrics[i].t === "number" ? fmtClock(spLyrics[i].t) : ""; return; } } spSortLyrics(); paintSpLyrics(); }; });
   box.querySelectorAll("[data-lyrtime]").forEach(b => {
@@ -2687,7 +2142,7 @@ function paintSpLyrics() {
       ev.preventDefault();
       const i = Number(b.dataset.lyrtime);
       if (spSyncOn) spStampAtPlayhead(i);
-      else seekTo(i);
+      else { seekTo(i); if (au && au.paused && spLyrics[i] && typeof spLyrics[i].t === "number") au.play().catch(() => {}); }
     };
   });
   spLyricsHighlight();
@@ -6128,8 +5583,21 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.1.0";
+const APP_VERSION = "v34.2.0";
 const WHATS_NEW = [
+{
+  "version": "v34.2.0 - Lyrics that sync themselves",
+  "date": "27 Dec 2026",
+  "items": [
+    "<b>Auto sync.</b> Paste your lyrics and press one button. It listens to the song and puts a time on every line.",
+    "<b>Write from the song.</b> No lyrics typed out yet? It listens and writes them for you, already timed. Expect some wrong words, more if the vocal is heavily tuned.",
+    "<b>It tells you what to check.</b> Lines it wasn't sure of are marked in orange. Press a line's time to hear it, fix the words, then save. Nothing is saved until you do.",
+    "<b>Got a vocal-only file?</b> Use that instead and it hears the words better.",
+    "<b>Keep going while it works.</b> Play something else and it tells you when the lyrics are ready.",
+    "<b>An easier lyrics editor.</b> Your lines come first, long ones wrap so you can read all of them, and pasting new lyrics is tucked away once you have some.",
+    "<b>Your song stays yours.</b> The sound goes to an AI run by Cloudflare only when you press the button. It isn't kept or used to train it."
+  ]
+},
 {
   "version": "v34.1.0 - Albums, queue and sleep timer",
   "date": "27 Dec 2026",
