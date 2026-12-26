@@ -24,6 +24,7 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
+import { songIn, shortLinkIn, nameIn, plain, setup as setupPlayers } from "./players.js?v=32.8.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -69,6 +70,10 @@ const VERSION = new URL(import.meta.url).search;
 /* A piece of the app, loaded when it's needed. One failed download (a bad moment, or an update going out) gets a second try. */
 const part = name => import(`./${name}.js${VERSION}`).catch(() => new Promise(r => setTimeout(r, 1500)).then(() => import(`./${name}.js${VERSION}&again`)));
 const $ = (sel, rootEl = document) => rootEl.querySelector(sel);
+/* Songs from Spotify, Apple Music and SoundCloud, in posts and chats. */
+const players = setupPlayers({ esc: s => esc(s), ico: n => ico(n), say: t => toast(t, true), quiet: x => { quietOurs(); const c = x.closest("[data-post]"), p = c && postRefs.get(c.dataset.post); if (p) learn("open", p); } });
+/* Stops whatever Song Pool itself is playing. */
+function quietOurs() { document.querySelectorAll("audio,video").forEach(a => { if (!a.paused && !a.srcObject && !a.muted) a.pause(); }); if ($("#spAudio")) paintSpBar(); }
 /* Pictures that don't load, and links inside things you can press. Done here so the page's HTML never carries code:
    the policy in index.html refuses any that does. */
 document.addEventListener("error", e => {
@@ -135,6 +140,7 @@ const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 
   sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
   shield: "M12 3.500l7.500 3V12c0 4.500-3 7.500-7.500 9-4.500-1.500-7.500-4.500-7.500-9V6.500z",
   spark: "M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z",
+  play: "M8 5.5v13l11-6.5z", open: "M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10",
   out: "M14 4.500H5.500v15H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500",
   mail: "M3.500 5.500h17v13h-17zM4 6.500l8 6.500 8-6.500",
   at: "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0M16 8v5a2.500 2.500 0 0 0 4.500 1.500V12a8.500 8.500 0 1 0-3.500 6.900",
@@ -196,6 +202,7 @@ function patchKids(el, next) {
 function patchNode(a, b) {
   if (a.nodeType !== 1) { if (a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
   if (a.dataset.arm) return; /* it's asking "Sure?" */
+  if (a.dataset.xs && a.dataset.xs === b.dataset.xs) return; /* a Spotify, Apple Music or SoundCloud player keeps playing */
   if (a.dataset.busy) return a.replaceWith(b); /* what it was doing is done, or will finish on its own */
   for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
   for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== "open") a.removeAttribute(name);
@@ -2995,7 +3002,7 @@ function reshareTargetHTML(post, profiles = {}, opts = {}) {
   const likeCount = Array.isArray(eff.likes) ? eff.likes.length : (eff.likeCount || 0);
   const likedOrig = Array.isArray(eff.likes) && eff.likes.includes(email);
   const commentCount = Number(eff.commentCount) || 0;
-  const src = audioSrcOf(eff);
+  const src = audioSrcOf(eff), said = { kind: t.kind, title: (live || t).title, text: (live || t).text };
   /* Play = a real data-playbtn (shared bottom bar). v30.5 fix for the
      invisible button: paintSpBar() rewrites every [data-playbtn]'s
      innerHTML to a bare icon svg, and .rsplay svg had no size rule —
@@ -3029,9 +3036,9 @@ function reshareTargetHTML(post, profiles = {}, opts = {}) {
     <div class="post-reshareof-main">${avHTML}
       <div class="grow">
         <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
-        ${t.kind === "song" || t.kind === "project" ? `<div class="post-song">${coverHTML(eff)}<div class="grow"><b>${esc(effTitle || "Untitled")}</b><small>${t.kind === "song" ? "Song" : "Project"}</small></div>${playBtn}${projBtn}</div>` : effTitle ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
-        ${postBodyText({ kind: t.kind, title: t.title, text: (live || t).text }) ? `<div class="rsbody">${postTextHTML(postBodyText({ kind: t.kind, title: t.title, text: (live || t).text }).slice(0, 600))}</div>` : ""}
-        ${postMediaHTML(eff)}
+        ${t.kind === "song" || t.kind === "project" ? `<div class="post-song">${coverHTML(eff)}<div class="grow"><b>${esc(effTitle || "Untitled")}</b><small>${t.kind === "song" ? "Song" : "Project"}</small></div>${playBtn}${projBtn}</div>` : effTitle && !outsideOf(said) ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
+        ${wordsOf(said) ? `<div class="rsbody">${postTextHTML(wordsOf(said).slice(0, 600))}</div>` : ""}
+        ${outsideHTML(said)}${postMediaHTML(eff)}
         <div class="rsrow" data-rsrow="${esc(post.id)}">
           ${socials}${opts.feed && origId ? reshareBtnHTML(live || { id: origId, reshareCount: t.reshareCount || 0 }) : ""}
         </div>
@@ -3472,12 +3479,12 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   const open = `<article class="postcard${opts.popup ? "" : " is-clickable"}${opts.feed ? " in-feed" : ""}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>`;
   /* v31.1.0: a reshare in the feed is the original with one line saying who passed it on. */
   if (opts.feed && post.kind === "reshare") return `${open}<div class="rs-head"><span class="grow">${ico("reshare")} ${nameLink(post.authorEmail, profiles)} reshared${when ? " · " + when : ""}</span>${menu}</div>${reshareTargetHTML(post, profiles, { feed: true })}</article>`;
-  const text = postBodyText(post);
+  const text = wordsOf(post);
   let body = "";
   if (post.kind === "song") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.fileName || "Untitled song")}</b><small>${esc(displayLabel(post.authorEmail, profiles))}</small></div>${audioSrcOf(post) ? playerHTML(post, { title: post.title || post.fileName || "" }) : ""}</div>`;
   if (post.kind === "project") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.projectName || "Project")}</b><small>Project</small></div>${postProjectHTML(post)}</div>`;
   if (text) body += `<div class="post-text">${postTextHTML(text)}</div>`;
-  body += postMediaHTML(post);
+  body += outsideHTML(post) + postMediaHTML(post);
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   return `${open}
     <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small class="p-sub"><span>${esc(handleOf(post.authorEmail, profiles))}</span>${when ? `<span class="p-when">${post.kind === "reshare" ? "reshared " : ""}${when}</span>` : ""}</small></div>
@@ -3603,7 +3610,7 @@ function healReshareCountsIn(rootEl) {
 }
 function hydrateReshareCountsIn(rootEl) { healReshareCountsIn(rootEl); }
 /* What an alert says about a post. */
-const aboutPost = (p, id) => ({ postId: id, postKind: p.kind || "", postTitle: p.title || p.fileName || String(p.text || "").slice(0, 80) });
+const aboutPost = (p, id) => ({ postId: id, postKind: p.kind || "", postTitle: p.title || p.fileName || plain(p.text).slice(0, 80) });
 /* Likes or unlikes a post and tells its author. Gives back who likes it now, or nothing if the post is gone. */
 async function toggleLike(id, p) {
   if (!p) { const snap = await getDoc(doc(db, "posts", id)); if (!snap.exists()) { toast("That original post was deleted.", true); return null; } p = snap.data(); }
@@ -3935,7 +3942,8 @@ function composerHTML(opts = {}) {
   const projOpts = (projects || []).map(p => `<option value="${esc(p.id)}">${esc(p.name)}${p.owner === email ? "" : " (shared)"}</option>`).join("");
   return `<div class="composer${opts.feed ? " feed-composer" : ""}" data-composer>
     <div class="c-kinds">${kinds.map((k, i) => `<button type="button" data-ckind="${k}" class="${i === 0 ? "on" : ""}">${k === "thought" ? "Thought" : k === "project" ? "Project" : "Song"}</button>`).join("")}</div>
-    <textarea data-ctext rows="3" maxlength="600" placeholder="${opts.feed ? "Share something" : "What's on your mind?"}" aria-label="Write a post"></textarea>
+    <textarea data-ctext rows="3" maxlength="600" placeholder="${opts.feed ? "Share something, or paste a song link" : "What's on your mind? You can paste a song link too"}" aria-label="Write a post"></textarea>
+    <div class="c-out" data-cout hidden></div>
     <div class="c-row" data-cmediarow style="display:none;flex-direction:column;align-items:stretch;gap:6px">
       <div class="filepick"><span class="filepick-label">Photo or video (optional)</span><input type="file" data-cmediafile accept="image/*,video/*" aria-label="Photo or video for this thought"></div>
       <div data-cmediaprev></div>
@@ -3944,6 +3952,7 @@ function composerHTML(opts = {}) {
       <select data-cproj aria-label="Project to post">${projOpts || '<option value="">No projects yet</option>'}</select>
     </div>
     <div class="c-row" data-csongrow style="display:none;flex-direction:column;align-items:stretch">
+      <p class="note" style="margin:0">Choose an MP3, or paste a Spotify, Apple Music or SoundCloud link above.</p>
       <div class="filepick"><span class="filepick-label">Song file (MP3)</span><input type="file" data-csongfile accept="audio/mpeg,.mp3" aria-label="Song file (MP3)"></div>
       <div class="filepick"><span class="filepick-label">Cover art (image, optional)</span><div class="coverpick"><img data-ccoverimg alt="" style="display:none"><input type="file" data-ccoverfile accept="image/*" aria-label="Cover art (optional)"><input type="text" data-ccoverurl placeholder="…or cover image URL" style="flex:1;min-width:150px"></div></div>
       <div data-csongprev></div>
@@ -3955,6 +3964,7 @@ function wireComposer(box, onPosted) {
   if (!box) return;
   let kind = "thought", songData = null, coverData = "", thoughtMedia = null;
   const txt = box.querySelector("[data-ctext]");
+  const showOutside = () => { box.querySelector("[data-cout]").style.display = kind === "project" || (kind === "song" && songData) ? "none" : ""; }; /* where a link would be used */
   const setKind = k => {
     kind = k;
     box.querySelectorAll("[data-ckind]").forEach(b => b.classList.toggle("on", b.dataset.ckind === k));
@@ -3963,6 +3973,7 @@ function wireComposer(box, onPosted) {
     if (k === "project" && sel && !sel.value && (projects || []).length) sel.innerHTML = projects.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
     box.querySelector("[data-csongrow]").style.display = k === "song" ? "" : "none";
     const mr = box.querySelector("[data-cmediarow]"); if (mr) mr.style.display = k === "thought" ? "" : "none";
+    showOutside();
   };
   box.querySelectorAll("[data-ckind]").forEach(b => b.onclick = () => setKind(b.dataset.ckind));
   /* v30.9.28: thought media — photo (resized via prepareCover path) or short
@@ -3983,12 +3994,13 @@ function wireComposer(box, onPosted) {
     catch (err) { toast(err.message || String(err), true); mf.value = ""; thoughtMedia = null; paintThoughtMediaPrev(); }
   };
   setKind("thought");
+  const outside = wireOutside(box.querySelector("[data-cout]"), txt);
   const sf = box.querySelector("[data-csongfile]");
   if (sf) sf.onchange = async () => {
     const f = sf.files && sf.files[0]; if (!f) return;
     try {
       songData = await prepareSongFile(f, `posts/${myPathSeg()}/audio`, box);
-      songData._file = f;
+      songData._file = f; showOutside();
       const prev = box.querySelector("[data-csongprev]");
       if (prev) prev.innerHTML = `${prevPlayerHTML(songData, { src: audioSrcOf(songData) || URL.createObjectURL(f), title: songData.fileName })}<div class="note" style="margin-top:4px">${esc(songData.fileName)} · ${esc(fmtSize(songData.fileSize))}</div>`;
       wirePlayer(prev);
@@ -4006,10 +4018,12 @@ function wireComposer(box, onPosted) {
     const btn = ev.currentTarget;
     const text = (txt.value || "").trim().slice(0, 600);
     await run(btn, async () => {
-      const post = { kind, authorEmail: email, authorName: myName || email, text, likes: [], commentCount: 0, createdAt: serverTimestamp() };
-      if (kind === "thought") {
+      const linked = kind !== "project" && !(kind === "song" && songData) && songIn(text); /* a song from Spotify, Apple Music or SoundCloud */
+      const post = { kind: linked ? "thought" : kind, authorEmail: email, authorName: myName || email, text, likes: [], commentCount: 0, createdAt: serverTimestamp() };
+      if (linked) post.title = outside.name();
+      if (post.kind === "thought") {
         if (!text && !thoughtMedia) throw new Error("Write the thought first (or attach a photo/video).");
-        if (thoughtMedia) { post.mediaURL = thoughtMedia.mediaURL; post.mediaKind = thoughtMedia.mediaKind; post.mediaName = thoughtMedia.mediaName; post.mediaSize = thoughtMedia.mediaSize; }
+        if (thoughtMedia && kind === "thought") { post.mediaURL = thoughtMedia.mediaURL; post.mediaKind = thoughtMedia.mediaKind; post.mediaName = thoughtMedia.mediaName; post.mediaSize = thoughtMedia.mediaSize; }
       } else if (kind === "project") {
         const sel = box.querySelector("[data-cproj]");
         const pid = sel && sel.value; const pr = (projects || []).find(p => p.id === pid);
@@ -4017,7 +4031,7 @@ function wireComposer(box, onPosted) {
         post.projectId = pr.id; post.projectName = pr.name; post.title = pr.name;
         post.coverURL = safeUrl(pr.coverURL);
       } else if (kind === "song") {
-        if (!songData) throw new Error("Choose an MP3 first (up to " + fmtSize(SONG_MAX) + ").");
+        if (!songData) throw new Error(shortLinkIn(text) ? shortLinkHelp(shortLinkIn(text)) : "Choose an MP3 (up to " + fmtSize(SONG_MAX) + "), or paste a song link.");
         const title = text.split("\n")[0].trim().slice(0, 120) || songData.fileName.replace(/\.[^.]+$/, "");
         post.title = title;
         post.fileName = songData.fileName; post.fileType = songData.fileType; post.fileSize = songData.fileSize;
@@ -4041,7 +4055,7 @@ function wireComposer(box, onPosted) {
       });
       const about = aboutPost(post, postId); bell("followers", about); bell("mention", post.text, about);
       toast("Posted.");
-      txt.value = ""; songData = null; coverData = ""; thoughtMedia = null; paintThoughtMediaPrev();
+      txt.value = ""; songData = null; coverData = ""; thoughtMedia = null; paintThoughtMediaPrev(); outside.clear(); showOutside();
       if (sf) sf.value = ""; if (cf) cf.value = ""; if (cu) cu.value = ""; showCover("");
       const mf2 = box.querySelector("[data-cmediafile]"); if (mf2) mf2.value = "";
       const prev = box.querySelector("[data-csongprev]"); if (prev) prev.innerHTML = "";
@@ -4049,6 +4063,26 @@ function wireComposer(box, onPosted) {
     });
   };
 }
+
+/* A song link in the post box: what it'll look like, and a place to say what it is. Spotify's links don't carry a name. */
+const shortLinkHelp = from => `That's a short ${from} link, so the song can't be shown. Open it, then copy the full address of its page.`;
+function wireOutside(el, txt, was = "") {
+  let shown = "", typed = was;
+  const input = () => el.querySelector("input"), paint = () => {
+    const s = songIn(txt.value), short = s ? "" : shortLinkIn(txt.value), now = s ? s.e.src : short;
+    if (now === shown) return; shown = now; el.hidden = !now;
+    if (!s) { el.innerHTML = short ? `<p class="note">${esc(shortLinkHelp(short))}</p>` : ""; return; }
+    el.innerHTML = `<label>What is it? <input type="text" maxlength="120" placeholder="Song and artist" autocomplete="off"></label><div></div>`;
+    const card = () => { el.lastElementChild.innerHTML = players.card(s.e, input().value); };
+    input().value = typed || nameIn(s.e); input().oninput = () => { typed = input().value; card(); }; card();
+  };
+  txt.addEventListener("input", paint); paint();
+  return { name: () => (input() ? input().value.trim().slice(0, 120) : ""), clear: () => { typed = ""; paint(); } };
+}
+/* What a post says, apart from a link that's shown as a card. */
+const outsideOf = p => p && p.kind === "thought" ? songIn(p.text) : null;
+const wordsOf = p => { const s = outsideOf(p); return s ? s.rest : postBodyText(p); };
+const outsideHTML = p => { const s = outsideOf(p); return s ? players.card(s.e, p.title) : ""; };
 
 /* v30.9.28: thought media prep — photos go through the cover pipeline
    (resized to COVER_MAX_SIDE, uploaded to Storage); videos upload as-is
@@ -5842,8 +5876,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.7.0";
+const APP_VERSION = "v32.8.0";
 const WHATS_NEW = [
+{
+  "version": "v32.8.0 - Songs from anywhere",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>Post songs from Spotify, Apple Music and SoundCloud.</b> Paste a link in a post and it turns into a card that plays right there. Say what the song is and that's what people see.",
+    "<b>In chats too.</b> Send a link and it plays in the conversation, even while new messages come in.",
+    "<b>Nothing loads until you press it.</b> Those services only see you once you do. One thing plays at a time."
+  ]
+},
 {
   "version": "v32.7.0 - More private by default",
   "date": "26 Dec 2026",
@@ -7189,7 +7232,7 @@ function paintPjView() {
 const calls = part("call-ui"); calls.catch(() => {});
 const callKit = () => ({
   db, me: email, doc, collection, query, where, getDoc, setDoc, updateDoc, deleteDoc, onSnapshot, serverTimestamp, esc, toast, blocked: who => isBlockedFor(myProfile, who),
-  pause: () => { const a = $("#spAudio"); if (a && !a.paused) { a.pause(); paintSpBar(); } },
+  pause: () => { quietOurs(); players.back(); },
   nameOf: async who => displayLabel(who, await loadProfiles()), avatar: async who => avatarFor(who, await loadProfiles()),
   /* One line in the chat, from the person who rang. */
   record: async (other, c) => {
@@ -8362,7 +8405,7 @@ function feedAllows(f, p) {
   const who = lowerEm(p.authorEmail);
   if (isHiddenAuthor(who) || (p.kind === "reshare" && isHiddenAuthor(p.reshareOf.authorEmail))) return false;
   if (f.scope === "following" && who !== email && !f.following.has(who) && !f.friends.has(who)) return false;
-  return f.kind === "all" || feedKindOf(p) === f.kind;
+  return f.kind === "all" || feedKindOf(p) === f.kind || (f.kind === "song" && !!outsideOf(p.kind === "reshare" ? p.reshareOf : p));
 }
 /* For you: what's in place so far, for the kind of post being looked at. Its order only changes when you ask for a fresh look. */
 const isForYou = f => f.scope === "foryou" && !!f.taste;
@@ -8638,7 +8681,7 @@ function paintFeedEnd() {
   if (f.scope === "following") {
     end.innerHTML = `<div class="feed-empty"><b>No ${what} from people you follow yet.</b><p>This shows posts from people you follow and your friends.</p>${feedPeopleHTML(f)}</div>`;
     wireFeedPeople(end);
-  } else end.innerHTML = `<div class="feed-empty"><b>No ${what} yet.</b><p>${f.kind === "song" ? "Post an MP3 above and it plays right here for everyone." : f.kind === "project" ? "Share one of your projects above." : "Be the first. Write something above."}</p></div>`;
+  } else end.innerHTML = `<div class="feed-empty"><b>No ${what} yet.</b><p>${f.kind === "song" ? "Post an MP3 or paste a song link above, and it plays right here for everyone." : f.kind === "project" ? "Share one of your projects above." : "Be the first. Write something above."}</p></div>`;
 }
 /* ---- people to follow ---- */
 function feedPeople(f) {
@@ -8780,15 +8823,17 @@ function wirePostMenus(rootEl) {
     b.closest("details").open = false;
     const open = card.querySelector(".post-edit"); if (open) { open.querySelector("textarea").focus(); return; }
     const old = card.querySelector(".post-text"), form = document.createElement("form"); form.className = "post-edit";
-    form.innerHTML = `<textarea maxlength="600" rows="4" aria-label="Edit your post"></textarea><div class="c-row"><button class="hot small">Save</button><button type="button" class="small" data-canceledit>Cancel</button></div>`;
-    const box = form.querySelector("textarea"); box.value = postBodyText(p);
+    form.innerHTML = `<textarea maxlength="600" rows="4" aria-label="Edit your post"></textarea>${p.kind === "thought" ? '<div class="c-out" hidden></div>' : ""}<div class="c-row"><button class="hot small">Save</button><button type="button" class="small" data-canceledit>Cancel</button></div>`;
+    const box = form.querySelector("textarea"); box.value = postBodyText(p); const outside = p.kind === "thought" ? wireOutside(form.querySelector(".c-out"), box, p.title || "") : null;
+    const cardNow = outside && card.querySelector(":scope > .xs"); if (cardNow) cardNow.hidden = true;
     if (old) { old.hidden = true; old.after(form); } else card.querySelector(".p-author").after(form);
-    const shut = () => { form.remove(); if (old) old.hidden = false; };
+    const shut = () => { form.remove(); if (old) old.hidden = false; if (cardNow) cardNow.hidden = false; };
     form.querySelector("[data-canceledit]").onclick = shut;
     form.onsubmit = ev => { ev.preventDefault(); run(form.querySelector(".hot"), async () => {
       const text = box.value.trim();
       if (!text && p.kind === "thought" && !p.mediaURL) throw new Error("A thought needs some text. Delete the post if you don't want it.");
-      if (text !== postBodyText(p)) { await updateDoc(doc(db, "posts", p.id), { text, editedAt: serverTimestamp() }); toast("Post updated."); }
+      const title = outside ? outside.name() : p.title || "", named = title !== (p.title || "");
+      if (named || text !== postBodyText(p)) { await updateDoc(doc(db, "posts", p.id), { text, ...(named ? { title } : {}), editedAt: serverTimestamp() }); toast("Post updated."); }
       shut();
     }); };
     box.focus(); box.setSelectionRange(box.value.length, box.value.length);
@@ -9180,13 +9225,14 @@ const stopOnline = () => { if (onlineUnsub) onlineUnsub(); onlineUnsub = null; }
 function bubbleHTML(m, before, after, other) {
   const at = tsMsAny(m.createdAt), was = before ? tsMsAny(before.createdAt) : 0, next = after ? tsMsAny(after.createdAt) : 0;
   const newDay = at && (!was || dayName(at) !== dayName(was)), last = !after || after.from !== m.from || next - at > 3e5;
-  const src = m.type === "file" ? fileSrcOf(m) : "", cap = t => t ? `<div class="chat-cap">${esc(t)}</div>` : "";
+  const src = m.type === "file" ? fileSrcOf(m) : "", song = !m.call && (m.type || "text") === "text" ? songIn(m.text) : null, cap = t => t ? `<div class="chat-cap">${esc(t)}</div>` : "";
   const body = m.type === "project" ? projectCardHTML(m, other)
     : m.type === "note" ? `<span class="bub-kind">Note</span><a class="projlink" href="#/notes/${esc(m.noteId)}">${esc(m.noteTitle || "Note")}</a>${cap(m.notePreview)}`
     : src && m.isImage ? `<img class="chat-img" src="${esc(src)}" alt="${esc(m.fileName || "image")}">${cap(m.text)}`
     : src ? `<a class="chat-file" href="${esc(src)}" target="_blank" rel="noopener" download="${esc(m.fileName || "file")}">${ico("clip")}<span>${esc(m.fileName || "file")}<small>${fmtSize(m.fileSize || 0)}</small></span></a>${cap(m.text)}`
-    : m.call ? `<span class="bub-call">${ico(/video/i.test(m.text || "") ? "cam" : "call")}${esc(m.text)}</span>` : esc(m.text);
-  return `${newDay ? `<div class="chat-day">${esc(dayName(at))}</div>` : ""}<div class="bubble ${m.from === email ? "me" : "them"}${last ? " last" : ""}" data-m="${esc(m.id)}" data-key="${esc(m.id)}">${body}</div>${last && at ? `<time class="bub-time ${m.from === email ? "me" : "them"}">${esc(timeOfDay(at))}</time>` : ""}`;
+    : m.call ? `<span class="bub-call">${ico(/video/i.test(m.text || "") ? "cam" : "call")}${esc(m.text)}</span>`
+    : song ? `${song.rest ? `<div>${esc(song.rest)}</div>` : ""}${players.card(song.e)}` : esc(m.text);
+  return `${newDay ? `<div class="chat-day">${esc(dayName(at))}</div>` : ""}<div class="bubble ${m.from === email ? "me" : "them"}${last ? " last" : ""}${song ? " has-song" : ""}" data-m="${esc(m.id)}" data-key="${esc(m.id)}">${body}</div>${last && at ? `<time class="bub-time ${m.from === email ? "me" : "them"}">${esc(timeOfDay(at))}</time>` : ""}`;
 }
 function renderMessages(openWith = null) {
   $("#view").innerHTML = `
@@ -9218,7 +9264,7 @@ function renderMessages(openWith = null) {
       const isSelfRow = dmKey(other) === dmKey(email);
       const pr = profOf(other, profiles);
       const title = isSelfRow ? "You (old self-chat)" : dmTitle(other, profiles);
-      const sub = isSelfRow ? "Delete this to clear it" : t.lastMessage ? String(t.lastMessage).replace(/^📁 /, "Project: ").replace(/^📝 /, "Note: ").slice(0, 80) : handleOf(other, profiles);
+      const sub = isSelfRow ? "Delete this to clear it" : t.lastMessage ? plain(t.lastMessage).replace(/^📁 /, "Project: ").replace(/^📝 /, "Note: ").slice(0, 80) : handleOf(other, profiles);
       /* v10: chat button opens the thread; the small avatar+name link beside
          it opens their public profile (a link can't nest inside a button). */
       /* v30.8.12: photo + display name lead the row; @handle and the last

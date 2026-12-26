@@ -1700,3 +1700,15 @@ a.ps-row:hover b,.ps-link:hover .ps-name{text-decoration:underline}
 
 /* v32.1: inside the phone apps, where Google sign-in needs its own setup first */
 .is-phone-app #g,.is-phone-app .gate-card .or{display:none}
+/* A song from Spotify, Apple Music or SoundCloud: our own card until it's pressed, then their player (players.js) */
+.xs{display:flex;align-items:center;min-width:0;margin-top:12px;border-radius:var(--radius-sm);background:rgba(242,242,233,.05)}
+.xs-go,.xs-go:hover{flex:1;display:flex;align-items:center;gap:14px;min-width:0;min-height:68px;padding:10px 4px 10px 12px;border:0;background:none;color:inherit;font:inherit;text-align:left;transform:none;box-shadow:none}
+.xs-go i{flex:none;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:var(--acid);color:#0a0a0b} .xs-go i .ic{width:18px;height:18px;fill:currentColor}
+.xs-go span{flex:1;min-width:0} .xs-go b{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:16px;font-weight:700;line-height:1.3;overflow-wrap:anywhere}
+.xs-go small{display:block;margin-top:3px;color:var(--mute);font-family:inherit;font-size:13px;line-height:1.35;opacity:1}
+.xs-out{flex:none;display:grid;place-items:center;width:44px;height:44px;margin-right:6px;border-radius:50%;color:var(--mute)} .xs-out .ic{width:18px;height:18px}
+@media(hover:hover){.xs:hover{background:rgba(242,242,233,.08)} .xs-out:hover{color:var(--ink)}}
+.xs.on{display:block;background:none} .xs.on>:not(iframe){display:none} .xs iframe{display:block;width:100%;border:0;border-radius:12px}
+.c-out{margin-top:10px} .c-out label{display:block;font-size:13px;color:var(--mute)} .c-out label input{display:block;width:100%;margin-top:6px} .c-out .note{margin:0}
+.bubble.has-song{width:min(420px,92%);max-width:92%} .bubble .xs{margin:0 -4px;background:none} .bubble>div+.xs{margin-top:8px}
+.bubble .xs-go,.bubble .xs-go:hover{min-height:52px;padding:4px 4px 4px 0;gap:12px} .bubble .xs-go b{font-size:15px} .bubble.me .xs-go small,.bubble.me .xs-out{color:inherit;opacity:.75} .bubble.me .xs-go i{background:#0a0a0b;color:var(--acid)}

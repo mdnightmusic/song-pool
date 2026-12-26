@@ -833,6 +833,7 @@ service cloud.firestore {
         && request.resource.data.get("commentCount", 0) == 0
         && request.resource.data.get("reshareCount", 0) == 0
         && request.resource.data.get("text", "").size() <= 2000
+        && request.resource.data.get("title", "").size() <= 300
         && postTimeOk();
       function postTimeOk() {
         return !("createdAt" in request.resource.data)
@@ -868,8 +869,13 @@ service cloud.firestore {
           && !(resource.data.get("createdAt", null) is timestamp)
           && !(resource.data.get("createdAt", null) is number)
           && postTimeOk())
-        // v31.1.0: the author can fix the text of their own post.
-        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["text", "editedAt"])
+        // v31.1.0: the author can fix the text of their own post, and what
+        // they called the Spotify, Apple Music or SoundCloud song in it.
+        || ((request.resource.data.diff(resource.data).affectedKeys().hasOnly(["text", "editedAt"])
+            || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(["text", "editedAt", "title"])
+              && resource.data.kind == "thought"
+              && request.resource.data.get("title", "") is string
+              && request.resource.data.get("title", "").size() <= 120))
           && resource.data.authorEmail.lower() == me().lower()
           && resource.data.kind != "reshare"
           && request.resource.data.text is string

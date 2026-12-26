@@ -1,3 +1,7 @@
+# SONG POOL v32.8.0 - Songs from anywhere
+
+**Rules:** publish `firestore.rules` before the site goes live. The author of a post can now change its song name (120 characters), and new post titles have a limit. Storage rules are the same as before.
+
 # SONG POOL v32.7.0 - More private by default
 
 **Rules:** publish `firestore.rules` before the site goes live. While someone's "Show me as online" is off, their last-online time can be deleted but not saved. Storage rules are the same as before.

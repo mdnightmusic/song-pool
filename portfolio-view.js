@@ -1,8 +1,8 @@
 /* What a portfolio can contain, how it's made safe, and how it's drawn. The public page (portfolio/) and the
    editor's canvas both use this, so they can't differ. A portfolio is made by someone else: it is a tree of
    known parts, never HTML. Text goes in as text, and every style value has to match a list or a number here. */
-const { webUrl, contactUrl, videoOf, ICON, PLAY, PAUSE, icon, lum } = await import("./page-view.js" + new URL(import.meta.url).search);
-export { webUrl, contactUrl, videoOf, ICON };
+const v = new URL(import.meta.url).search, [{ webUrl, contactUrl, videoOf, ICON, PLAY, PAUSE, icon, lum }, { embedOf, frameOf }] = await Promise.all([import("./page-view.js" + v), import("./players.js" + v)]);
+export { webUrl, contactUrl, videoOf, ICON, embedOf };
 export const MAX = 300000, SIZES = [["d", "Desktop", 1280], ["t", "Tablet", 768, 991], ["m", "Phone", 390, 600]];
 /* key: [name, CSS name, weights Google has] */
 export const FONTS = { inter: ["Inter", "sans-serif", 1], grotesk: ["Space Grotesk", "sans-serif", 1], dm: ["DM Sans", "sans-serif", 1], manrope: ["Manrope", "sans-serif", 1], poppins: ["Poppins", "sans-serif", 1], sora: ["Sora", "sans-serif", 1], syne: ["Syne", "sans-serif", 1], archivo: ["Archivo", "sans-serif", 1], oswald: ["Oswald", "sans-serif", 1], unbounded: ["Unbounded", "sans-serif", 1], bebas: ["Bebas Neue", "sans-serif"], anton: ["Anton", "sans-serif"], playfair: ["Playfair Display", "serif", 1], fraunces: ["Fraunces", "serif", 1], cormorant: ["Cormorant Garamond", "serif", 1], instrument: ["Instrument Serif", "serif"], abril: ["Abril Fatface", "serif"], jetbrains: ["JetBrains Mono", "monospace", 1], spacemono: ["Space Mono", "monospace", 2] };
@@ -137,19 +137,12 @@ function rich(into, text, ctx) {
 /* A link goes to another page here (page:id), a part of this page (part:id), or a web, email or phone address. */
 export const linkOf = (v, ctx) => { if (!v) return ""; if (v.startsWith("page:")) { const p = ctx.doc.pages.find(p => p.id === v.slice(5)); return p ? ctx.address(p) : ""; } if (v.startsWith("part:")) return ID.test(v.slice(5)) ? "#" + v.slice(5) : ""; return contactUrl(v); };
 function go(a, v, ctx) { const h = linkOf(v, ctx); if (!h) return a; a.href = h; if (/^https?:/.test(h)) { a.target = "_blank"; a.rel = "noopener noreferrer nofollow"; } else if (v.startsWith("page:")) a.dataset.page = v.slice(5); return a; }
-export function embedOf(v) {
-  let u; try { u = new URL(cut(v, 1000).trim()); } catch (_) { return null; } if (u.protocol !== "https:") return null; const h = u.hostname; let m;
-  if (h === "open.spotify.com" && (m = /^\/(?:intl-\w+\/)?(?:embed\/)?(track|album|playlist|artist|episode|show)\/([A-Za-z0-9]{10,40})/.exec(u.pathname))) return { src: `https://open.spotify.com/embed/${m[1]}/${m[2]}`, h: /track|episode/.test(m[1]) ? 152 : 380, name: "Spotify", kind: { track: "song", show: "podcast" }[m[1]] || m[1] };
-  if (h === "music.apple.com" && /^\/[a-z]{2}\/(album|playlist|song|artist)\/[\w%./-]+$/i.test(u.pathname)) { const i = u.searchParams.get("i"); return { src: "https://embed.music.apple.com" + u.pathname + (/^\d+$/.test(i || "") ? "?i=" + i : ""), h: i || /\/song\//.test(u.pathname) ? 175 : 450, name: "Apple Music", kind: i ? "song" : u.pathname.split("/")[2] }; }
-  if (/^(www\.|m\.)?soundcloud\.com$/.test(h) && /^\/[\w-]+(\/[\w-]+){0,3}\/?$/.test(u.pathname)) return { src: "https://w.soundcloud.com/player/?visual=false&show_teaser=false&url=" + encodeURIComponent("https://soundcloud.com" + u.pathname), h: /^\/[\w-]+\/[\w-]+\/?$/.test(u.pathname) ? 166 : 400, name: "SoundCloud", kind: /\/sets\//.test(u.pathname) ? "playlist" : /^\/[\w-]+\/?$/.test(u.pathname) ? "artist" : "song", onPress: "&auto_play=true" };
-  return null;
-}
 /* Spotify, Apple Music and SoundCloud see everyone who loads their player, so our own card stands in until it's pressed. It's as tall as the player, so nothing jumps.
    Only SoundCloud starts playing from that press (onPress). The other two want a press inside their own player, so theirs says Load. */
 export function playerCard(e) {
   const f = el("div", "pf-embed"), b = el("button", "pf-load" + (e.h > 200 ? " pf-tall" : "")), dot = el("i"), t = el("span"); b.type = "button"; b.style.minHeight = e.h + "px"; dot.append(icon(PLAY, true));
   t.append(el("b", "", `${e.onPress ? "Play" : "Load"} this ${e.kind} from ${e.name}`), el("small", "", `${e.name} can see your visit once it loads.`)); b.append(dot, t);
-  b.onclick = () => { const i = el("iframe"); i.src = e.src + (e.onPress || ""); i.title = e.name + " player"; i.height = e.h; i.allow = "autoplay; encrypted-media; fullscreen"; i.referrerPolicy = "strict-origin-when-cross-origin"; b.replaceWith(i); i.focus({ preventScroll: true }); };
+  b.onclick = () => { const i = frameOf(e); b.replaceWith(i); i.focus({ preventScroll: true }); };
   f.append(b); return f;
 }
 const day = v => { const m = /^(\d{4})-(\d\d)-(\d\d)$/.exec(v); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
