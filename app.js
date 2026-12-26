@@ -255,8 +255,8 @@ let EMBER_EMAIL = "testwebdesigner2026@gmail.com"; /* becomes "u-ember" once she
    old guard read none of those and the card's time came out blank. */
 const tsMsAny = v => {
   if (!v) return 0;
-  if (typeof v === "number") return isFinite(v) && v > 0 ? v : 0;
-  if (typeof v === "string" && /^\d+$/.test(v.trim())) return Number(v.trim());
+  if (typeof v === "number") return isFinite(v) && v > 0 ? (v < 1e11 ? Math.round(v * 1000) : v) : 0; /* a small one is in seconds */
+  if (typeof v === "string") return /^\d+(\.\d+)?$/.test(v.trim()) ? tsMsAny(Number(v.trim())) : Math.max(0, Date.parse(v.trim()) || 0);
   if (v instanceof Date) return v.getTime() || 0;
   if (typeof v.toMillis === "function") { try { return v.toMillis() || 0; } catch (_) { return 0; } }
   if (typeof v.toDate === "function") { try { const d = v.toDate(); return d ? d.getTime() || 0 : 0; } catch (_) { return 0; } }
@@ -396,7 +396,7 @@ function dmThreadUnread(other, t) {
   if (!updated) return false;
   const seen = Number(dmReadSeen()[dmKey(other)]) || 0;
   const base = String(location.hash || "").split("?")[0];
-  const onThisChat = base.startsWith("#/messages/" + encodeURIComponent(other)) || base.startsWith("#/messages/" + other);
+  const onThisChat = !document.hidden && (base.startsWith("#/messages/" + encodeURIComponent(other)) || base.startsWith("#/messages/" + other)); /* open in a tab nobody's looking at isn't read */
   return updated > seen && !onThisChat;
 }
 function hideDm(other) {
@@ -3464,14 +3464,14 @@ function postCardHTML(post, profiles = {}, opts = {}) {
       ${String(post.authorEmail || "").toLowerCase() === email ? `<div class="post-actions"><button type="button" class="small" data-delpost="${esc(post.id)}">Delete</button></div>` : ""}
     </article>`;
   }
-  const when = `<span data-when="${postCreatedMs(post)}">${esc(postWhen(post))}</span>${post.editedAt ? " · edited" : ""}`;
+  const when = [postCreatedMs(post) && `<span data-when="${postCreatedMs(post)}">${esc(postWhen(post))}</span>`, post.editedAt && "edited"].filter(Boolean).join(" · ");
   const menu = postMenuHTML(post, opts, pinned30923);
   /* v30.3: in the feed/list the whole card body opens the post popup
      (controls excluded in wirePostCards); inside the popup itself the
      card is static — no nested popup. */
   const open = `<article class="postcard${opts.popup ? "" : " is-clickable"}${opts.feed ? " in-feed" : ""}" data-post="${esc(post.id)}"${opts.popup ? "" : ` data-openpost="${esc(post.id)}"`}>`;
   /* v31.1.0: a reshare in the feed is the original with one line saying who passed it on. */
-  if (opts.feed && post.kind === "reshare") return `${open}<div class="rs-head"><span class="grow">${ico("reshare")} ${nameLink(post.authorEmail, profiles)} reshared · ${when}</span>${menu}</div>${reshareTargetHTML(post, profiles, { feed: true })}</article>`;
+  if (opts.feed && post.kind === "reshare") return `${open}<div class="rs-head"><span class="grow">${ico("reshare")} ${nameLink(post.authorEmail, profiles)} reshared${when ? " · " + when : ""}</span>${menu}</div>${reshareTargetHTML(post, profiles, { feed: true })}</article>`;
   const text = postBodyText(post);
   let body = "";
   if (post.kind === "song") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.fileName || "Untitled song")}</b><small>${esc(displayLabel(post.authorEmail, profiles))}</small></div>${audioSrcOf(post) ? playerHTML(post, { title: post.title || post.fileName || "" }) : ""}</div>`;
@@ -3480,7 +3480,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   body += postMediaHTML(post);
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   return `${open}
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small class="p-sub"><span>${esc(handleOf(post.authorEmail, profiles))}</span><span class="p-when">${post.kind === "reshare" ? "reshared " : ""}${when}</span></small></div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small class="p-sub"><span>${esc(handleOf(post.authorEmail, profiles))}</span>${when ? `<span class="p-when">${post.kind === "reshare" ? "reshared " : ""}${when}</span>` : ""}</small></div>
       ${pinned30923 && !opts.feed ? '<span class="post-pinned">Pinned</span>' : ""}${menu}</div>
     ${body}
     <div class="post-actions">
@@ -5808,8 +5808,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.5.1";
+const APP_VERSION = "v32.5.2";
 const WHATS_NEW = [
+{
+  "version": "v32.5.2 - New messages show up again",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>The number on Messages works again.</b> Once you'd opened a chat, new replies in it stopped counting. Now they count until you've seen them.",
+    "<b>It shows from other tabs too.</b> If Song Pool is open in the background, new messages count, and the number is in the tab's title.",
+    "<b>Post times</b> now show on more older posts."
+  ]
+},
 {
   "version": "v32.5.1 - Tidier note in Ember's chat",
   "date": "26 Dec 2026",
@@ -6770,6 +6779,7 @@ function paintDmBadge() {
     el.style.display = dmUnread > 0 ? "" : "none";
     el.textContent = dmUnread > 99 ? "99+" : String(dmUnread);
   }
+  document.title = (dmUnread > 0 ? `(${dmUnread > 99 ? "99+" : dmUnread}) ` : "") + APP_NAME; /* so it shows from another tab too */
   const tEl = $("#dmUnreadTotal"); if (tEl) tEl.textContent = dmUnread > 0 ? `(${dmUnread > 99 ? "99+" : dmUnread} unread)` : "";
 }
 let dmBadgeDocs = []; // last badge snapshot, kept so markDmRead can recount now
@@ -6789,7 +6799,7 @@ function wireDmBadge() {
     dmBadgeDocs = snap.docs.map(d => d.data());
     recountDmBadge();
   }, () => {});
-  navUnsub.push(stop);
+  navUnsub.push(stop, () => { dmBadgeDocs = []; dmUnread = 0; paintDmBadge(); });
   /* v30.8.20: live read-state sync. Any device that opens a chat writes
      users/{me}/dmReads/{partner}; this listener repaints the badge and
      outlines here without a refresh. */
@@ -8867,24 +8877,19 @@ function wireProfileSections(target, opts = {}) {
   let postListData = [];
   const paintPosts = () => {
     if (!postList) return;
-    /* v30.9.24: timestamp repair. Any of MY posts whose createdAt has no
-       readable value (missing/zero — the two Ember quick posts) or arrived
-       in a non-Timestamp shape gets restamped once per page load on my own
-       profile: to its _t/updatedAt when one exists, else to now. The
-       createdAt field rides the author update lane in firestore.rules
-       (v30.9.24 allowlist). Runs only on my own profile; failures are
-       silent and retry next visit. */
+    /* v30.9.24: timestamp repair. Any of MY posts whose time was saved in an odd shape is saved
+       properly, once per page load on my own profile. One with no time at all is left alone: "now"
+       would be a lie, and would push it to the top of the feed. Failures are silent and retry next visit. */
     if (isMine && !paintPosts._tsRepair30924) {
       paintPosts._tsRepair30924 = true;
       postListData.forEach(p => {
         if (!p || p.kind === "reshare") return;
         const raw30924 = p.createdAt;
         const isTs30924 = !!(raw30924 && typeof raw30924.toMillis === "function");
-        if (isTs30924) return;
-        const alt30924 = (p && Number(p._t)) || tsMsAny(p && p.updatedAt) || 0;
-        const patch30924 = alt30924 ? { createdAt: Timestamp.fromMillis(alt30924) } : { createdAt: serverTimestamp() };
-        updateDoc(doc(db, "posts", p.id), patch30924).catch(() => {});
-        p.createdAt = null;
+        const alt30924 = postCreatedMs(p);
+        if (isTs30924 || typeof raw30924 === "number" || !alt30924) return;
+        updateDoc(doc(db, "posts", p.id), { createdAt: Timestamp.fromMillis(alt30924) }).catch(() => {});
+        p.createdAt = alt30924;
       });
     }
     /* Posts about something deleted are left out, except on my own page. */
@@ -9145,6 +9150,11 @@ function renderMessages(openWith = null) {
     </div>`;
   let chatFor = null; /* v31: who the open chat box was built for */
   let threads = [], active = openWith && !isSelfDm(openWith) ? String(openWith).toLowerCase() : null, profiles = {};
+  /* Messages are read when they're on screen: this page open, in a tab that's showing. Leaving the page stops
+     the chat listening, or it would go on marking new messages as read with nobody there. */
+  let upTo = 0; const readIt = () => { if (active && upTo && !document.hidden) markDmRead(active, upTo); };
+  document.addEventListener("visibilitychange", readIt);
+  routeSubs.push(() => { document.removeEventListener("visibilitychange", readIt); if (chatUnsub) { chatUnsub(); chatUnsub = null; } clearInterval(paintChat._typingTimer); repaintChat = null; });
   loadProfiles().then(m => { profiles = m; paintThreads(); if (active) paintChat(); });
   const paintThreads = () => {
     repaintThreads = paintThreads;
@@ -9221,7 +9231,7 @@ function renderMessages(openWith = null) {
   function paintChat() {
     const box = $("#chatbox"); if (!box || !active) return;
     if (isSelfDm(active)) { box.innerHTML = '<div class="empty" style="padding:24px">You can\'t message yourself.</div>'; return; }
-    markDmRead(active, dmUpdatedMs((threads || []).find(t => (t.participants || []).includes(active))));
+    if (!document.hidden) markDmRead(active, dmUpdatedMs((threads || []).find(t => (t.participants || []).includes(active))));
     const id = dmId(email, active);
     const keepText = chatFor === active && $("#chatTxt") ? $("#chatTxt").value : "";
     chatFor = active;
@@ -9275,8 +9285,7 @@ function renderMessages(openWith = null) {
         /* v30.8.20: a message landing while this chat is open is read by
            definition — stamp it (Firestore-backed) so it can't light the
            badge on another device. */
-        const upTo = msgs.reduce((mx, m) => Math.max(mx, tsMsAny(m.createdAt) || 0), 0);
-        if (upTo) markDmRead(active, upTo);
+        upTo = msgs.reduce((mx, m) => Math.max(mx, tsMsAny(m.createdAt) || 0), 0); readIt();
       }, e => { const el = $("#msgs"); if (el) el.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
     };
     listen();
