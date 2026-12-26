@@ -68,7 +68,7 @@ export function openSong(x, view, pid, tid) {
         <div class="sg-acts">${cur ? `<span class="sg-play">${x.playButton(cur, t.t, pid, cover)}<span>Play</span></span><button type="button" data-dlsong hidden>Download</button>` : ""}${canAdd() ? `<button type="button" data-add>${files().length ? "Add a version" : "Add the first version"}</button><input type="file" hidden accept="audio/mpeg,.mp3" aria-label="Song file (MP3)">` : ""}</div></div>`, el => {
       x.wire(el);
       const dl = el.querySelector("[data-dlsong]"); if (dl) x.download(dl, x.project(pid), cur, t.t || "Untitled");
-      const p = el.querySelector(".sg-play"); if (p) p.onclick = e => { if (!e.target.closest("button")) p.querySelector("button").click(); };
+      const p = el.querySelector(".sg-play"); if (p) p.onclick = e => { if (!e.composedPath().some(x => x.tagName === "BUTTON")) p.querySelector("button").click(); };
       const ti = el.querySelector("input.sg-title"); if (ti) { ti.onkeydown = e => { if (e.key === "Enter") ti.blur(); }; ti.onchange = () => { const v = ti.value.trim(); if (!v) { ti.value = t.t || ""; return; } x.run(null, () => save({ t: v }, `Renamed to “${v}”`)); }; }
       const f = el.querySelector("[type=file]"), b = el.querySelector("[data-add]"); if (b) { b.onclick = () => f.click(); f.onchange = () => { const file = f.files[0]; f.value = ""; if (file) x.run(b, async () => { await x.addVersion(project(), s.track, file); note(`Added version ${files().length + 1}`); }); }; }
     });

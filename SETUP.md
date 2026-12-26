@@ -1,3 +1,7 @@
+# SONG POOL v32.9.0 - Your library
+
+**Rules:** publish `firestore.rules` before the site goes live. It adds each person's private library (`users/<them>/library`), which nobody else can read, admins included. Storage rules are the same as before.
+
 # SONG POOL v32.8.0 - Songs from anywhere
 
 **Rules:** publish `firestore.rules` before the site goes live. The author of a post can now change its song name (120 characters), and new post titles have a limit. Storage rules are the same as before.
