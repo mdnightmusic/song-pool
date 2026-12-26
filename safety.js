@@ -3,7 +3,7 @@
 
 const REASONS = ["Spam or a scam", "Bullying or hate", "Sexual or violent", "Someone else's music or pictures", "Pretending to be someone", "Something else"];
 
-function dialog(x, title, body) {
+export function dialog(x, title, body) {
   x.sweepStaleDialogs();
   const wrap = document.createElement("div");
   wrap.className = "exp open"; wrap.setAttribute("role", "dialog"); wrap.setAttribute("aria-modal", "true"); wrap.setAttribute("aria-label", title);
@@ -143,7 +143,7 @@ export async function eraseAccount(x, say) {
   await wipe((await all(x.query(col("friendRequests"), x.where("participants", "array-contains", me)))).map(s => s.ref));
   for (const s of await all(col("users", me, "invites"))) await x.decline(s.id).catch(() => {});
   await x.deleteDoc(at("calls", me)).catch(() => {});
-  await wipeUnder(["users", me], ["notifications", "dmReads", "invites", "library", "private"]);
+  await wipeUnder(["users", me], ["notifications", "dmReads", "invites", "library", "playlists", "private"]);
   say("Removing your files and profile…");
   const prof = await x.getDoc(at("users", me)); if (prof.exists()) note([prof]);
   for (const p of files) await x.deleteStored(p);

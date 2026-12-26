@@ -24,7 +24,7 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getMetadata
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, plain, setup as setupPlayers } from "./players.js?v=32.9.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, plain, setup as setupPlayers } from "./players.js?v=33.0.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -133,6 +133,7 @@ const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 
   bell: "M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0",
   belloff: "M8 4.600A6 6 0 0 1 18 9c0 6 2.500 7 2.500 7h-9M6.200 8C6 15 3.500 16 3.500 16H14M10 20a2.200 2.200 0 0 0 4 0M4 3l16 18",
   back: "M15 5l-7 7 7 7",
+  search: "M4.500 10.750a6.250 6.250 0 1 0 12.500 0a6.250 6.250 0 1 0 -12.500 0M15.500 15.500L20 20",
   down: "M6 9.5l6 6 6-6",
   check: "M5 12.5l4.500 4.500L19 7.500",
   share: "M12 15V4M8 7.5l4-4 4 4M5 12.5V20h14v-7.5",
@@ -140,7 +141,7 @@ const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 
   sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
   shield: "M12 3.500l7.500 3V12c0 4.500-3 7.500-7.500 9-4.500-1.500-7.500-4.500-7.500-9V6.500z",
   spark: "M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z",
-  library: "M4.5 4v16M9 4v16M13.5 4.500l5.500 15", plus: "M12 5v14M5 12h14",
+  library: "M4.5 4v16M9 4v16M13.5 4.500l5.500 15", plus: "M12 5v14M5 12h14", list: "M4 6.500h11M4 12h11M4 17.500h6M18.500 17.500V7l2.500 1.500M13.500 17.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0 -5 0", grip: "M5 9h14M5 15h14",
   play: "M8 5.5v13l11-6.5z", open: "M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10",
   out: "M14 4.500H5.500v15H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500",
   mail: "M3.500 5.500h17v13h-17zM4 6.500l8 6.500 8-6.500",
@@ -206,7 +207,7 @@ function patchNode(a, b) {
   if (a.dataset.xs && a.dataset.xs === b.dataset.xs) return; /* a Spotify, Apple Music or SoundCloud player keeps playing */
   if (a.dataset.busy) return a.replaceWith(b); /* what it was doing is done, or will finish on its own */
   for (const { name, value } of [...b.attributes]) if (a.getAttribute(name) !== value) a.setAttribute(name, value);
-  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && name !== "open") a.removeAttribute(name);
+  for (const { name } of [...a.attributes]) if (!b.hasAttribute(name) && !/^(open|data-up|data-side)$/.test(name)) a.removeAttribute(name);
   patchKids(a, b);
   const pick = a.nodeName === "SELECT" && a !== document.activeElement && b.querySelector("option[selected]"); if (pick) a.value = pick.value; /* one you picked yourself is left alone */
 }
@@ -1035,6 +1036,12 @@ async function spResolveItem(btn, wanted) {
   if (meta && meta.q === "library") {
     try { const q = await (await library()).queue(src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
   }
+  if (meta && meta.q === "search") {
+    try { const q = await (await searching()).queue(src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
+  }
+  if (meta && meta.q === "playlist") {
+    try { const q = await (await playlists()).queue(meta, src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
+  }
   if (meta && meta.q === "album") {
     const q = spAlbumQueue(meta.pid), hit = q.find(x => x.songId === meta.sid);
     if (hit) { setQueue(q, src, meta.sid); return hit; }
@@ -1138,7 +1145,7 @@ function paintSpNames() {
   const p = it.projectId && projects.find(x => x.id === it.projectId);
   put("#spBarTitle", it.title || "song"); put("#spFvTitle", it.title || "song");
   const k = bar.querySelector("#spKeep"), s = it.projectId ? null : it.postId ? { id: "p_" + it.postId, postId: it.postId } : it.singleId && it.singleOwner ? { id: "s_" + it.singleId, singleId: it.singleId } : null; /* a project's songs stay in the project */
-  k.hidden = !s; if (s) { k.dataset.keep = keepable({ ...s, title: it.title || "", owner: it.singleOwner || "" }); paintKeep(k); }
+  k.hidden = !s; if (s) { k.dataset.keep = keepable({ ...s, title: it.title || "", owner: it.singleOwner || "" }); paintKeep(k); } const pl = bar.querySelector("#spList"); pl.hidden = !s; pl.dataset.tolist = s ? k.dataset.keep : "";
   put("#spBarSub", spSubFor(it)); put("#spFvSub", spSubFor(it)); put("#spFvFrom", p ? p.name || "" : "Now playing");
 }
 /* The album view plays its own running order: one file a track, nothing that was cut. */
@@ -1259,7 +1266,7 @@ function ensureSpBar() {
       <div class="sp-full-body">
         <div class="sp-now">
           <div class="sp-full-cover" id="spFvCover"><span class="emptycover">♪</span></div>
-          <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div><button type="button" class="keep-ic" id="spKeep" data-keep="" data-keepicon hidden></button></div>
+          <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div><button type="button" class="keep-ic" id="spKeep" data-keep="" data-keepicon hidden></button><button type="button" class="keep-ic" id="spList" data-tolist="" aria-label="Add to playlist" title="Add to playlist" hidden>${ico("list")}</button></div>
           <div class="sp-seekrow">${seek("spSeekFull", "spPinsFull")}<div class="sp-times"><span class="sp-time" id="spTimeFull">0:00</span><span class="sp-time" id="spDurFull">0:00</span></div></div>
           <div class="sp-full-transport">${btn("spShuffleBtn", "sp-mode", "Shuffle", SP_SHUFFLE, ' aria-pressed="false"')}${btn("spPrevFull", "sp-navbig", "Previous track", SP_PREV)}${btn("spPlayFull", "sp-playbig", "Play", SP_PLAY)}${btn("spNextFull", "sp-navbig", "Next track", SP_NEXT)}${btn("spRepeatBtn", "sp-mode", "Repeat off", SP_REPEAT)}</div>
           <div class="sp-volrow">${btn("spMuteFull", "sp-mute", "Mute", SP_VOL)}<input type="range" class="sp-vol sp-volfull" id="spVolFull" min="0" max="100" value="85" step="1" aria-label="Volume"></div>
@@ -3632,11 +3639,11 @@ async function toggleLike(id, p) {
 }
 /* The library (library.js), fetched once someone's in. keepOf says which song a post holds, keepLink one from another service. */
 let libraryUp = null;
-const library = () => libraryUp || (libraryUp = part("library").then(m => m.setup({
+const songKeeping = () => ({
   db, me: email, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, arrayUnion, arrayRemove, stamp: serverTimestamp, time: ms => Timestamp.fromMillis(ms), fromDevice: c => getDocsFromCache(c),
-  esc, ico, toast, errText, repaint, ms: tsMsAny, postMs: postCreatedMs, embedOf, nameIn, kindOf, songIn, keepOf, keepLink, keepBtn: s => keepBtn(s), wireOutside, shortHelp: t => shortLinkIn(t) && shortLinkHelp(shortLinkIn(t)), card: (e, title) => players.card(e, title),
+  esc, ico, toast, errText, repaint, ms: tsMsAny, postMs: postCreatedMs, embedOf, nameIn, kindOf, songIn, keepOf, keepLink, keepBtn: s => keepBtn(s), wireOutside, shortHelp: t => shortLinkIn(t) && shortLinkHelp(shortLinkIn(t)), card: (e, title, plus, by) => players.card(e, title, plus, by),
   moreMenu, coverHTML, coverOf, srcOf: audioSrcOf, profileHref, people: peopleBy, nameOf: displayLabel, blocked: who => isBlockedNow(lowerEm(who)), openPost: openPostPopup, wirePlayer, icons: { play: spIco(SP_PLAY), shuffle: spIco(SP_SHUFFLE) },
-  playButton: (src, title, cover) => spPlayBtnHTML(src, title, JSON.stringify({ q: "library" }), cover),
+  playButton: (src, title, cover, from) => spPlayBtnHTML(src, title, JSON.stringify(from), cover), listBtn: s => listBtn(s), lists: host => playlists().then(l => l.tiles(host)).catch(e => toast(errText(e), true)),
   play: b => { if (b.dataset.src !== spState.src) spShuffle = false; b.click(); }, shuffle: shuffleFrom,
   copy: async link => { try { await navigator.clipboard.writeText(link); toast("Link copied."); } catch (_) { window.prompt("Copy this link", link); } },
   /* An entry's song as it is now; null when it's been deleted. */
@@ -3648,7 +3655,52 @@ const library = () => libraryUp || (libraryUp = part("library").then(m => m.setu
   },
   like: async (id, on) => { const d = await getDoc(doc(db, "posts", id)); if (d.exists() && (d.data().likes || []).includes(email) !== on) await toggleLike(id, d.data()); },
   changed: () => document.querySelectorAll("[data-keep]").forEach(paintKeep)
-})).then(l => { libraryNow = l; document.querySelectorAll("[data-keep]").forEach(paintKeep); return l; }).catch(e => { libraryUp = null; throw e; }));
+});
+const library = () => libraryUp || (libraryUp = part("library").then(m => m.setup(songKeeping())).then(l => { libraryNow = l; document.querySelectorAll("[data-keep]").forEach(paintKeep); return l; }).catch(e => { libraryUp = null; throw e; }));
+/* Playlists (playlists.js), built on the library's rows. */
+let listsUp = null;
+const playlists = () => listsUp || (listsUp = Promise.all([part("playlists"), library(), part("safety")]).then(([m, l, s]) => m.setup({
+  ...songKeeping(), deleteField, confirmClick, dialog: (title, body) => s.dialog({ esc, sweepStaleDialogs }, title, body),
+  findSongs: w => searching().then(l => l.songs(w)),
+  listLink: (em, m, id) => siteAddress() + "#/profile/" + encodeURIComponent(headSubline(em, m).replace(/^@/, "")) + "/playlist/" + encodeURIComponent(id)
+}, l.rows)).catch(e => { listsUp = null; throw e; }));
+/* Search (search.js): Song Pool's own songs and people, then Apple Music's. */
+let searchUp = null;
+const searching = () => searchUp || (searchUp = Promise.all([part("search"), library()]).then(([m, l]) => m.setup({
+  ...songKeeping(), langs: navigator.languages || [navigator.language], songs: w => songsNamed(w, m.starts(w)), members: w => membersNamed(w, m.starts(w)),
+  person: em => { const ps = Object.fromEntries(peopleSeen); return `<a class="lib-row se-who" data-key="${esc(em)}" href="${esc(profileHref(em))}">${avatarFor(em, ps)}<span class="lib-what"><b>${esc(displayLabel(em, ps))}</b><small>${esc(subLabel(em, ps) || " ")}</small></span></a>`; }
+}, l.rows)).catch(e => { searchUp = null; throw e; }));
+/* Things in a collection whose field starts with any of these. The database can't look inside words. */
+const startingWith = (col, field, any, most) => Promise.all(any.filter(Boolean).map(w => getDocs(query(collection(db, col), where(field, ">=", w), where(field, "<", w + "\uf8ff"), orderBy(field), limit(most))).then(s => s.docs, () => []))).then(l => l.flat());
+const hasWords = (t, words) => { const low = t.toLowerCase(); return words.toLowerCase().split(" ").every(w => low.includes(w)); };
+const startFirst = (words, name) => (a, b) => name(b).toLowerCase().startsWith(words.toLowerCase()) - name(a).toLowerCase().startsWith(words.toLowerCase());
+async function songsNamed(words, spellings) {
+  (await startingWith("posts", "title", spellings, 10)).forEach(d => { if (!postRefs.has(d.id)) postRefs.set(d.id, { id: d.id, ...d.data() }); });
+  const ps = Object.fromEntries(peopleSeen), by = p => displayLabel(lowerEm(p.authorEmail), ps), l = [...postRefs.values()].filter(p => p && p.kind === "song" && audioSrcOf(p) && !isBlockedNow(lowerEm(p.authorEmail)) && hasWords(`${p.title || p.fileName || ""} ${by(p)}`, words));
+  return l.sort((a, b) => postCreatedMs(b) - postCreatedMs(a)).sort(startFirst(words, p => String(p.title || p.fileName || ""))).slice(0, 40).map(keepOf).filter(Boolean);
+}
+async function membersNamed(words, spellings) {
+  const h = normHandle(words), name = em => String((peopleSeen.get(em) || {}).displayName || "");
+  (await Promise.all([startingWith("users", "handle", h ? [h, "@" + h] : [], 8), startingWith("users", "displayName", spellings.map(s => s.replace(/^@/, "")), 8)])).flat().forEach(d => peopleSeen.set(d.id, d.data()));
+  return [...peopleSeen].filter(([em, u]) => isPersonId(em) && u && (u.displayName || u.handle) && !isBlockedNow(em) && (hasWords(name(em), words) || (h && storedHandle(u).includes(h)))).map(([em]) => em).sort(startFirst(words, name)).slice(0, 20);
+}
+function renderSearch(p) {
+  const v = $("#view"), from = location.hash; v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>';
+  searching().then(l => { if (location.hash === from && v.isConnected) routeSubs.push(/^(album|artist)$/.test(p[1]) && p[2] ? l.openOne(v, p[1], p[2]) : l.open(v, p[1] || "")); }).catch(e => { console.error(e); if (location.hash === from) v.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+}
+const listBtn = s => s ? `<button type="button" data-tolist="${esc(keepable(s))}">Add to playlist</button>` : "";
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("[data-tolist]"), s = b && keepables.get(b.dataset.tolist), menu = b && b.closest("details"); if (!s) return;
+  if (menu) menu.open = false; playlists().then(l => l.pick(s)).catch(e => { console.error(e); toast(errText(e), true); });
+});
+function renderPlaylist(who, id) {
+  const v = $("#view"), from = location.hash; v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>';
+  (async () => {
+    let em = who === undefined ? email : lowerEm(who); if (!isPersonId(em)) em = await findHandleOwner(normHandle(em)); const l = await playlists(); if (location.hash !== from || !v.isConnected) return;
+    if (!em || (em !== email && isBlockedNow(em))) { v.innerHTML = `<div class="empty"><b>${em ? "You've blocked this person." : "That playlist isn't there any more."}</b></div>`; return; }
+    routeSubs.push(l.open(v, em, id));
+  })().catch(e => { console.error(e); if (location.hash === from) v.innerHTML = `<p class="msg bad">${esc(errText(e))}</p>`; });
+}
 let libraryNow = null; const keepables = new Map(), keepable = s => { keepables.set(s.id, s); return s.id; };
 const keepLink = (e, title) => ({ id: "x_" + encodeURIComponent(e.page.replace(/^https:\/\/|\/$/g, "")), title: String(title || "").trim() || nameIn(e), link: e.page });
 function keepOf(p) {
@@ -4711,7 +4763,7 @@ if (!firebaseConfig.apiKey || String(firebaseConfig.apiKey).startsWith("PASTE"))
     window.addEventListener("hashchange", route); }).catch(renderFatal);
   }
 }
-function stopAll() { friendAsks = 0; keepables.clear(); if (libraryUp) { libraryUp.then(l => l.stop(), () => {}); libraryUp = libraryNow = null; } if (unsubProjects) { unsubProjects(); unsubProjects = null; } navUnsub.forEach(u => u()); navUnsub = []; clearRouteSubs(); }
+function stopAll() { friendAsks = 0; keepables.clear(); if (libraryUp) { libraryUp.then(l => l.stop(), () => {}); libraryUp = libraryNow = null; } if (listsUp) { listsUp.then(l => l.stop(), () => {}); listsUp = null; } searchUp = null; if (unsubProjects) { unsubProjects(); unsubProjects = null; } navUnsub.forEach(u => u()); navUnsub = []; clearRouteSubs(); }
 function clearRouteSubs() { routeSubs.forEach(u => u()); routeSubs = []; }
 
 async function onAuth(u) {
@@ -5924,8 +5976,19 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v32.9.0";
+const APP_VERSION = "v33.0.0";
 const WHATS_NEW = [
+{
+  "version": "v33.0.0 - Playlists and search",
+  "date": "26 Dec 2026",
+  "items": [
+    "<b>Playlists.</b> Make your own in Library, under Playlists. Mix songs from Song Pool, Spotify, Apple Music and SoundCloud, drag them into order, and press Play or Shuffle.",
+    "<b>Add to playlist.</b> It's in every song's menu, in your library and in the player.",
+    "<b>Show one off.</b> Playlists are private until you choose Show on my profile. You can also copy a link for other members.",
+    "<b>Search.</b> Press the magnifier at the top to find songs and people on Song Pool, and any song, album or artist on Apple Music. Play it, heart it, or add it to your library or a playlist.",
+    "<b>Fixed:</b> menus near the bottom of the screen open upwards on phones, so nothing covers them."
+  ]
+},
 {
   "version": "v32.9.0 - Your library",
   "date": "26 Dec 2026",
@@ -6837,7 +6900,7 @@ function renderLayout() {
         <a href="#/notes" data-nav="notes">${ico("note")}<span>Notes</span></a>
         ${access === "admin" ? `<a href="#/admin" data-nav="admin">${ico("shield")}<span>Admin</span></a>` : ""}
       </nav>
-      <div class="who"><span id="netBar" role="status">Offline</span><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
+      <div class="who"><span id="netBar" role="status">Offline</span><a class="bellbtn" id="findBtn" href="#/search" aria-label="Search" title="Search">${ico("search")}</a><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
     </header><main id="view"></main></div>`;
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
@@ -6986,7 +7049,7 @@ function route() {
   if (route.at !== undefined && route.at !== here) { window.scrollTo({ top: 0, behavior: "instant" }); closePostPopup(); } /* an open post belongs to the page it was opened on */
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["admin", "friends", "library", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" ? "projects" : "feed";
+  const key = ["admin", "friends", "library", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => { a.classList.toggle("on", a.dataset.nav === key); a.classList.toggle("near", key === "friends" && a.dataset.nav === "messages"); }); /* near: phones reach Friends through Messages */
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
@@ -6994,12 +7057,15 @@ function route() {
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "projects") return renderHome();
-  if (p[0] === "library") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; library().then(l => { if (parts()[0] === "library" && v.isConnected) routeSubs.push(l.open(v)); }).catch(e => toast(errText(e), true)); return; }
+  if (p[0] === "search") return renderSearch(p);
+  if (p[0] === "library" && p[1] === "playlist" && p[2]) return renderPlaylist(undefined, p[2]);
+  if (p[0] === "library") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; library().then(l => { if (parts()[0] === "library" && v.isConnected) routeSubs.push(l.open(v, p[1] === "playlists" ? "lists" : "")); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "post" && p[1]) { /* a copied link: the post, with the feed behind it */
     history.replaceState(null, "", "#/"); route.at = ""; renderFeed(); openPostPopup(p[1]); return;
   }
   if (p[0] === "people" || p[0] === "friends") return renderFriends();
   if (p[0] === "profile") {
+    if (p[1] && p[2] === "playlist" && p[3]) return renderPlaylist(p[1], p[3]);
     if (p[1]) renderPublicProfile(p[1]); else renderMyProfilePage();
     if (p[2] === "post" && p[3]) focusPostById(p[3]);
     return;
@@ -8839,7 +8905,7 @@ function postMenuHTML(post, opts, pinned) {
   const id = esc(post.id), mine = lowerEm(post.authorEmail) === email, who = esc(lowerEm(post.authorEmail));
   return `<details class="post-more"><summary aria-label="More for this post" title="More">⋯</summary><div class="post-menu">
     <button type="button" data-copypost="${esc(reshareTargetIdOf(post) || post.id)}">Copy link</button>
-    ${keepBtn(keepOf(post))}
+    ${keepBtn(keepOf(post))}${listBtn(keepOf(post))}
     ${mine && post.kind !== "reshare" ? `<button type="button" data-editpost="${id}">Edit text</button>` : ""}
     ${mine ? `<button type="button" data-pinpost="${id}">${pinned ? "Unpin from profile" : "Pin to profile"}</button><button type="button" class="danger" data-delpost="${id}">Delete</button>` : ""}
     ${!mine && opts.feed ? `<button type="button" data-feedless="${id}">Not interested</button><button type="button" data-feedfollow="${who}">Follow</button><button type="button" data-feedmute="${who}">Mute</button>` : ""}
@@ -8878,6 +8944,12 @@ document.addEventListener("click", e => {
   safetyKit().then(({ m, x }) => m.openReport(x, { kind: "post", id: p.id, about: who, name: p.authorName || displayLabel(who, {}), text: p.text || p.title || "" })).catch(err => toast(errText(err), true));
 });
 document.addEventListener("click", e => document.querySelectorAll("details.post-more[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+/* A menu near the bottom opens upwards, so the bar and the player never cover it, and one near an edge opens away from it. */
+document.addEventListener("toggle", ev => {
+  const d = ev.target, m = d.matches && d.matches("details.post-more") && d.querySelector(".post-menu"); if (!m) return; delete d.dataset.up; delete d.dataset.side; if (!d.open) return;
+  const bars = [".top nav", "#spBar"].map(s => document.querySelector(s)).filter(b => b && !b.contains(d) && getComputedStyle(b).position === "fixed").map(b => b.getBoundingClientRect()).filter(r => r.height && r.top > innerHeight / 2);
+  const r = m.getBoundingClientRect(), floor = Math.min(innerHeight, ...bars.map(b => b.top)); if (r.bottom > floor - 4 && d.getBoundingClientRect().top - r.height > 64) d.dataset.up = "1"; if (r.right > innerWidth - 2) d.dataset.side = "right"; else if (r.left < 2) d.dataset.side = "left";
+}, true);
 document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll("details.post-more[open]").forEach(d => { d.open = false; }); });
 function wirePostMenus(rootEl) {
   rootEl.querySelectorAll("[data-copypost]").forEach(b => b.onclick = () => { b.closest("details").open = false; copyLink("#/post/" + encodeURIComponent(b.dataset.copypost)); });
@@ -8916,6 +8988,7 @@ function profileSectionsHTML(target, isMine) {
   return `<div class="pf-tabs" role="tablist">
       <button type="button" data-ptab="posts" class="${on("posts").trim()}">Posts</button>
       <button type="button" data-ptab="singles" class="${on("singles").trim()}">Singles</button>
+      <button type="button" data-ptab="playlists">Playlists</button>
       <button type="button" data-ptab="notes" class="${on("notes").trim()}">Public notes</button>
       ${isMine ? `<button type="button" data-ptab="followers">Followers</button>` : ""}
     </div>
@@ -8934,6 +9007,7 @@ function profileSectionsHTML(target, isMine) {
       </div>` : ""}
       <div data-singlelist><div class="empty">Loading singles…</div></div>
     </div>
+    <div class="pf-sec" data-psec="playlists" style="display:none"><div data-pflists></div></div>
     <div class="pf-sec" data-psec="notes"${disp("notes")}>
       <div data-notelist><div class="empty">Loading public notes…</div></div>
     </div>`;
@@ -9029,6 +9103,7 @@ function wireProfileSections(target, opts = {}) {
     if (isHiddenAuthor(target) && b.dataset.ptab !== "posts") return;
     if (b.dataset.ptab === "followers") { openFollowList(target, "followers"); return; }
     tabsWrap.querySelectorAll("[data-ptab]").forEach(x => x.classList.toggle("on", x === b));
+    const lists = b.dataset.ptab === "playlists" && document.querySelector("[data-pflists]"); if (lists && !lists.firstChild) { lists.innerHTML = '<div class="empty">Loading…</div>'; playlists().then(l => l.shownBy(lists, target)).catch(e => { lists.textContent = errText(e); }); }
     document.querySelectorAll("[data-psec]").forEach(s => s.style.display = s.dataset.psec === b.dataset.ptab ? "" : "none");
   });
   /* posts */

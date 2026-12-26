@@ -1,3 +1,9 @@
+# SONG POOL v33.0.0 - Playlists and search
+
+**Rules:** publish `firestore.rules` before the site goes live. It adds playlists (`users/<them>/playlists`), private to their owner until they put one on their profile. Storage rules are the same as before.
+
+**Search:** Apple Music results come from Apple's free public search, asked straight from each person's device. There's no key and nothing to set up. Apple allows about 20 searches a minute for each connection. `index.html` allows `itunes.apple.com`.
+
 # SONG POOL v32.9.0 - Your library
 
 **Rules:** publish `firestore.rules` before the site goes live. It adds each person's private library (`users/<them>/library`), which nobody else can read, admins included. Storage rules are the same as before.
