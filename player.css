@@ -148,12 +148,23 @@ body.sp-full-open #toast{bottom:26px}
 html.sp-nomotion #spBar .spq-eq i{height:10px}
 
 /* lyrics: reading */
-#spBar .sp-lyr-top{position:sticky;top:-9px;z-index:2;display:flex;justify-content:flex-end;padding:7px 0 5px;background:#0c0c0e} /* a row of its own, so the words fade out under it and never run into the button */
-#spBar .sp-lyr-top::after{content:"";position:absolute;left:0;right:0;top:100%;height:22px;background:linear-gradient(#0c0c0e,transparent);pointer-events:none}
+#spBar .sp-lyr-top{display:flex;justify-content:flex-end;flex:none;padding:8px 0 4px} /* a row of its own above the words, so they never run into the button */
+#spBar .sp-lyr-top[hidden]{display:none}
+#spBar .sp-lyrics.words{-webkit-mask-image:linear-gradient(transparent,#000 64px calc(100% - 72px),transparent);mask-image:linear-gradient(transparent,#000 64px calc(100% - 72px),transparent)}
+/* the cover's own colours, far out of focus, behind the whole big player while the words are up */
+#spBar .sp-glow{position:absolute;inset:0;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .6s}
+#spBar .sp-full:has(.sp-lyrics.words) .sp-glow{opacity:1}
+#spBar .sp-glow img{position:absolute;left:-15%;top:-25%;width:130%;height:150%;object-fit:cover;filter:blur(72px) saturate(1.5) brightness(.5);animation:sp-drift 36s ease-in-out infinite alternate}
+#spBar .sp-glow::after{content:"";position:absolute;inset:0;background:linear-gradient(rgba(12,12,14,.34),rgba(12,12,14,.62))}
+#spBar .sp-full>:not(.sp-glow){position:relative}
+@keyframes sp-drift{from{transform:translate3d(-4%,-3%,0) scale(1)}to{transform:translate3d(4%,3%,0) scale(1.12) rotate(4deg)}}
+@media(prefers-reduced-motion:reduce){#spBar .sp-glow img{animation:none}}
+html.sp-nomotion #spBar .sp-glow img{animation:none}
 #spBar .sp-lyr-view{display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:16vh 8px 26vh}
-#spBar .sp-lyr-vline{display:block;width:100%;height:auto;padding:8px 0;border:0;border-radius:8px;background:none;color:var(--ink);opacity:.34;text-align:left;white-space:normal;overflow-wrap:anywhere;font-family:var(--display);font-size:clamp(20px,2.2vw,28px);font-weight:700;line-height:1.3;cursor:pointer;transition:opacity .2s}
-#spBar .sp-lyr-vline:hover{background:none;opacity:.7}
-#spBar .sp-lyr-vline.on{opacity:1}
+#spBar .sp-lyr-vline{display:block;width:100%;height:auto;padding:8px 0;border:0;border-radius:8px;background:none;color:#fff;text-align:left;white-space:normal;overflow-wrap:anywhere;font-family:var(--display);font-size:clamp(20px,2.2vw,28px);font-weight:700;line-height:1.3;cursor:pointer;opacity:calc(.62 - var(--off,1)*.09);filter:blur(calc(var(--off,1)*.85px));transform-origin:0 50%;transform:scale(.97);transition:opacity .35s,filter .35s,transform .35s}
+#spBar .sp-lyrics.by-hand .sp-lyr-vline:not(.on){filter:none;opacity:.6}
+#spBar .sp-lyr-vline:not(.on):is(:hover,:focus-visible){background:none;filter:none;opacity:.8}
+#spBar .sp-lyr-vline.on{opacity:1;filter:none;transform:none;text-shadow:0 0 26px rgba(255,255,255,.28)}
 
 /* lyrics: editing */
 @media(max-width:360px){#spBar .sp-lyr-edittools .sp-lyr-meta{display:none}#spBar .sp-lyr-edittools button{padding-inline:11px}}
@@ -292,6 +303,8 @@ body.sp-up:not(.sp-full-open) #toast{bottom:304px}
   #spBar .sp-full:not([data-tab=""]) .sp-full-meta{margin-top:0}
   #spBar .sp-full:not([data-tab=""]) .sp-full-title{display:block;font-size:17px;white-space:nowrap;text-overflow:ellipsis}
   #spBar .sp-full:not([data-tab=""]) .sp-panel{margin-top:10px}
+  #spBar .sp-lyr-top{grid-area:panel;align-self:start;justify-self:end;z-index:2;padding:10px 0 0}
+  #spBar .sp-full:not([data-tab=""]) .sp-lyrics.has-top{margin-top:46px}
   #spBar .sp-lyr-view{padding:8vh 2px 18vh}
 
   body.sp-on.sp-out{padding-bottom:calc(var(--strip) + 108px + var(--safe-b))}
