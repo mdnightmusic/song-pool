@@ -1,3 +1,7 @@
+# SONG POOL v34.6.0 - Get Song Pool and Studio for Windows
+
+**Rules:** the same as v33.0.0. No new files. The Song Pool installer is a GitHub release (v1.0.1), and Studio's comes from Studio's own site.
+
 # SONG POOL v34.5.0 - BPM and key fill themselves in, and Studio joins up
 
 **Rules:** the same as v33.0.0. New files: tempo-key.js, song-ears.js, from-studio.js.
