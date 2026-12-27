@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.6.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.6.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.6.0";
-import { sleeper, lately } from "./listening.js?v=34.6.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.6.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.7.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.7.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.7.0";
+import { sleeper, lately } from "./listening.js?v=34.7.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.7.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -151,6 +151,7 @@ const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 
   sliders: "M4 7h10M18 7h2M4 17h2M10 17h10M14 7a2 2 0 1 0 4 0a2 2 0 1 0 -4 0M6 17a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
   shield: "M12 3.500l7.500 3V12c0 4.500-3 7.500-7.500 9-4.500-1.500-7.500-4.500-7.500-9V6.500z",
   spark: "M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z",
+  studio: "M5 5v14M10 8.500v7M14.500 3.500v17M19 9.500v5", getapp: "M12 4v11M7.500 11l4.500 4.500 4.500-4.500M5 20h14",
   library: "M4.5 4v16M9 4v16M13.5 4.500l5.500 15", plus: "M12 5v14M5 12h14", list: "M4 6.500h11M4 12h11M4 17.500h6M18.500 17.500V7l2.500 1.500M13.500 17.500a2.500 2.500 0 1 0 5 0a2.500 2.500 0 1 0 -5 0", grip: "M5 9h14M5 15h14",
   play: "M8 5.5v13l11-6.5z", pause: "M7 5h3.6v14H7zM13.4 5H17v14h-3.6z", open: "M14 4.5h5.5V10M19.5 4.5L11 13M17.5 14v5.5h-13v-13H10",
   out: "M14 4.500H5.500v15H14M10 12h10.500M17 8.500l3.500 3.500-3.500 3.500",
@@ -5077,13 +5078,13 @@ async function turnAway() {
 }
 /* The privacy policy and the terms (legal/). They open beside the app, so nothing being typed is lost. */
 const legalLink = (page, words) => `<a href="legal/${page}.html" target="_blank" rel="noopener">${words}</a>`;
-/* The two Windows programs. Song Pool's comes from this project's releases, Studio's from its own site. Inside the Song Pool app only Studio is offered, and in the phone app neither. */
+/* The two Windows programs. Song Pool's comes from this project's releases and is offered in the top bar; Studio's comes from its own site and is offered in the Studio tab. Neither in the phone app, and Song Pool's not inside itself. */
 const GET = { pool: "https://github.com/mdnightmusic/song-pool/releases/download/v1.0.1/Song-Pool-Setup-1.0.1.exe", studio: "https://studio.mdnightmusic.workers.dev/get/Song-Pool-Studio-Setup.exe", open: "https://studio.mdnightmusic.workers.dev/" };
 const getLink = (href, words, name, cls = "ghost") => `<a class="${cls}" href="${href}" target="_blank" rel="noopener" aria-label="${name}">${words}</a>`, inPoolApp = () => !!window.songPoolApp;
-const appsRows = () => inPhoneApp ? "" : `<div class="setsec">${inPoolApp() ? "Song Pool Studio" : "Apps for Windows"}</div>
-      ${inPoolApp() ? "" : `<div class="setrow setapp"><div><div class="setrow-t">Song Pool</div><div class="setrow-d">Song Pool in a window of its own. 108 MB.</div></div>${getLink(GET.pool, "Download", "Download Song Pool for Windows")}</div>`}
-      <div class="setrow setapp"><div><div class="setrow-t">${inPoolApp() ? "Get Studio for Windows" : "Song Pool Studio"}</div><div class="setrow-d">Make beats, record and mix. Works with no internet. 4 MB.${inPoolApp() ? "" : ` <a href="${GET.open}" target="_blank" rel="noopener">Or open it in your browser</a>`}</div></div>${getLink(GET.studio, "Download", "Download Song Pool Studio for Windows")}</div>
-      <p class="setnote setapp-n">Windows may say it doesn't know who made it yet. Press <b>More info</b>, then <b>Run anyway</b>.</p>`;
+const appButton = () => inPhoneApp || inPoolApp() ? "" : `<a class="bellbtn getapp" id="getApp" href="${GET.pool}" target="_blank" rel="noopener" aria-label="Download Song Pool for Windows" title="Download Song Pool for Windows (108 MB)">${ico("getapp")}</a>`;
+/* Windows asks about programs it hasn't met. Said as the download starts, which is when it's useful. */
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#getApp")) toast("Downloading. If Windows doesn't know it yet, press More info, then Run anyway."); });
+const studioTab = () => { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; part("studio-tab").then(m => { if (parts()[0] === "studio" && v.isConnected) m.open(v, { web: GET.open, app: inPhoneApp ? "" : GET.studio }); }).catch(e => toast(errText(e), true)); };
 const appsLine = () => inPhoneApp ? "" : `<p class="gate-get"><span>For Windows</span>${inPoolApp() ? "" : getLink(GET.pool, "Song Pool", "Download Song Pool for Windows", "")}${getLink(GET.studio, "Studio", "Download Song Pool Studio for Windows", "")}</p>`;
 function renderLogin(mode = "in", keepEmail = "") {
   if (mode === "up" && !ageGate) return void loadAgeGate().then(() => { if (!user) renderLogin(mode, keepEmail); }, () => { if (!$("#f")) renderLogin("in", keepEmail); toast("That didn't load. Check your connection and try again.", true); });
@@ -5487,7 +5488,6 @@ function openSettingsPop(at) {
       <div class="setsec">Offline</div>
       <div class="setrow"><div><div class="setrow-t">Keep my things on this device</div><div class="setrow-d">Open your projects, notes and recent messages with no connection. What you write sends when you're back. Signing out removes it all.</div></div><button type="button" class="setlink switch${keepOffline() ? " on" : ""}" aria-label="Keep my things on this device" id="setOffline" aria-pressed="${keepOffline() ? "true" : "false"}">${keepOffline() ? "On" : "Off"}</button></div>
       <div id="setDl"></div>
-      ${appsRows()}
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
       <div class="setsec">Privacy and terms</div>
@@ -5622,8 +5622,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.6.0";
+const APP_VERSION = "v34.7.0";
 const WHATS_NEW = [
+{
+  "version": "v34.7.0 - Studio has its own tab",
+  "date": "28 Dec 2026",
+  "items": [
+    "<b>A Studio tab.</b> Open Studio in your browser on the left, or download it for Windows on the right.",
+    "<b>Get the app from anywhere.</b> There&rsquo;s a small download button at the top right, next to your profile. It&rsquo;s gone from Settings.",
+    "<b>Same in the Windows app.</b> The Studio tab is there too."
+  ]
+},
 {
   "version": "v34.6.0 - Get Song Pool and Studio for Windows",
   "date": "27 Dec 2026",
@@ -6639,9 +6648,10 @@ function renderLayout() {
         <a href="#/friends" data-nav="friends">${ico("people")}<span>Friends</span><span class="navcount" id="navFriends" style="display:none">0</span></a>
         <a href="#/messages" data-nav="messages">${ico("comment")}<span>Messages</span><span class="navcount" id="navMessages" style="display:none">0</span></a>
         <a href="#/notes" data-nav="notes">${ico("note")}<span>Notes</span></a>
+        <a href="#/studio" data-nav="studio">${ico("studio")}<span>Studio</span></a>
         ${access === "admin" ? `<a href="#/admin" data-nav="admin">${ico("shield")}<span>Admin</span></a>` : ""}
       </nav>
-      <div class="who"><span id="netBar" role="status">Offline</span><a class="bellbtn" id="findBtn" href="#/search" aria-label="Search" title="Search">${ico("search")}</a><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button></div>
+      <div class="who"><span id="netBar" role="status">Offline</span><a class="bellbtn" id="findBtn" href="#/search" aria-label="Search" title="Search">${ico("search")}</a><button type="button" class="bellbtn" id="bellBtn" aria-label="Notifications" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 1 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9M10 20a2.2 2.2 0 0 0 4 0"/></svg><span class="bellcount" id="bellCount" style="display:none">0</span></button><button type="button" class="pf-pill" id="whoPill" aria-haspopup="menu" aria-label="Your profile"></button>${appButton()}</div>
     </header><main id="view"></main></div>`;
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
@@ -6798,7 +6808,7 @@ function route() {
   if (route.at !== undefined && route.at !== here) { pageTop(p.includes("post")); closePostPopup(); } /* an open post belongs to the page it was opened on */
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["admin", "friends", "library", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
+  const key = ["studio", "admin", "friends", "library", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => { a.classList.toggle("on", a.dataset.nav === key); a.classList.toggle("near", key === "friends" && a.dataset.nav === "messages"); }); /* near: phones reach Friends through Messages */
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
@@ -6806,6 +6816,7 @@ function route() {
   if (p[0] === "from-studio") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; if (projectsLoaded) studioPart().then(m => { if (parts()[0] === "from-studio" && v.isConnected) routeSubs.push(m.open(v, studioKit())); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
+  if (p[0] === "studio") return studioTab();
   if (p[0] === "projects") return renderHome();
   if (p[0] === "search") return renderSearch(p);
   if (p[0] === "library" && p[1] === "playlist" && p[2]) return renderPlaylist(undefined, p[2]);
