@@ -64,7 +64,7 @@ export function openSong(x, view, pid, tid) {
     const feat = String(t.f || "").trim(), prod = String(t.p || "").trim().replace(/^TBC$/i, "");
     put($(".sg-head"), `<div class="sg-art">${cover ? `<img src="${esc(cover)}" alt="" referrerpolicy="no-referrer">` : "♪"}</div>
       <div class="sg-info">${owner() ? `<input class="sg-title" value="${esc(t.t || "")}" maxlength="120" aria-label="Song title">` : `<h1 class="sg-title">${esc(t.t || "Untitled")}</h1>`}
-        <p class="sg-by">${esc(name(project().owner) + (feat ? " feat. " + feat : ""))}${prod ? `<small>Produced by ${esc(prod)}</small>` : ""}</p>
+        <p class="sg-by">${esc(name(project().owner) + (feat ? " feat. " + feat : ""))}${prod ? `<small>Produced by ${esc(prod)}</small>` : ""}</p>${cur ? x.made(cur) : ""}
         <div class="sg-acts">${cur ? `<span class="sg-play">${x.playButton(cur, t.t, pid, cover)}<span>Play</span></span><button type="button" data-dlsong hidden>Download</button>${x.studio ? `<button type="button" data-tostudio>Open in Studio</button>` : ""}` : ""}${canAdd() ? `<button type="button" data-add>${files().length ? "Add a version" : "Add the first version"}</button><input type="file" hidden accept="audio/mpeg,.mp3" aria-label="Song file (MP3)">` : ""}</div></div>`, el => {
       x.wire(el);
       const dl = el.querySelector("[data-dlsong]"); if (dl) x.download(dl, x.project(pid), cur, t.t || "Untitled");

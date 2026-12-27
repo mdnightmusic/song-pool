@@ -76,8 +76,8 @@ export async function openBuilder(x, view) {
       q(".pb-name").onclick = () => { open = open === b.id ? "" : b.id; blocks(); }; q("[data-up]").onclick = () => move(-1, "[data-up]"); q("[data-dn]").onclick = () => move(1, "[data-dn]"); if (open !== b.id) return;
       el.querySelectorAll("[data-f]").forEach(f => { f.oninput = () => { b[f.dataset.f] = f.value; name(); changed(); if (!wrong(b)) q(".pb-bad").textContent = ""; }; f.onchange = () => { if (f.dataset.f === "url" && b.type !== "contact" && /^[\w-]+(\.[\w-]+)+/.test(f.value.trim())) { f.value = b.url = "https://" + f.value.trim(); changed(); } q(".pb-bad").textContent = wrong(b) || ""; }; });
       wireImages(el, k => b[k], (k, v) => { b[k] = v; again(); });
-      const s = q("[data-song]"), m = q("[data-mp3]"), f = m && m.nextElementSibling; if (s) s.onchange = () => { const g = songs.find(v => v.id === s.value); if (!g) return; Object.assign(b, { src: g.src, title: g.title, note: g.note || b.note, image: leaks(g.cover) ? "" : g.cover || b.image }); again(); };
-      if (m) { m.onclick = () => f.click(); f.onchange = () => { const file = f.files[0]; f.value = ""; if (file) x.run(m, async () => { b.src = await x.uploadSong(file); b.title = b.title || file.name.replace(/\.[^.]+$/, ""); again(); }); }; }
+      const s = q("[data-song]"), m = q("[data-mp3]"), f = m && m.nextElementSibling; if (s) s.onchange = () => { const g = songs.find(v => v.id === s.value); if (!g) return; Object.assign(b, { src: g.src, made: g.made, title: g.title, note: g.note || b.note, image: leaks(g.cover) ? "" : g.cover || b.image }); again(); };
+      if (m) { m.onclick = () => f.click(); f.onchange = () => { const file = f.files[0]; f.value = ""; if (file) x.run(m, async () => { b.made = ""; b.src = await x.uploadSong(file); b.title = b.title || file.name.replace(/\.[^.]+$/, ""); again(); }); }; }
       q("[data-off]").onclick = () => { b.off = !b.off; again(); }; q("[data-rm]").onclick = e => { if (!x.confirmClick(e.currentTarget, "Remove?")) return; page.blocks = page.blocks.filter(o => o !== b); again(); };
     });
   }
@@ -87,5 +87,5 @@ export async function openBuilder(x, view) {
   x.sub(() => { if (timer) { clearTimeout(timer); x.setDoc(ref, { data: JSON.stringify(page).slice(0, 90000), at: x.serverTimestamp() }).catch(() => {}); } const a = shade.querySelector("audio"); if (a) a.pause(); });
   top(); blocks(); draw(); bar();
   songs = await x.mySongs().catch(() => []); if (!here()) return; if (open) blocks();
-  const want = x.wanted(); if (want) { const s = songs.find(v => v.id === want); if (s && !leaks(s.src)) add({ type: "song", src: s.src, title: s.title, note: s.note || "", image: leaks(s.cover) ? "" : s.cover || "" }); else x.toast("Add that song from the list here.", true); }
+  const want = x.wanted(); if (want) { const s = songs.find(v => v.id === want); if (s && !leaks(s.src)) add({ type: "song", src: s.src, made: s.made, title: s.title, note: s.note || "", image: leaks(s.cover) ? "" : s.cover || "" }); else x.toast("Add that song from the list here.", true); }
 }

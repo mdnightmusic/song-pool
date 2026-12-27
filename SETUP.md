@@ -1,3 +1,6 @@
+## v34.8.0
+Songs made in Studio carry `made: "studio"` on their song, single and post. It's set when Studio sends one, or when an uploaded MP3 has Studio's name in it (`madeIn` in app.js). No rules changed.
+
 # SONG POOL v34.7.0 - Studio has its own tab
 
 **Rules:** the same as v33.0.0. New file: studio-tab.js.

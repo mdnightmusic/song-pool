@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.7.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.7.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.7.0";
-import { sleeper, lately } from "./listening.js?v=34.7.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.7.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.8.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.8.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.8.0";
+import { sleeper, lately } from "./listening.js?v=34.8.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.8.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -567,7 +567,15 @@ function fileToDataUrlRaw(file) {
    the same object instead of duplicating. */
 const SONG_MAX_V12 = 50 * 1024 * 1024;
 const FILE_MAX_V12 = 10 * 1024 * 1024;
-const audioSrcOf = d => (d && (safeUrl(d.audioUrl) || (typeof d.dataUrl === "string" && d.dataUrl.startsWith("data:audio/") ? d.dataUrl : ""))) || "";
+const madeHere = new Set(); /* where the songs made in Studio are, as they're met, so the player knows one when it plays */
+const audioSrcOf = d => { const src = (d && (safeUrl(d.audioUrl) || (typeof d.dataUrl === "string" && d.dataUrl.startsWith("data:audio/") ? d.dataUrl : ""))) || ""; if (src && d.made === "studio") madeHere.add(src); return src; };
+const madeTag = d => d && d.made === "studio" ? `<a class="made-in" href="${GET.open}" target="_blank" rel="noopener" title="Open Studio">${ico("studio")}<span>Made on Song Pool: Studio</span></a>` : "";
+/* Studio writes its name inside every file it exports, at the front or the back */
+async function madeIn(file) {
+  if (file.made === "studio") return { made: "studio" };
+  try { const parts = [file.slice(0, 262144), file.slice(Math.max(262144, file.size - 65536))]; for (const p of parts) if (new TextDecoder("latin1").decode(await p.arrayBuffer()).replace(/\0/g, "").includes("Song Pool Studio")) return { made: "studio" }; } catch (_) { /* then nobody's told */ }
+  return {};
+}
 const fileSrcOf = d => (d && (safeUrl(d.fileUrl) || (typeof d.dataUrl === "string" && d.dataUrl.startsWith("data:") ? d.dataUrl : ""))) || "";
 const safeName = s => String(s || "file").replace(/[^\w.\-]+/g, "_").slice(-80) || "file";
 const uid = () => (window.crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, "") : Math.random().toString(36).slice(2) + Date.now().toString(36));
@@ -830,11 +838,12 @@ async function prepareSongFile(file, pathPrefix, slotEl) {
   if (!file) throw new Error("No file selected.");
   if (!AUDIO_MIME_OK(file.type) && !AUDIO_MIME_OK(file.name)) throw new Error("MP3 only for now — export your track as .mp3 and try again.");
   if (file.size > SONG_MAX) throw new Error(`“${file.name}” is ${fmtSize(file.size)} — song uploads cap at ${fmtSize(SONG_MAX)} (Storage free tier). Export a shorter/lower-bitrate version and try again.`);
-  if (!storageReady()) return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, dataUrl: await fileToDataUrlRaw(file), legacy: true };
+  const made = await madeIn(file);
+  if (!storageReady()) return { ...made, fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, dataUrl: await fileToDataUrlRaw(file), legacy: true };
   const path = `${pathPrefix}/${uid()}_${safeName(file.name || "song.mp3")}`;
   const url = await uploadTo(path, file, (d, t) => paintUpBar(slotEl, file.name, d, t), "audio/mpeg"); /* v31.0.1: some systems leave an MP3's type blank; the rules need it */
   /* v20: (removed pre-v14 slot wipe — see prepareDmFile note.) */
-  return { fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, audioUrl: url, storagePath: path };
+  return { ...made, fileName: file.name || "song.mp3", fileType: file.type || "audio/mpeg", fileSize: file.size, audioUrl: url, storagePath: path };
 }
 async function prepareCover(file) {
   if (!file) return "";
@@ -1213,7 +1222,7 @@ function paintSpNames() {
   const p = it.projectId && projects.find(x => x.id === it.projectId);
   put("#spBarTitle", it.title || "song"); put("#spFvTitle", it.title || "song");
   const k = bar.querySelector("#spKeep"), s = spEntry(it); k.hidden = !s; if (s) { k.dataset.keep = keepable(s); paintKeep(k); }
-  put("#spBarSub", spSubFor(it)); put("#spFvSub", spSubFor(it)); spWrongShow(false); put("#spFvFrom", p ? p.name || "" : it.out ? (bar.classList.contains("finding") ? "Finding it on " : "Playing from ") + spHome(it) : "Now playing");
+  put("#spBarSub", spSubFor(it)); put("#spFvSub", spSubFor(it)); { const m = bar.querySelector("#spFvMade"); if (m) m.hidden = !madeHere.has(it.src); } spWrongShow(false); put("#spFvFrom", p ? p.name || "" : it.out ? (bar.classList.contains("finding") ? "Finding it on " : "Playing from ") + spHome(it) : "Now playing");
 }
 /* The album view plays its own running order: one file a track, nothing that was cut. */
 function spAlbumQueue(pid) {
@@ -1368,7 +1377,7 @@ function ensureSpBar() {
       <div class="sp-full-body">
         <div class="sp-now">
           <div class="sp-full-cover" id="spFvCover"><span class="emptycover">♪</span></div>
-          <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div><button type="button" class="keep-ic" id="spKeep" data-keep="" data-keepicon hidden></button><button type="button" class="link sp-wrong" id="spWrong" aria-expanded="false" aria-controls="spRight" hidden>Wrong song?</button><span class="sp-more">${moreMenu("More about this song", "")}</span></div>
+          <div class="sp-full-meta"><div class="sp-full-title" id="spFvTitle"></div><div class="sp-full-sub" id="spFvSub"></div><div id="spFvMade" hidden>${madeTag({ made: "studio" })}</div><button type="button" class="keep-ic" id="spKeep" data-keep="" data-keepicon hidden></button><button type="button" class="link sp-wrong" id="spWrong" aria-expanded="false" aria-controls="spRight" hidden>Wrong song?</button><span class="sp-more">${moreMenu("More about this song", "")}</span></div>
           <div class="sp-seekrow">${seek("spSeekFull", "spPinsFull")}<div class="sp-times"><span class="sp-time" id="spTimeFull">0:00</span><span class="sp-time" id="spDurFull">0:00</span></div></div>
           <div class="sp-full-transport">${btn("spShuffleBtn", "sp-mode", "Shuffle", SP_SHUFFLE, ' aria-pressed="false"')}${btn("spPrevFull", "sp-navbig", "Previous track", SP_PREV)}${btn("spPlayFull", "sp-playbig", "Play", SP_PLAY)}${btn("spNextFull", "sp-navbig", "Next track", SP_NEXT)}${btn("spRepeatBtn", "sp-mode", "Repeat off", SP_REPEAT)}</div>
           <div class="sp-volrow">${btn("spMuteFull", "sp-mute", "Mute", SP_VOL)}<input type="range" class="sp-vol sp-volfull" id="spVolFull" min="0" max="100" value="85" step="1" aria-label="Volume"></div>
@@ -2671,7 +2680,7 @@ function reshareTargetHTML(post, profiles = {}, opts = {}) {
     <div class="post-reshareof-main">${avHTML}
       <div class="grow">
         <div class="rsby"><span class="rsname-line"><b>${nameHTML}</b></span>${handle ? `<span class="rshandle">${esc(handle)}</span>` : ""}<span class="rstime">· ${esc(fmtWhen(t.createdAt))}</span></div>
-        ${t.kind === "song" || t.kind === "project" ? `<div class="post-song">${coverHTML(eff)}<div class="grow"><b>${esc(effTitle || "Untitled")}</b><small>${t.kind === "song" ? "Song" : "Project"}</small></div>${playBtn}${projBtn}</div>` : effTitle && !outsideOf(said) ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
+        ${t.kind === "song" || t.kind === "project" ? `<div class="post-song">${coverHTML(eff)}<div class="grow"><b>${esc(effTitle || "Untitled")}</b><small>${t.kind === "song" ? "Song" : "Project"}</small>${t.kind === "song" ? madeTag(eff || t) : ""}</div>${playBtn}${projBtn}</div>` : effTitle && !outsideOf(said) ? `<div style="font-weight:700;margin-top:2px">${esc(effTitle)}</div>` : ""}
         ${wordsOf(said) ? `<div class="rsbody">${postTextHTML(wordsOf(said).slice(0, 600))}</div>` : ""}
         ${outsideHTML(said)}${postMediaHTML(eff)}
         <div class="rsrow" data-rsrow="${esc(post.id)}">
@@ -3116,7 +3125,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   if (opts.feed && post.kind === "reshare") return `${open}<div class="rs-head"><span class="grow">${ico("reshare")} ${nameLink(post.authorEmail, profiles)} reshared${when ? " · " + when : ""}</span>${menu}</div>${reshareTargetHTML(post, profiles, { feed: true })}</article>`;
   const text = wordsOf(post);
   let body = "";
-  if (post.kind === "song") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.fileName || "Untitled song")}</b><small>${esc(displayLabel(post.authorEmail, profiles))}</small></div>${audioSrcOf(post) ? playerHTML(post, { title: post.title || post.fileName || "" }) : ""}</div>`;
+  if (post.kind === "song") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.fileName || "Untitled song")}</b><small>${esc(displayLabel(post.authorEmail, profiles))}</small>${madeTag(post)}</div>${audioSrcOf(post) ? playerHTML(post, { title: post.title || post.fileName || "" }) : ""}</div>`;
   if (post.kind === "project") body += `<div class="post-song">${coverHTML(post)}<div class="grow"><b>${esc(post.title || post.projectName || "Project")}</b><small>Project</small></div>${postProjectHTML(post)}</div>`;
   if (text) body += `<div class="post-text">${postTextHTML(text)}</div>`;
   body += outsideHTML(post) + postMediaHTML(post);
@@ -3502,7 +3511,7 @@ function wirePostCards(rootEl, profiles, repaint) {
       postId: id,
       authorEmail: src.authorEmail, kind: src.kind, title: src.title || "", text: src.text || "",
       likeCount: Array.isArray(src.likes) ? src.likes.length : 0, likes: Array.isArray(src.likes) ? src.likes : [], commentCount: src.commentCount || 0,
-      fileName: src.fileName || "", fileType: src.fileType || "", fileSize: src.fileSize || 0, dataUrl: src.dataUrl || "", audioUrl: src.audioUrl || "", storagePath: src.storagePath || "",
+      made: src.made || "", fileName: src.fileName || "", fileType: src.fileType || "", fileSize: src.fileSize || 0, dataUrl: src.dataUrl || "", audioUrl: src.audioUrl || "", storagePath: src.storagePath || "",
             coverURL: src.coverURL || "", projectId: src.projectId || "", projectName: src.projectName || "", singleId: src.singleId || "",
       mediaURL: src.mediaURL || "", mediaKind: src.mediaKind || "", mediaName: src.mediaName || "",
       createdAt: src.createdAt && src.createdAt.toMillis ? src.createdAt.toMillis() : Date.now()
@@ -3763,7 +3772,7 @@ function wireComposer(box, onPosted) {
         if (!songData) throw new Error(shortLinkIn(text) ? shortLinkHelp(shortLinkIn(text)) : "Choose an MP3 (up to " + fmtSize(SONG_MAX) + "), or paste a song link.");
         const title = text.split("\n")[0].trim().slice(0, 120) || songData.fileName.replace(/\.[^.]+$/, "");
         post.title = title;
-        post.fileName = songData.fileName; post.fileType = songData.fileType; post.fileSize = songData.fileSize;
+        if (songData.made) post.made = songData.made; post.fileName = songData.fileName; post.fileType = songData.fileType; post.fileSize = songData.fileSize;
         if (songData.audioUrl) { post.audioUrl = songData.audioUrl; post.storagePath = songData.storagePath || ""; }
         if (songData.dataUrl) post.dataUrl = songData.dataUrl;
         const cv = (coverData && typeof coverData === "object") ? await uploadCover(coverData, `covers/posts/${myPathSeg()}`, box) : (coverData || safeUrl(cu ? cu.value.trim() : ""));
@@ -3773,7 +3782,7 @@ function wireComposer(box, onPosted) {
            profile single alongside the post (linked both ways), so it shows
            in the Singles tab, and deleting either removes both. */
         try {
-          const sRef = await addDoc(collection(db, "users", email, "singles"), { title, text, fileName: post.fileName, fileType: post.fileType, fileSize: post.fileSize, dataUrl: post.dataUrl || "", audioUrl: post.audioUrl || "", storagePath: post.storagePath || "", coverURL: post.coverURL || "", ownerEmail: email, postId: null, createdAt: serverTimestamp() });
+          const sRef = await addDoc(collection(db, "users", email, "singles"), { title, text, made: post.made || "", fileName: post.fileName, fileType: post.fileType, fileSize: post.fileSize, dataUrl: post.dataUrl || "", audioUrl: post.audioUrl || "", storagePath: post.storagePath || "", coverURL: post.coverURL || "", ownerEmail: email, postId: null, createdAt: serverTimestamp() });
           post.singleId = sRef.id;
         } catch (_) {}
       }
@@ -5622,8 +5631,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.7.0";
+const APP_VERSION = "v34.8.0";
 const WHATS_NEW = [
+{
+  "version": "v34.8.0 - Made on Song Pool: Studio",
+  "date": "28 Dec 2026",
+  "items": [
+    "<b>Made on Song Pool: Studio.</b> Songs made in Studio now say so, in the feed, on the song&rsquo;s page, in the player and on your public page. Tap it to open Studio.",
+    "<b>It works by itself.</b> Send a song from Studio, or upload an MP3 you exported there."
+  ]
+},
 {
   "version": "v34.7.0 - Studio has its own tab",
   "date": "28 Dec 2026",
@@ -7154,7 +7171,7 @@ const songKit = () => ({
   lyricsOf: f => (Array.isArray(f.lyrics) && f.lyrics.length ? f.lyrics.map(l => l.text).join("\n") : String(f.lyricsText || "")).trim(),
   download: (b, p, f, title) => { b._files = [dlFile(p, f, title)].filter(d => /^https:/.test(d.src)); if (off) off.button(b, b._files, dlKit()); },
   toPage: (pid, tid) => { pageSong = pid + "/" + tid; location.hash = "#/page"; },
-  studio: window.songPoolApp || inPhoneApp ? null : studioPart, toStudio: async (f, t) => (await studioPart()).toStudio({ src: audioSrcOf(f), title: t.t || "Song", bpm: t.bpm, k: t.k }),
+  made: madeTag, studio: window.songPoolApp || inPhoneApp ? null : studioPart, toStudio: async (f, t) => (await studioPart()).toStudio({ src: audioSrcOf(f), title: t.t || "Song", bpm: t.bpm, k: t.k }),
   addVersion: async (p, t, file, facts) => {
     const len = await fileSeconds(file), ready = await prepareSongFile(file, `projects/${p.id}/songs`, null);
     const ref = await addDoc(collection(db, "projects", p.id, "songs"), { ...ready, title: t.t || ready.fileName, trackId: t.id, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
@@ -7186,9 +7203,9 @@ const pageKit = () => ({ ...songKit(), mail, seg: myPathSeg(), version: VERSION,
     const out = [], own = projects.filter(p => p.owner === email);
     await Promise.all(own.map(async p => {
       const [ts, ss] = await Promise.all(["tracks", "songs"].map(async c => (await getDocs(collection(db, "projects", p.id, c))).docs.map(d => ({ id: d.id, ...d.data() }))));
-      ts.sort((a, b) => (a.order || 0) - (b.order || 0)).forEach(t => { const files = ss.filter(s => s.trackId === t.id && audioSrcOf(s)).sort((a, b) => tsMsAny(a.createdAt) - tsMsAny(b.createdAt)), f = files.find(s => s.id === t.cur) || files.at(-1); if (f) out.push({ id: p.id + "/" + t.id, src: audioSrcOf(f), title: t.t || "Untitled", note: t.f ? "feat. " + t.f : "", cover: safeUrl(t.art || "") || coverOf(f) || safeUrl(p.coverURL || "") }); });
+      ts.sort((a, b) => (a.order || 0) - (b.order || 0)).forEach(t => { const files = ss.filter(s => s.trackId === t.id && audioSrcOf(s)).sort((a, b) => tsMsAny(a.createdAt) - tsMsAny(b.createdAt)), f = files.find(s => s.id === t.cur) || files.at(-1); if (f) out.push({ id: p.id + "/" + t.id, src: audioSrcOf(f), title: t.t || "Untitled", made: f.made || "", note: t.f ? "feat. " + t.f : "", cover: safeUrl(t.art || "") || coverOf(f) || safeUrl(p.coverURL || "") }); });
     }));
-    (await getDocs(collection(db, "users", email, "singles"))).docs.forEach(d => { const s = d.data(), src = audioSrcOf(s); if (src && !out.some(o => o.src === src)) out.push({ id: "single/" + d.id, src, title: s.title || s.fileName || "Untitled", note: "", cover: coverOf(s) || "" }); });
+    (await getDocs(collection(db, "users", email, "singles"))).docs.forEach(d => { const s = d.data(), src = audioSrcOf(s); if (src && !out.some(o => o.src === src)) out.push({ id: "single/" + d.id, src, title: s.title || s.fileName || "Untitled", made: s.made || "", note: "", cover: coverOf(s) || "" }); });
     return out;
   }
 });
@@ -7359,14 +7376,14 @@ async function publishSongAsSingle(songId) {
     /* v26: linked both ways (singleId/postId) so deleting the post OR the
        single removes both — no more zombies in the other collection. */
         const sRef = await addDoc(collection(db, "users", owner, "singles"), {
-      title: songLabel(song), fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0,
+      title: songLabel(song), made: song.made || "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0,
       dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: (song.coverURL || p.coverURL || ""), ownerEmail: owner, projectId: p.id, projectName: p.name,
       /* v30.9.2 parity: the single inherits the song's timed lyrics + art so
          the published single plays with cover, synced lyrics and pins. */
       lyrics: Array.isArray(song.lyrics) ? song.lyrics : [], lyricsText: song.lyricsText || "",
       createdAt: serverTimestamp()
     });
-    if (owner === email) { try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: (song.coverURL || p.coverURL || ""), lyrics: Array.isArray(song.lyrics) ? song.lyrics : [], lyricsText: song.lyricsText || "", singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {} }
+    if (owner === email) { try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: owner, authorName: myName || owner, title: songLabel(song), text: "", made: song.made || "", fileName: song.fileName || "", fileType: song.fileType || "", fileSize: song.fileSize || 0, dataUrl: song.dataUrl || "", audioUrl: song.audioUrl || "", storagePath: song.storagePath || "", coverURL: (song.coverURL || p.coverURL || ""), lyrics: Array.isArray(song.lyrics) ? song.lyrics : [], lyricsText: song.lyricsText || "", singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {} }
     toast("Published as a single on the project owner's profile.");
   } catch (err) { toast(errText(err), true); }
 }
@@ -8819,7 +8836,7 @@ function singleTileHTML(s, isMine, owner = "") {
   const title = s.title || s.fileName || "Untitled";
   const src = audioSrcOf(s);
     const play = src ? `<button type="button" class="songtile-play" data-playbtn data-src="${esc(src)}" data-title="${esc(title)}" data-cover="${esc(coverOf(s) || "")}" aria-label="Play ${esc(title)}"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: s.ownerEmail || "", pidDoc: s.postId || "", sid: s.id || "" }))}"></span>${spIco(SP_PLAY)}</button>` : "";
-  return `<div class="songtile">${coverHTML(s)}${play}${isMine || !src ? "" : keepBtn({ id: s.postId ? "p_" + s.postId : "s_" + s.id, title, owner: lowerEm(s.ownerEmail || owner), postId: s.postId || "", singleId: s.id }, true)}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
+  return `<div class="songtile">${coverHTML(s)}${play}${isMine || !src ? "" : keepBtn({ id: s.postId ? "p_" + s.postId : "s_" + s.id, title, owner: lowerEm(s.ownerEmail || owner), postId: s.postId || "", singleId: s.id }, true)}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${madeTag(s)}${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
 }
 function noteCardHTML(n, profiles = {}) {
   return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
@@ -9016,11 +9033,11 @@ function wireProfileSections(target, opts = {}) {
         /* v26: single + post written as ONE linked pair (singleId/postId), so
            deleting either removes both — and the Storage file with them. */
         const sRef = await addDoc(collection(db, "users", email, "singles"), {
-          title, fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "",
+          title, made: sData.made || "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "",
           coverURL: coverUrl, ownerEmail: email, createdAt: serverTimestamp()
         });
         let singlePost = "";
-        try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); singlePost = pRef.id; try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {}
+        try { const pRef = await addDoc(collection(db, "posts"), { kind: "song", authorEmail: email, authorName: myName || email, title, text: "", made: sData.made || "", fileName: sData.fileName, fileType: sData.fileType, fileSize: sData.fileSize, dataUrl: sData.dataUrl || "", audioUrl: sData.audioUrl || "", storagePath: sData.storagePath || "", coverURL: coverUrl, singleId: sRef.id, likes: [], commentCount: 0, createdAt: serverTimestamp() }); singlePost = pRef.id; try { await updateDoc(sRef, { postId: pRef.id }); } catch (_) {} } catch (_) {}
         if (singlePost) bell("followers", { postId: singlePost, postKind: "song", postTitle: title });
         toast("Single published.");
         sData = null; sCover = "";
