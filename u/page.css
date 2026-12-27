@@ -33,3 +33,4 @@ span.pg-cover{display:block;aspect-ratio:1;border-radius:10px;overflow:hidden;ba
 .pg-lines li{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 20px;padding:12px 0;border-top:1px solid var(--line)}.pg-lines span{color:var(--mute)}
 .pg-foot{text-align:center;font-size:13px;color:var(--mute);padding-top:20px}.pg-foot a:hover{color:var(--ink)}
 .pg-none{min-height:100vh;display:grid;place-content:center;text-align:center;gap:8px;padding:24px}
+.pg-made{display:inline-block;margin-top:3px;font-size:12px;color:var(--mute);text-decoration:none}.pg-made:hover{color:var(--ac)}
