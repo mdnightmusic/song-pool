@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.5.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.5.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.5.0";
-import { sleeper, lately } from "./listening.js?v=34.5.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.5.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.6.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.6.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.6.0";
+import { sleeper, lately } from "./listening.js?v=34.6.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.6.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -5077,6 +5077,14 @@ async function turnAway() {
 }
 /* The privacy policy and the terms (legal/). They open beside the app, so nothing being typed is lost. */
 const legalLink = (page, words) => `<a href="legal/${page}.html" target="_blank" rel="noopener">${words}</a>`;
+/* The two Windows programs. Song Pool's comes from this project's releases, Studio's from its own site. Inside the Song Pool app only Studio is offered, and in the phone app neither. */
+const GET = { pool: "https://github.com/mdnightmusic/song-pool/releases/download/v1.0.1/Song-Pool-Setup-1.0.1.exe", studio: "https://studio.mdnightmusic.workers.dev/get/Song-Pool-Studio-Setup.exe", open: "https://studio.mdnightmusic.workers.dev/" };
+const getLink = (href, words, name, cls = "ghost") => `<a class="${cls}" href="${href}" target="_blank" rel="noopener" aria-label="${name}">${words}</a>`, inPoolApp = () => !!window.songPoolApp;
+const appsRows = () => inPhoneApp ? "" : `<div class="setsec">${inPoolApp() ? "Song Pool Studio" : "Apps for Windows"}</div>
+      ${inPoolApp() ? "" : `<div class="setrow setapp"><div><div class="setrow-t">Song Pool</div><div class="setrow-d">Song Pool in a window of its own. 108 MB.</div></div>${getLink(GET.pool, "Download", "Download Song Pool for Windows")}</div>`}
+      <div class="setrow setapp"><div><div class="setrow-t">${inPoolApp() ? "Get Studio for Windows" : "Song Pool Studio"}</div><div class="setrow-d">Make beats, record and mix. Works with no internet. 4 MB.${inPoolApp() ? "" : ` <a href="${GET.open}" target="_blank" rel="noopener">Or open it in your browser</a>`}</div></div>${getLink(GET.studio, "Download", "Download Song Pool Studio for Windows")}</div>
+      <p class="setnote setapp-n">Windows may say it doesn't know who made it yet. Press <b>More info</b>, then <b>Run anyway</b>.</p>`;
+const appsLine = () => inPhoneApp ? "" : `<p class="gate-get"><span>For Windows</span>${inPoolApp() ? "" : getLink(GET.pool, "Song Pool", "Download Song Pool for Windows", "")}${getLink(GET.studio, "Studio", "Download Song Pool Studio for Windows", "")}</p>`;
 function renderLogin(mode = "in", keepEmail = "") {
   if (mode === "up" && !ageGate) return void loadAgeGate().then(() => { if (!user) renderLogin(mode, keepEmail); }, () => { if (!$("#f")) renderLogin("in", keepEmail); toast("That didn't load. Check your connection and try again.", true); });
   loadAgeGate().catch(() => {}); /* ready before they press Create account */
@@ -5103,7 +5111,7 @@ function renderLogin(mode = "in", keepEmail = "") {
       </form>
       ${up ? `<p class="gate-hint gate-foot">Song Pool is invite-only. Once your email is verified, an admin approves your account before you can get in.</p>`
         : `<div class="links"><button type="button" class="link" id="fg">Forgot password?</button></div>`}
-    </div><p class="gate-legal">${legalLink("privacy", "Privacy")}${legalLink("terms", "Terms")}</p></div>`;
+    </div><p class="gate-legal">${legalLink("privacy", "Privacy")}${legalLink("terms", "Terms")}</p>${appsLine()}</div>`;
   const msg = (t, bad = true) => { const m = $("#msg"); if (!m) return; m.textContent = t; m.className = "msg" + (bad ? " bad" : " ok"); }, typed = () => { const e = $("#em"); return e ? e.value.trim() : keepEmail; };
   $("#tabIn").onclick = () => { if (up) renderLogin("in", typed()); };
   $("#tabUp").onclick = () => { if (!up) renderLogin("up", typed()); };
@@ -5479,6 +5487,7 @@ function openSettingsPop(at) {
       <div class="setsec">Offline</div>
       <div class="setrow"><div><div class="setrow-t">Keep my things on this device</div><div class="setrow-d">Open your projects, notes and recent messages with no connection. What you write sends when you're back. Signing out removes it all.</div></div><button type="button" class="setlink switch${keepOffline() ? " on" : ""}" aria-label="Keep my things on this device" id="setOffline" aria-pressed="${keepOffline() ? "true" : "false"}">${keepOffline() ? "On" : "Off"}</button></div>
       <div id="setDl"></div>
+      ${appsRows()}
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
       <div class="setsec">Privacy and terms</div>
@@ -5613,8 +5622,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.5.0";
+const APP_VERSION = "v34.6.0";
 const WHATS_NEW = [
+{
+  "version": "v34.6.0 - Get Song Pool and Studio for Windows",
+  "date": "27 Dec 2026",
+  "items": [
+    "<b>Song Pool for Windows.</b> Song Pool in a window of its own. It&rsquo;s in Settings under Apps for Windows.",
+    "<b>Song Pool Studio for Windows.</b> Make beats, record and mix on your own computer, even with no internet. You can still open it in your browser too.",
+    "<b>Studio 0.13.</b> Opens FL Studio projects and mixer chains, automation clips, side-chain wires between mixer tracks, our own set of effects, and a PS5 controller mode."
+  ]
+},
 {
   "version": "v34.5.0 - BPM and key fill themselves in, and Studio joins up",
   "date": "27 Dec 2026",
