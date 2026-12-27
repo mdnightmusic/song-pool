@@ -1,3 +1,7 @@
+# SONG POOL v34.7.0 - Studio has its own tab
+
+**Rules:** the same as v33.0.0. New file: studio-tab.js.
+
 # SONG POOL v34.6.0 - Get Song Pool and Studio for Windows
 
 **Rules:** the same as v33.0.0. No new files. The Song Pool installer is a GitHub release (v1.0.1), and Studio's comes from Studio's own site.
