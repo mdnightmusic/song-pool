@@ -1,3 +1,7 @@
+## v34.12.0
+
+The Firestore rules change with this one (`from`, `len` and `kept` on a listing). They're already published.
+
 Nothing to do.
 
 Allow Studio's two addresses to fetch files: run the storage-cors.json step again (see To switch on song downloads).

@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.11.2"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.11.2"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.11.2";
-import { sleeper, lately } from "./listening.js?v=34.11.2"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.11.2"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.12.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.12.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.12.0";
+import { sleeper, lately } from "./listening.js?v=34.12.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.12.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -1080,9 +1080,6 @@ async function spResolveItem(btn, wanted, out) {
   }
   if (meta && meta.q === "search") {
     try { const q = await (await searching()).queue(src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
-  }
-  if (meta && meta.q === "market") {
-    try { const q = (await market()).queue(src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
   }
   if (meta && meta.q === "playlist") {
     try { const q = await (await playlists()).queue(meta, src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
@@ -5112,7 +5109,7 @@ function marketAsk() { if (marketAsked === email) return; const who = marketAske
 const market = () => marketUp || (marketUp = part("market").then(m => m.setup({
   db, me: email, admin: access === "admin", doc, collection, query, where, limit, startAfter, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, increment, serverTimestamp,
   esc, ico, run, toast, errText, confirmClick, repaint, safeUrl, needNet, uid, safeName, size: fmtSize, clock: fmtClock, ms: tsMsAny, moreMenu, profileHref, prepareCover, profiles: loadProfiles, nameOf: displayLabel, wire: wirePlayer,
-  blocked: who => isBlockedNow(lowerEm(who)), playButton: (src, title, from, cover) => spPlayBtnHTML(src, title, JSON.stringify(from), cover), hear: async (f, secs) => (await part("song-ears")).hear(f, secs),
+  blocked: who => isBlockedNow(lowerEm(who)), playIcon: spIco(SP_PLAY), pauseIcon: spIco(SP_PAUSE), hush: quietOurs, volume: spVolStored, hear: async (f, secs) => (await part("song-ears")).hear(f, secs),
   upload: (path, file, type) => uploadTo(path, file, (d, t) => paintUpBar(null, file.name || "preview", d, t), type), remove: deleteStored, pathOf: u => bucketPathOf(u) || "", getFile: path => getBlob(sref(storage, path)),
   saveFile: async (blob, name) => { if (inPhoneApp) { const f = new File([blob], name, { type: blob.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(e => { if (e.name !== "AbortError") throw e; }); } const a = document.createElement("a"), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); },
   setStatus: marketStatus, report: what => safetyKit().then(({ m, x }) => m.openReport(x, what)).catch(e => toast(errText(e), true))
@@ -5658,8 +5655,18 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.11.2";
+const APP_VERSION = "v34.12.0";
 const WHATS_NEW = [
+{
+  "version": "v34.12.0 - Market previews you can hear",
+  "date": "29 Dec 2026",
+  "items": [
+    "<b>Market previews were silent, and that's fixed</b> — anything you put up before today needs one more step: open it, press Edit, then Save, and it gets a new preview with sound.",
+    "<b>Pick what people hear</b> — drag along your song to choose the part that plays, from 10 seconds to a minute. It starts on the loudest half a minute.",
+    "<b>Previews play in their own button</b> — they don't take over your player any more.",
+    "<b>Delete from anywhere</b> — it's on the listing's own page and in Edit now, not only in My stuff."
+  ]
+},
 {
   "version": "v34.11.2 - tidier terms and privacy",
   "date": "29 Dec 2026",
