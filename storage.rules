@@ -23,6 +23,7 @@ rules_version = '2';
 //   posts/{author}/audio/{file}     approved read; author writes
 //   posts/{author}/thought-media/{file}  approved read; author writes (50 MB)
 //   dms/{dmId}/{file}               the two DM participants only
+//   market/{seller}/{listing}/...   preview and cover: approved read; full: only members who have it
 // ---------------------------------------------------------------------------
 
 service firebase.storage {
@@ -158,6 +159,29 @@ service firebase.storage {
     match /dms/{dmId}/{file=**} {
       allow read: if approved() && inDm(dmId);
       allow write: if approved() && inDm(dmId) && smallFile() && notAPage();
+    }
+
+    // --- the Market ---------------------------------------------------------
+    // The full file opens for whoever made it and for members who have it (their own
+    // note in users/{me}/got, which firestore.rules only allows for a real listing).
+    // No file is ever replaced: what someone took is what stays there.
+    match /market/{seller}/{lid}/full/{file} {
+      allow get: if isSiteOwner() || (approved()
+        && (isMe(seller) || firestore.exists(/databases/(default)/documents/users/$(me())/got/$(lid))));
+      allow create: if isMe(seller) && approved() && resource == null
+        && request.resource.size > 0 && request.resource.size <= 100 * 1024 * 1024
+        && request.resource.contentType in ["audio/mpeg", "audio/wav", "application/zip"];
+      allow delete: if isMe(seller) || isSiteOwner();
+    }
+    match /market/{seller}/{lid}/preview/{file} {
+      allow get: if approved();
+      allow create: if isMe(seller) && approved() && request.resource.contentType == "audio/mpeg" && request.resource.size <= 6 * 1024 * 1024;
+      allow delete: if isMe(seller) || isSiteOwner();
+    }
+    match /market/{seller}/{lid}/cover/{file} {
+      allow get: if approved();
+      allow create: if isMe(seller) && approved() && isImage() && smallFile();
+      allow delete: if isMe(seller) || isSiteOwner();
     }
 
     // Everything else: denied.
