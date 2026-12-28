@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.9.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.9.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.9.0";
-import { sleeper, lately } from "./listening.js?v=34.9.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.9.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.10.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.10.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.10.0";
+import { sleeper, lately } from "./listening.js?v=34.10.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.10.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -5638,8 +5638,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.9.0";
+const APP_VERSION = "v34.10.0";
 const WHATS_NEW = [
+{
+  "version": "v34.10.0 - Make a song together",
+  "date": "28 Dec 2026",
+  "items": [
+    "<b>Work on a song with friends.</b> In Song Pool Studio, open a song and choose Work on it together. You all see every change as it happens.",
+    "<b>Ask a friend in.</b> It turns up in their alerts, and one tap opens the song.",
+    "<b>Get engineered live.</b> A friend can hear you with your effects on and record you, once you say yes."
+  ]
+},
 {
   "version": "v34.9.0 - Game Mode in Studio",
   "date": "28 Dec 2026",
