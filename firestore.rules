@@ -371,23 +371,28 @@ service cloud.firestore {
         return v is string && v.size() <= 900 && (v == "" || v.matches("https://firebasestorage[.]googleapis[.]com/.*"));
       }
       function listingOk() {
-        return listing().keys().hasOnly(["by", "kind", "title", "about", "coverURL", "previewURL", "secs", "bpm", "key",
-              "genre", "tags", "price", "credit", "use", "samples", "file", "status", "got", "createdAt", "updatedAt"])
-          && listing().kind in ["beat", "acapella", "loop", "kit", "preset"]
-          && words(listing().title, 1, 120) && words(listing().about, 0, 1000)
-          && picture(listing().coverURL) && picture(listing().previewURL)
-          && listing().secs is number && listing().secs >= 0 && listing().secs <= 36000
-          && listing().bpm is number && listing().bpm >= 0 && listing().bpm <= 300
-          && words(listing().key, 0, 8) && words(listing().genre, 0, 30)
-          && listing().tags is list && listing().tags.size() <= 8 && words(listing().tags.join(","), 0, 200)
-          && listing().price == 0
-          && listing().credit is bool && listing().use in ["any", "nonprofit"]
-          && words(listing().samples, 0, 300)
-          && listing().file.keys().hasOnly(["name", "size", "type"])
-          && words(listing().file.name, 1, 100) && listing().file.name.matches("[A-Za-z0-9_.-]+")
-          && listing().file.size is int && listing().file.size > 0 && listing().file.size <= 104857600
-          && words(listing().file.type, 1, 60)
-          && listing().updatedAt == request.time;
+        let l = listing(); let from = l.get("from", 0); let len = l.get("len", 0); let kept = l.get("kept", []);
+        return l.keys().hasOnly(["by", "kind", "title", "about", "coverURL", "previewURL", "secs", "bpm", "key",
+              "genre", "tags", "price", "credit", "use", "samples", "file", "status", "got", "createdAt", "updatedAt", "from", "len", "kept"])
+          // Which part the preview plays, in seconds, and older previews and covers people still have a note of.
+          && from is number && from >= 0 && from <= 36000
+          && len is number && len >= 0 && len <= 120
+          && kept is list && kept.size() <= 20 && kept.join("").size() <= 18000
+          && l.kind in ["beat", "acapella", "loop", "kit", "preset"]
+          && words(l.title, 1, 120) && words(l.about, 0, 1000)
+          && picture(l.coverURL) && picture(l.previewURL)
+          && l.secs is number && l.secs >= 0 && l.secs <= 36000
+          && l.bpm is number && l.bpm >= 0 && l.bpm <= 300
+          && words(l.key, 0, 8) && words(l.genre, 0, 30)
+          && l.tags is list && l.tags.size() <= 8 && words(l.tags.join(","), 0, 200)
+          && l.price == 0
+          && l.credit is bool && l.use in ["any", "nonprofit"]
+          && words(l.samples, 0, 300)
+          && l.file.keys().hasOnly(["name", "size", "type"])
+          && words(l.file.name, 1, 100) && l.file.name.matches("[A-Za-z0-9_.-]+")
+          && l.file.size is int && l.file.size > 0 && l.file.size <= 104857600
+          && words(l.file.type, 1, 60)
+          && l.updatedAt == request.time;
       }
       // The first part of the id is 9999999999999 minus the time, give or take six hours.
       function freshListing() {
@@ -411,7 +416,7 @@ service cloud.firestore {
       // Its owner: everything but the file, the count and the date. Not while an admin has it down.
       allow update: if approved() && resource.data.by == me() && resource.data.status != "down" && listingOk()
         && listing().status in ["up", "off"]
-        && !listing().diff(resource.data).affectedKeys().hasAny(["by", "kind", "file", "got", "createdAt", "secs", "previewURL"]);
+        && !listing().diff(resource.data).affectedKeys().hasAny(["by", "kind", "file", "got", "createdAt", "secs"]);
       allow update: if approved() && marketOpen() && oneMore();
       allow update: if isAdmin()
         && listing().diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
