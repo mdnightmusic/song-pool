@@ -1,3 +1,7 @@
+## v34.15.0: The tour
+
+`tour.js` is the walkthrough. It comes up by itself only on a device that has never shown Song Pool before, in place of What's New.
+
 ## v34.14.0: Swap a single's audio
 
 `single-swap.js` puts new sound under a single and its post. Publish `firestore.rules` before the site: it lets an author change only the audio (and cover) of their own song post, to a file in their own singles folder. The old file goes unless something else still uses it.
