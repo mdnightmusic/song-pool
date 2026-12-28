@@ -1,3 +1,7 @@
+## v34.11.0
+
+**Rules:** new firestore.rules and storage.rules, both already published on 29 Dec 2026: the Market's listings, what each person has from it, and its files. New files: market.js, market.css, market-preview.js, lame.js (makes the MP3 previews) and its licence. To shut the Market for everyone but the owner, set `open` to false in site/market.
+
 ## v34.10.0
 
 Alerts for being asked into a song in Studio. The privacy page says how shared songs work. No new rules.

@@ -21,14 +21,14 @@ import {
   query, where, orderBy, limit, startAfter, onSnapshot, serverTimestamp, writeBatch as fbBatch, arrayUnion, arrayRemove, increment, getCountFromServer, FieldPath, deleteField
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import {
-  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
+  getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.10.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.10.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.10.0";
-import { sleeper, lately } from "./listening.js?v=34.10.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.10.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.11.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.11.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.11.0";
+import { sleeper, lately } from "./listening.js?v=34.11.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.11.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -124,7 +124,7 @@ function toastUndo(msg, opts = {}) {
   clearTimeout(toastTimer); toastTimer = setTimeout(hide, ms);
 }
 /* v31.1.0: one drawn icon set in place of emoji, so they match on every phone. */
-const ICONS = { call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z", cam: "M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3",
+const ICONS = { tag: "M3 12.500V4a1 1 0 0 1 1-1h8.500L21 11.500 12.500 20zM7.500 7.500h.01", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z", cam: "M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3",
   heart: "M12 20.5S3.5 15.6 3.5 9.4A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1z",
   comment: "M20.5 11.6a8 8 0 0 1-11.8 7L4 20l1.4-4.6a8 8 0 1 1 15.1-3.8z",
   reshare: "M17 3l3.5 3.5L17 10M3.5 12V9.5a3 3 0 0 1 3-3h14M7 21l-3.5-3.5L7 14M20.5 12v2.5a3 3 0 0 1-3 3h-14",
@@ -636,7 +636,7 @@ async function deleteStored(urlOrPath) {
   try {
     let r = null;
     if (/^https:\/\//i.test(urlOrPath)) r = sref(storage, urlOrPath);
-    else if (String(urlOrPath).startsWith("pages/") || String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("posts/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
+    else if (String(urlOrPath).startsWith("pages/") || String(urlOrPath).startsWith("market/") || String(urlOrPath).startsWith("users/") || String(urlOrPath).startsWith("projects/") || String(urlOrPath).startsWith("covers/") || String(urlOrPath).startsWith("posts/") || String(urlOrPath).startsWith("dms/")) r = sref(storage, urlOrPath);
     if (r) await deleteObject(r);
   } catch (_) {}
 }
@@ -1080,6 +1080,9 @@ async function spResolveItem(btn, wanted, out) {
   }
   if (meta && meta.q === "search") {
     try { const q = await (await searching()).queue(src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
+  }
+  if (meta && meta.q === "market") {
+    try { const q = (await market()).queue(src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
   }
   if (meta && meta.q === "playlist") {
     try { const q = await (await playlists()).queue(meta, src), hit = q.find(x => x.src === src); if (hit) { setQueue(q, src); return hit; } } catch (_) { /* plays by itself */ }
@@ -5101,6 +5104,23 @@ const appButton = () => inPhoneApp || inPoolApp() ? "" : `<a class="bellbtn geta
 /* Windows asks about programs it hasn't met. Said as the download starts, which is when it's useful. */
 document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#getApp")) toast("Downloading. If Windows doesn't know it yet, press More info, then Run anyway."); });
 const studioTab = () => { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; part("studio-tab").then(m => { if (parts()[0] === "studio" && v.isConnected) m.open(v, { web: GET.open, app: inPhoneApp ? "" : GET.studio }); }).catch(e => toast(errText(e), true)); };
+/* The Market (market.js). It's open unless site/market says it isn't: then only Song Pool's owner sees it. */
+let marketUp = null, marketOpen = true, marketAsked = "";
+const marketOn = () => marketOpen || !!(myProfile && myProfile.owner === true);
+const paintMarket = () => document.querySelectorAll('nav a[data-nav="market"],[data-ptab="shop"][data-has]').forEach(a => { a.hidden = !marketOn(); });
+function marketAsk() { if (marketAsked === email) return; const who = marketAsked = email; marketOpen = true; marketUp = null; getDoc(doc(db, "site", "market")).then(d => { if (who !== email) return; marketOpen = !d.exists() || d.data().open === true; paintMarket(); if (!marketOpen && parts()[0] === "market") route(); }).catch(() => { if (who === email) marketAsked = ""; }); }
+const market = () => marketUp || (marketUp = part("market").then(m => m.setup({
+  db, me: email, admin: access === "admin", doc, collection, query, where, limit, startAfter, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, increment, serverTimestamp,
+  esc, ico, run, toast, errText, confirmClick, repaint, safeUrl, needNet, uid, safeName, size: fmtSize, clock: fmtClock, ms: tsMsAny, moreMenu, profileHref, prepareCover, profiles: loadProfiles, nameOf: displayLabel, wire: wirePlayer,
+  blocked: who => isBlockedNow(lowerEm(who)), playButton: (src, title, from, cover) => spPlayBtnHTML(src, title, JSON.stringify(from), cover), hear: async (f, secs) => (await part("song-ears")).hear(f, secs),
+  upload: (path, file, type) => uploadTo(path, file, (d, t) => paintUpBar(null, file.name || "preview", d, t), type), remove: deleteStored, pathOf: u => bucketPathOf(u) || "", getFile: path => getBlob(sref(storage, path)),
+  saveFile: async (blob, name) => { if (inPhoneApp) { const f = new File([blob], name, { type: blob.type }); if (navigator.canShare && navigator.canShare({ files: [f] })) return navigator.share({ files: [f] }).catch(e => { if (e.name !== "AbortError") throw e; }); } const a = document.createElement("a"), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); },
+  setStatus: marketStatus, report: what => safetyKit().then(({ m, x }) => m.openReport(x, what)).catch(e => toast(errText(e), true))
+})).catch(e => { marketUp = null; throw e; }));
+const marketStatus = (id, status) => updateDoc(doc(db, "market", id), { status, updatedAt: serverTimestamp() });
+function marketTab(p) { const v = $("#view"); v.dataset.pid = ""; if (!marketOn()) { v.innerHTML = '<div class="empty">The Market isn\'t open yet.</div>'; return; } v.innerHTML = '<div class="empty">Loading…</div>'; const here = location.hash; market().then(m => { if (location.hash === here && v.isConnected) { const box = document.createElement("div"); v.replaceChildren(box); routeSubs.push(m.open(box, p)); } }).catch(e => toast(errText(e), true)); }
+/* A song on its way there from its own page: its file and cover are copied, so changing the project later changes nothing for the people who have it */
+const giveSong = (f, t, cover) => market().then(m => m.give({ title: t.t || "Song", bpm: t.bpm, k: t.k, file: async () => { const r = await fetch(audioSrcOf(f), { cache: "no-store" }); if (!r.ok) throw new Error("That song couldn't be opened."); return new File([await r.blob()], String(t.t || "Song").replace(/[\\/:*?"<>|]+/g, " ") + ".mp3", { type: "audio/mpeg" }); }, cover: cover && (async () => { const r = await fetch(cover, { cache: "no-store" }); return r.ok ? prepareCover(new File([await r.blob()], "cover.jpg", { type: r.headers.get("content-type") || "image/jpeg" })) : null; }) })).catch(e => toast(errText(e), true));
 const appsLine = () => inPhoneApp ? "" : `<p class="gate-get"><span>For Windows</span>${inPoolApp() ? "" : getLink(GET.pool, "Song Pool", "Download Song Pool for Windows", "")}${getLink(GET.studio, "Studio", "Download Song Pool Studio for Windows", "")}</p>`;
 function renderLogin(mode = "in", keepEmail = "") {
   if (mode === "up" && !ageGate) return void loadAgeGate().then(() => { if (!user) renderLogin(mode, keepEmail); }, () => { if (!$("#f")) renderLogin("in", keepEmail); toast("That didn't load. Check your connection and try again.", true); });
@@ -5638,8 +5658,20 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.10.0";
+const APP_VERSION = "v34.11.0";
 const WHATS_NEW = [
+{
+  "version": "v34.11.0 - The Market",
+  "date": "29 Dec 2026",
+  "items": [
+    "<b>The Market is open.</b> Give away beats, acapellas, loops, drum kits and presets, and get other people's. Everything's free for now.",
+    "<b>Your terms.</b> Say if people have to credit you, and if they can use it in songs that make money. They keep the terms they got it on.",
+    "<b>My stuff.</b> What you get is kept there, to download again any time. Start from a song's own page with <i>Give it away</i>, or from the Market tab.",
+    "<b>Your Shop.</b> Put something up and your profile gets a Shop tab.",
+    "<b>Terms and privacy.</b> Both have a few new lines about the Market.",
+    "The top bar stays on one line at more window sizes, in every font."
+  ]
+},
 {
   "version": "v34.10.0 - Make a song together",
   "date": "28 Dec 2026",
@@ -6687,6 +6719,7 @@ function renderLayout() {
         <a href="#/" data-nav="feed">${ico("home")}<span>Feed</span><span class="navcount" id="navFeed" style="display:none">0</span></a>
         <a href="#/projects" data-nav="projects">${ico("disc")}<span>Projects</span><span class="navcount" id="navProjects" style="display:none">0</span></a>
         <a href="#/library" data-nav="library">${ico("library")}<span>Library</span></a>
+        <a href="#/market" data-nav="market"${marketOn() ? "" : " hidden"}>${ico("tag")}<span>Market</span></a>
         <a href="#/friends" data-nav="friends">${ico("people")}<span>Friends</span><span class="navcount" id="navFriends" style="display:none">0</span></a>
         <a href="#/messages" data-nav="messages">${ico("comment")}<span>Messages</span><span class="navcount" id="navMessages" style="display:none">0</span></a>
         <a href="#/notes" data-nav="notes">${ico("note")}<span>Notes</span></a>
@@ -6697,6 +6730,7 @@ function renderLayout() {
     </header><main id="view"></main></div>`;
   /* v18: the shared bottom player lives on <body>, outside this layout's
      innerHTML, so navigating/re-rendering never kills playback. */
+  marketAsk();
   ensureSpBar();
   armCommentsCloseObserver(); /* v30.6.1: closed panels forget loaded state */
   /* v30.9.28: top-left back button — real history back (in-app pages are
@@ -6850,7 +6884,7 @@ function route() {
   if (route.at !== undefined && route.at !== here) { pageTop(p.includes("post")); closePostPopup(); } /* an open post belongs to the page it was opened on */
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["studio", "admin", "friends", "library", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
+  const key = ["studio", "admin", "friends", "library", "market", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => { a.classList.toggle("on", a.dataset.nav === key); a.classList.toggle("near", key === "friends" && a.dataset.nav === "messages"); }); /* near: phones reach Friends through Messages */
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
@@ -6860,6 +6894,7 @@ function route() {
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "studio") return studioTab();
+  if (p[0] === "market") return marketTab(p);
   if (p[0] === "projects") return renderHome();
   if (p[0] === "search") return renderSearch(p);
   if (p[0] === "library" && p[1] === "playlist" && p[2]) return renderPlaylist(undefined, p[2]);
@@ -7197,7 +7232,7 @@ const songKit = () => ({
   lyricsOf: f => (Array.isArray(f.lyrics) && f.lyrics.length ? f.lyrics.map(l => l.text).join("\n") : String(f.lyricsText || "")).trim(),
   download: (b, p, f, title) => { b._files = [dlFile(p, f, title)].filter(d => /^https:/.test(d.src)); if (off) off.button(b, b._files, dlKit()); },
   toPage: (pid, tid) => { pageSong = pid + "/" + tid; location.hash = "#/page"; },
-  made: madeTag, studio: window.songPoolApp || inPhoneApp ? null : studioPart, toStudio: async (f, t) => (await studioPart()).toStudio({ src: audioSrcOf(f), title: t.t || "Song", bpm: t.bpm, k: t.k }),
+  give: () => marketOn() ? giveSong : null, made: madeTag, studio: window.songPoolApp || inPhoneApp ? null : studioPart, toStudio: async (f, t) => (await studioPart()).toStudio({ src: audioSrcOf(f), title: t.t || "Song", bpm: t.bpm, k: t.k }),
   addVersion: async (p, t, file, facts) => {
     const len = await fileSeconds(file), ready = await prepareSongFile(file, `projects/${p.id}/songs`, null);
     const ref = await addDoc(collection(db, "projects", p.id, "songs"), { ...ready, title: t.t || ready.fileName, trackId: t.id, projectId: p.id, coverURL: "", uploadedBy: email, uploadedByName: myName || email, createdAt: serverTimestamp() });
@@ -8767,7 +8802,7 @@ const safetyKit = () => part("safety").then(m => ({ m, x: {
   certain: async fn => { needNet(); mustLand++; try { return await fn(); } finally { mustLand--; } }, /* no "saved for later" here */
   db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
   esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
-  nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
+  takeDown: id => marketStatus(id, "down"), eraseMarket: async x => (await part("market")).eraseMarket(x), nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
   leave: async p => { await (await songPage).takeBackVotes(songKit(), p.id).catch(() => {}); return updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))); },
   decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
   hasPassword: hasPassword(), newPassword: pw => updatePassword(user, pw), resetMail: () => sendPasswordResetEmail(auth, user.email),
@@ -8832,6 +8867,7 @@ function profileSectionsHTML(target, isMine) {
       <button type="button" data-ptab="posts" class="${on("posts").trim()}">Posts</button>
       <button type="button" data-ptab="singles" class="${on("singles").trim()}">Singles</button>
       <button type="button" data-ptab="playlists">Playlists</button>
+      <button type="button" data-ptab="shop" hidden>Shop</button>
       <button type="button" data-ptab="notes" class="${on("notes").trim()}">Public notes</button>
       ${isMine ? `<button type="button" data-ptab="followers">Followers</button>` : ""}
     </div>
@@ -8851,6 +8887,7 @@ function profileSectionsHTML(target, isMine) {
       <div data-singlelist><div class="empty">Loading singles…</div></div>
     </div>
     <div class="pf-sec" data-psec="playlists" style="display:none"><div data-pflists></div></div>
+    <div class="pf-sec" data-psec="shop" style="display:none"><div data-pfshop></div></div>
     <div class="pf-sec" data-psec="notes"${disp("notes")}>
       <div data-notelist><div class="empty">Loading public notes…</div></div>
     </div>`;
@@ -8940,6 +8977,7 @@ function wireProfileSections(target, opts = {}) {
     if (typeof paintSingles === "function") paintSingles();
   }).catch(() => {});
   const tabsWrap = document.querySelector(".pf-tabs"); if (!tabsWrap) return;
+  if (marketOn() && !isHiddenAuthor(target)) market().then(m => m.has(target)).then(has => { const b = tabsWrap.querySelector('[data-ptab="shop"]'); if (has && b) { b.dataset.has = "1"; b.hidden = false; } }).catch(() => {});
   tabsWrap.querySelectorAll("[data-ptab]").forEach(b => b.onclick = () => {
     /* v20: the Followers tab opens the shared list modal instead of an
        in-page section (counts on BOTH profile views open it too). */
@@ -8947,6 +8985,7 @@ function wireProfileSections(target, opts = {}) {
     if (b.dataset.ptab === "followers") { openFollowList(target, "followers"); return; }
     tabsWrap.querySelectorAll("[data-ptab]").forEach(x => x.classList.toggle("on", x === b));
     const lists = b.dataset.ptab === "playlists" && document.querySelector("[data-pflists]"); if (lists && !lists.firstChild) { lists.innerHTML = '<div class="empty">Loading…</div>'; playlists().then(l => l.shownBy(lists, target)).catch(e => { lists.textContent = errText(e); }); }
+    const shop = b.dataset.ptab === "shop" && document.querySelector("[data-pfshop]"); if (shop && !shop.firstChild) market().then(m => m.shop(shop, target)).catch(e => { shop.textContent = errText(e); });
     document.querySelectorAll("[data-psec]").forEach(s => s.style.display = s.dataset.psec === b.dataset.ptab ? "" : "none");
   });
   /* posts */

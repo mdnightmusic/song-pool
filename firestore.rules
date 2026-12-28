@@ -347,6 +347,98 @@ service cloud.firestore {
       allow delete: if approved() && (resource.data.by == me() || isAdmin());
     }
 
+    // ---- site/market: { open } ----------------------------------------------
+    // The Market is open unless this says it isn't. While it's shut, only the site
+    // owner can list anything or take a copy.
+    match /site/market {
+      allow get: if approved();
+      allow create, update: if isSiteOwner()
+        && request.resource.data.keys().hasOnly(["open"]) && request.resource.data.open is bool;
+    }
+    function marketOpen() {
+      return isSiteOwner() || !exists(/databases/$(database)/documents/site/market)
+        || get(/databases/$(database)/documents/site/market).data.open == true;
+    }
+
+    // ---- market/{listing} ----------------------------------------------------
+    // Something a member gives away (selling comes with the payments server, so for
+    // now the price can only be 0). The id counts down in time, so the newest come
+    // first. The full file is private: see storage.rules.
+    match /market/{lid} {
+      function listing() { return request.resource.data; }
+      function words(v, least, most) { return v is string && v.size() >= least && v.size() <= most; }
+      function picture(v) {
+        return v is string && v.size() <= 900 && (v == "" || v.matches("https://firebasestorage[.]googleapis[.]com/.*"));
+      }
+      function listingOk() {
+        return listing().keys().hasOnly(["by", "kind", "title", "about", "coverURL", "previewURL", "secs", "bpm", "key",
+              "genre", "tags", "price", "credit", "use", "samples", "file", "status", "got", "createdAt", "updatedAt"])
+          && listing().kind in ["beat", "acapella", "loop", "kit", "preset"]
+          && words(listing().title, 1, 120) && words(listing().about, 0, 1000)
+          && picture(listing().coverURL) && picture(listing().previewURL)
+          && listing().secs is number && listing().secs >= 0 && listing().secs <= 36000
+          && listing().bpm is number && listing().bpm >= 0 && listing().bpm <= 300
+          && words(listing().key, 0, 8) && words(listing().genre, 0, 30)
+          && listing().tags is list && listing().tags.size() <= 8 && words(listing().tags.join(","), 0, 200)
+          && listing().price == 0
+          && listing().credit is bool && listing().use in ["any", "nonprofit"]
+          && words(listing().samples, 0, 300)
+          && listing().file.keys().hasOnly(["name", "size", "type"])
+          && words(listing().file.name, 1, 100) && listing().file.name.matches("[A-Za-z0-9_.-]+")
+          && listing().file.size is int && listing().file.size > 0 && listing().file.size <= 104857600
+          && words(listing().file.type, 1, 60)
+          && listing().updatedAt == request.time;
+      }
+      // The first part of the id is 9999999999999 minus the time, give or take six hours.
+      function freshListing() {
+        return lid.matches("[0-9]{13}-[a-z0-9]{8}")
+          && 9999999999999 - int(lid.split("-")[0]) > request.time.toMillis() - 21600000
+          && 9999999999999 - int(lid.split("-")[0]) < request.time.toMillis() + 21600000;
+      }
+      // One more person has it: the same write puts it in that person's own list.
+      function oneMore() {
+        return resource.data.status == "up"
+          && listing().diff(resource.data).affectedKeys().hasOnly(["got"])
+          && listing().got == resource.data.got + 1
+          && !exists(/databases/$(database)/documents/users/$(me())/got/$(lid))
+          && existsAfter(/databases/$(database)/documents/users/$(me())/got/$(lid));
+      }
+
+      allow read: if approved() && (resource.data.status == "up" || resource.data.by == me() || isAdmin());
+      allow create: if approved() && marketOpen() && freshListing() && listingOk()
+        && listing().by == me() && listing().status == "up" && listing().got == 0
+        && listing().createdAt == request.time;
+      // Its owner: everything but the file, the count and the date. Not while an admin has it down.
+      allow update: if approved() && resource.data.by == me() && resource.data.status != "down" && listingOk()
+        && listing().status in ["up", "off"]
+        && !listing().diff(resource.data).affectedKeys().hasAny(["by", "kind", "file", "got", "createdAt", "secs", "previewURL"]);
+      allow update: if approved() && marketOpen() && oneMore();
+      allow update: if isAdmin()
+        && listing().diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"])
+        && listing().status in ["up", "down"] && listing().updatedAt == request.time;
+      allow delete: if approved() && resource.data.by == me();
+    }
+
+    // ---- users/{me}/got/{listing} --------------------------------------------
+    // What someone has from the Market, with the terms as they were that day. The
+    // full file opens for whoever has one of these, so nobody writes one for
+    // themselves unless the listing really is up and really is free.
+    match /users/{em}/got/{lid} {
+      function theListing() { return get(/databases/$(database)/documents/market/$(lid)).data; }
+      function copied() {
+        let l = theListing(); let g = request.resource.data;
+        return g.keys().hasOnly(["by", "title", "kind", "coverURL", "previewURL", "bpm", "key", "credit", "use", "samples", "file", "price", "at"])
+          && l.status == "up" && l.price == 0 && g.price == 0 && l.by != me()
+          && g.by == l.by && g.title == l.title && g.kind == l.kind && g.coverURL == l.coverURL && g.previewURL == l.previewURL
+          && g.bpm == l.bpm && g.key == l.key && g.credit == l.credit && g.use == l.use && g.samples == l.samples && g.file == l.file
+          && getAfter(/databases/$(database)/documents/market/$(lid)).data.got == l.got + 1
+          && notBlockedBy(l.by);
+      }
+      allow read, delete: if approved() && em == me();
+      allow create: if approved() && em == me() && marketOpen()
+        && request.resource.data.at == request.time && copied();
+    }
+
     // ---- reports/{me~kind~target} -------------------------------------------
     // One per person per thing. Only admins can read them.
     match /reports/{rid} {
@@ -354,7 +446,7 @@ service cloud.firestore {
       allow create: if approved()
         && request.resource.data.keys().hasOnly(["by", "kind", "target", "about", "reason", "note", "text", "createdAt"])
         && request.resource.data.by == me()
-        && request.resource.data.kind in ["post", "person"]
+        && request.resource.data.kind in ["post", "person", "listing"]
         && request.resource.data.target is string && request.resource.data.target.size() <= 300
         && rid == me() + "~" + request.resource.data.kind + "~" + request.resource.data.target
         && request.resource.data.about is string && request.resource.data.about.size() <= 300
@@ -364,6 +456,8 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && (request.resource.data.kind == "post"
             ? exists(/databases/$(database)/documents/posts/$(request.resource.data.target))
+            : request.resource.data.kind == "listing"
+            ? exists(/databases/$(database)/documents/market/$(request.resource.data.target))
             : exists(/databases/$(database)/documents/users/$(request.resource.data.target)));
       allow update: if false;
     }
