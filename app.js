@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.8.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.8.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.8.0";
-import { sleeper, lately } from "./listening.js?v=34.8.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.8.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.9.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.9.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.9.0";
+import { sleeper, lately } from "./listening.js?v=34.9.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.9.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -315,7 +315,13 @@ function profileTopHTML(p, name, em, id) {
 }
 const profileHeadHTML = (p, name, em) => `<div class="pf-head">${avatarHTML(p, name, "lg")}<div class="pf-meta">${profileNameHTML(p, name, em)}</div></div>`;
 function profileNameHTML(p, name, em) {
-  return `<span class="pf-nameblock"><b>${nameTickHTML(p, name)}</b><span class="pf-email"><span>${esc(headSubline(em, p))}</span>${tagBadgeHTML(p, em)}</span></span>${socialsHTML(p)}`;
+  return `<span class="pf-nameblock"><b>${nameTickHTML(p, name)}</b><span class="pf-email"><span>${esc(headSubline(em, p))}</span>${tagBadgeHTML(p, em)}${gameTagHTML(p, true)}</span></span>${socialsHTML(p)}`;
+}
+/* The level somebody's reached in Studio's Game Mode, and on their profile the badges they show. */
+const gameOn = () => true, GAME_BADGES = { first: ["First Hit", '<circle cx="12" cy="12" r="8.500"/><circle cx="12" cy="12" r="3"/>'], locked: ["Locked In", '<rect x="5.500" y="10.500" width="13" height="9.500" rx="2.500"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>'], ear: ["Gold Ear", '<path d="M7 9.500a5.200 5.200 0 0 1 10.400 0c0 4-3.900 4.500-3.900 7.800a3 3 0 0 1-5.600 1.500"/>'], beat: ["Beat Architect", '<path d="M6 20v-6M12 20V9M18 20V4"/>'], top: ["Top 10 Weekly", '<path d="M7.500 4.500h9v5a4.500 4.500 0 0 1-9 0zM12 14v5.500M8.500 19.500h7"/>'] };
+function gameTagHTML(p, full) {
+  const g = p && p.game, n = g && Number.isInteger(g.level) && g.level > 0 && g.level <= 1000 ? g.level : 0; if (!n || !gameOn()) return ""; const l = (Array.isArray(g.badges) ? g.badges : []).filter(b => Object.hasOwn(GAME_BADGES, b)).slice(0, 3);
+  return `<span class="gtag"><span title="Level ${n} in Studio's Game Mode">LV ${n}</span>${full ? l.map(b => `<i role="img" aria-label="${GAME_BADGES[b][0]}" title="${GAME_BADGES[b][0]}"><svg viewBox="0 0 24 24" aria-hidden="true">${GAME_BADGES[b][1]}</svg></i>`).join("") : ""}</span>`;
 }
 /* A long name wraps, but never leaves the tick alone on a line. */
 function nameTickHTML(p, name) {
@@ -3131,7 +3137,7 @@ function postCardHTML(post, profiles = {}, opts = {}) {
   body += outsideHTML(post) + postMediaHTML(post);
   if (post.kind === "reshare") body += reshareTargetHTML(post, profiles);
   return `${open}
-    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}</b><small class="p-sub"><span>${esc(handleOf(post.authorEmail, profiles))}</span>${when ? `<span class="p-when">${post.kind === "reshare" ? "reshared " : ""}${when}</span>` : ""}</small></div>
+    <div class="p-author">${avatarLink(post.authorEmail, profiles)}<div class="grow"><b>${nameLink(post.authorEmail, profiles)}${gameTagHTML(authorProf30923)}</b><small class="p-sub"><span>${esc(handleOf(post.authorEmail, profiles))}</span>${when ? `<span class="p-when">${post.kind === "reshare" ? "reshared " : ""}${when}</span>` : ""}</small></div>
       ${pinned30923 && !opts.feed ? '<span class="post-pinned">Pinned</span>' : ""}${menu}</div>
     ${body}
     <div class="post-actions">
@@ -4549,6 +4555,7 @@ async function ensureProfile() {
     if (!hadStoredPrefs) delete writeData.sprefs;
     /* v31.0.1: the profile is usable even if this write is refused. A handle
        stored as "@name" used to fail here and leave the person's profile blank. */
+    if (existing.game && typeof existing.game === "object") data.game = existing.game; /* shown, never written: Studio keeps this one */
     myName = data.displayName; myProfile = data;
     storedHandleRaw = data.handle;
     if (oldProfile) { applyAppAccent(isHex6(data.appAccent) ? data.appAccent : "#c8ff16"); applySprefs(data.sprefs); return; } /* offline: nothing to write */
@@ -5631,8 +5638,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.8.0";
+const APP_VERSION = "v34.9.0";
 const WHATS_NEW = [
+{
+  "version": "v34.9.0 - Game Mode in Studio",
+  "date": "28 Dec 2026",
+  "items": [
+    "<b>Game Mode is open.</b> Play beats, chords and races in Song Pool Studio, by yourself or with friends in a room.",
+    "<b>Connect it to your Song Pool.</b> Your level and badges are kept, and show on your profile and posts.",
+    "<b>Ask a friend to play.</b> It turns up in their alerts, and one tap opens the room."
+  ]
+},
 {
   "version": "v34.8.0 - Made on Song Pool: Studio",
   "date": "28 Dec 2026",
@@ -6830,6 +6846,7 @@ function route() {
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "portfolio") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; part("portfolio-editor").then(m => { if (parts()[0] === "portfolio") return m.openEditor(portfolioKit()); }).catch(e => toast(errText(e), true)); return; }
+  if (p[0] === "studio-link") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; part("studio-link").then(m => { if (parts()[0] === "studio-link" && v.isConnected) m.open(v, { esc, on: gameOn(), id: email, name: displayLabel(email), handle: handleOf(email, { [email]: myProfile }), face: avatarHTML(myProfile, displayLabel(email)), key: firebaseConfig.apiKey, refresh: () => (auth.currentUser || {}).refreshToken || "" }); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "from-studio") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; if (projectsLoaded) studioPart().then(m => { if (parts()[0] === "from-studio" && v.isConnected) routeSubs.push(m.open(v, studioKit())); }).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "split" && p[1]) { const v = $("#view"); v.dataset.pid = ""; songPage.then(m => m.openSplitInvite(songKit(), v, p[1])).catch(e => toast(errText(e), true)); return; }
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
