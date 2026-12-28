@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.14.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.14.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.14.0";
-import { sleeper, lately } from "./listening.js?v=34.14.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.14.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.15.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.15.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.15.0";
+import { sleeper, lately } from "./listening.js?v=34.15.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.15.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -4431,7 +4431,10 @@ async function onAuth(u) {
      (until the next version bumps). Also reopenable from the profile popover. */
   try {
     const seen = localStorage.getItem("sp_whatsnew_" + APP_VERSION);
-    if (!seen) setTimeout(() => { if (seq === authSeq) openWhatsNew(true); }, 650);
+    /* somebody brand new has no use for a list of changes: they get the tour (tour.js) */
+    const isNew = !localStorage.getItem("sp_toured") && !Object.keys(localStorage).some(k => k.startsWith("sp_whatsnew_"));
+    if (isNew) { localStorage.setItem("sp_whatsnew_" + APP_VERSION, "1"); setTimeout(() => firstTour(seq), 900); }
+    else if (!seen) setTimeout(() => { if (seq === authSeq) openWhatsNew(true); }, 650);
   } catch (_) {}
 }
 const idOfEntry = a => String((a && (a.id || a.email)) || "").toLowerCase();
@@ -5409,6 +5412,9 @@ function openProfileEditor() {
   paint();
   if (matchMedia("(hover:hover)").matches) $("#pfName").focus({ preventScroll: true });
 }
+const tour = () => part("tour").then(m => m.start({ esc })).catch(e => toast(errText(e), true));
+/* not over something that's already open */
+function firstTour(seq, n = 0) { if (seq !== authSeq || n > 60) return; if (!$("#whoPill") || document.querySelector(".exp")) return void setTimeout(() => firstTour(seq, n + 1), 1000); tour(); }
 function openProfileMenu() {
   closeProfilePop();
   sweepStaleDialogs();
@@ -5430,6 +5436,7 @@ function openProfileMenu() {
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">${ico("user")}<span>View public profile<small>what members see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${ico("shield")}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
     <button type="button" class="p-row" id="pmWhatsNew">${ico("spark")}<span>What's New<small>latest updates &amp; fixes</small></span></button>
+    <button type="button" class="p-row" id="pmTour">${ico("play")}<span>Take the tour<small>where everything is</small></span></button>
     <a class="p-row" href="#/feedback" style="text-decoration:none">${ico("comment")}<span>Feedback<small>bugs, features, votes</small></span></a>
     ${access === "admin" ? `<a class="p-row" href="#/admin" style="text-decoration:none">${ico("shield")}<span>Admin<small>members, approvals</small></span></a>` : ""}
     <button type="button" class="p-row danger-item" id="pmOut">${ico("out")}<span>Sign out<small>${esc(email)}</small></span></button>`;
@@ -5441,6 +5448,7 @@ function openProfileMenu() {
   profilePopCleanup = cleanup;
   $("#pmSettings").onclick = () => { cleanup(); openSettingsPop(); }; /* v30.6: Settings is a CENTRED POPUP again (over any page), not a route and not the little top-right box */
   $("#pmEdit").onclick = () => { cleanup(); openProfileEditor(); };
+  $("#pmTour").onclick = () => { cleanup(); tour(); };
   $("#pmWhatsNew").onclick = () => { cleanup(); openWhatsNew(false); };
   const pmVerify = $("#pmVerify");
   if (pmVerify) pmVerify.onclick = e => run(e.currentTarget, async () => {
@@ -5666,8 +5674,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.14.0";
+const APP_VERSION = "v34.15.0";
 const WHATS_NEW = [
+{
+  "version": "v34.15.0 - Take the tour",
+  "date": "29 Dec 2026",
+  "items": [
+    "<b>A tour for new people</b> — a few short cards that show where everything is, the first time somebody opens Song Pool. Skip it whenever you like.",
+    "<b>Yours too</b> — Take the tour is in the menu under your picture."
+  ]
+},
 {
   "version": "v34.14.0 - Swap a single's audio",
   "date": "29 Dec 2026",
