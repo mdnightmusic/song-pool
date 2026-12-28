@@ -12,7 +12,7 @@ const SAYS = {
   mentions: () => "mentioned you",
   reshares: () => "reshared your post",
   follows: () => "started following you",
-  friends: n => n.postKind === "room" ? "wants to play with you in Studio" : n.postKind === "accepted" ? "accepted your friend request" : "wants to be friends",
+  friends: n => n.postKind === "room" ? "wants to play with you in Studio" : n.postKind === "daw" ? "asked you into a song in Studio" : n.postKind === "accepted" ? "accepted your friend request" : "wants to be friends",
   projects: n => n.postKind === "invite" ? "invited you to a project" : n.postKind === "accepted" ? "joined your project" : n.postKind === "split" ? "asked you to agree to your share of a song" : n.postKind === "agreed" ? "agreed to their share of a song" : "added you to a project"
 };
 const ICON = { posts: "edit", likes: "heart", comments: "comment", mentions: "at", reshares: "reshare", follows: "user", friends: "people", projects: "disc" };
@@ -120,7 +120,7 @@ export function setup(app) {
   /* An alert opens what it's about. */
   async function open(n) {
     const link = String(n.link || "");
-    /* only the room's letters are used, never a link they sent */ if (n.type === "friends" && n.postKind === "room") { if (/^[A-Z]{5}$/.test(n.postTitle || "")) window.open("https://studio.mdnightmusic.workers.dev/?room=" + n.postTitle, "_blank", "noopener"); return; }
+    /* only the room's letters are used, never a link they sent */ if (n.type === "friends" && (n.postKind === "room" || n.postKind === "daw")) { if (/^[A-Z]{5}$/.test(n.postTitle || "")) window.open(`https://studio.mdnightmusic.workers.dev/?${n.postKind === "daw" ? "song" : "room"}=${n.postTitle}`, "_blank", "noopener"); return; }
     if (n.type === "friends") return app.go(n.postKind === "accepted" ? app.profile(n.fromEmail) : "#/friends");
     if (!n.postId) return app.go(n.type !== "follows" && link.startsWith("#/") ? link : app.profile(n.fromEmail));
     if (await app.openPost(n.postId)) return;

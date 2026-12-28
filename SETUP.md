@@ -1,3 +1,7 @@
+## v34.10.0
+
+Alerts for being asked into a song in Studio. The privacy page says how shared songs work. No new rules.
+
 ## v34.9.0
 
 **Rules:** new firestore.rules, already published on 28 Dec 2026: a game record for each person, runs other people can race, and the weekly challenge. New file: studio-link.js. Deleting an account removes all of it.
