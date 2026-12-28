@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.13.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.13.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.13.0";
-import { sleeper, lately } from "./listening.js?v=34.13.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.13.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.14.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.14.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.14.0";
+import { sleeper, lately } from "./listening.js?v=34.14.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.14.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -5118,6 +5118,8 @@ const marketStatus = (id, status) => updateDoc(doc(db, "market", id), { status, 
 function marketTab(p) { const v = $("#view"); v.dataset.pid = ""; if (!marketOn()) { v.innerHTML = '<div class="empty">The Market isn\'t open yet.</div>'; return; } v.innerHTML = '<div class="empty">Loading…</div>'; const here = location.hash; market().then(m => { if (location.hash === here && v.isConnected) { const box = document.createElement("div"); v.replaceChildren(box); routeSubs.push(m.open(box, p)); } }).catch(e => toast(errText(e), true)); }
 /* A song on its way there from its own page: its file and cover are copied, so changing the project later changes nothing for the people who have it */
 /* Feedback (feedback.js): bugs and features people send in and vote for */
+/* new sound under a single that's already out (single-swap.js) */
+let swapUp = null; const swapper = () => swapUp || (swapUp = part("single-swap").then(m => m.setup({ db, me: email, doc, getDoc, writeBatch, needNet, run, toast, seg: myPathSeg, prepare: prepareSongFile, pathsOf: storagePathsOf, clear: deleteStoredPaths, forget: spPurgeQueueForSong })).catch(e => { swapUp = null; throw e; }));
 let boardUp = null; const board = () => boardUp || (boardUp = part("feedback").then(m => m.setup({
   db, me: email, admin: access === "admin", doc, collection, query, limit, getDocs, updateDoc, writeBatch, increment, serverTimestamp, esc, ico, run, toast, errText, confirmClick, repaint, needNet, moreMenu, profiles: loadProfiles, nameOf: displayLabel, when: fmtWhen, blocked: who => isBlockedNow(lowerEm(who)),
   version: () => `Song Pool ${APP_VERSION.slice(1)}, ${window.songPoolApp ? "Windows app" : inPhoneApp ? "phone app" : innerWidth < 760 ? "phone" : "browser"}`, report: what => safetyKit().then(({ m, x }) => m.openReport(x, what)).catch(e => toast(errText(e), true))
@@ -5664,8 +5666,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.13.0";
+const APP_VERSION = "v34.14.0";
 const WHATS_NEW = [
+{
+  "version": "v34.14.0 - Swap a single's audio",
+  "date": "29 Dec 2026",
+  "items": [
+    "<b>Swap audio</b> — put a new MP3 under a single that's already out. Its name, likes and comments stay, on your profile and in the feed. It's on each of your singles, under Profile.",
+    "<b>Release from Studio</b> — Export in Studio can put a finished song straight onto your profile, or swap the audio if it's already there."
+  ]
+},
 {
   "version": "v34.13.0 - Feedback",
   "date": "29 Dec 2026",
@@ -8940,7 +8950,7 @@ function singleTileHTML(s, isMine, owner = "") {
   const title = s.title || s.fileName || "Untitled";
   const src = audioSrcOf(s);
     const play = src ? `<button type="button" class="songtile-play" data-playbtn data-src="${esc(src)}" data-title="${esc(title)}" data-cover="${esc(coverOf(s) || "")}" aria-label="Play ${esc(title)}"><span hidden data-spmetajson="${esc(JSON.stringify({ q: "single", owner: s.ownerEmail || "", pidDoc: s.postId || "", sid: s.id || "" }))}"></span>${spIco(SP_PLAY)}</button>` : "";
-  return `<div class="songtile">${coverHTML(s)}${play}${isMine || !src ? "" : keepBtn({ id: s.postId ? "p_" + s.postId : "s_" + s.id, title, owner: lowerEm(s.ownerEmail || owner), postId: s.postId || "", singleId: s.id }, true)}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${madeTag(s)}${isMine ? `<div class="songtile-actions"><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete single</button></div>` : ""}</div></div>`;
+  return `<div class="songtile">${coverHTML(s)}${play}${isMine || !src ? "" : keepBtn({ id: s.postId ? "p_" + s.postId : "s_" + s.id, title, owner: lowerEm(s.ownerEmail || owner), postId: s.postId || "", singleId: s.id }, true)}<div class="songtile-body"><div class="t">${esc(title)}</div><div class="songtile-meta">${esc(fmtSize(s.fileSize || 0))} · ${esc(fmtWhen(s.createdAt))}</div>${madeTag(s)}${isMine ? `<div class="songtile-actions"><button type="button" class="small" data-swapsingle="${esc(s.id)}" title="Put a new MP3 under it. Likes and comments stay">Swap audio</button><button type="button" class="small danger" data-delsingle="${esc(s.id)}">Delete</button></div>` : ""}</div></div>`;
 }
 function noteCardHTML(n, profiles = {}) {
   return `<a class="notecardmini" href="#/notes/${encodeURIComponent(n.id)}">
@@ -9096,6 +9106,7 @@ function wireProfileSections(target, opts = {}) {
        with no placement — the "messed up" tile in the Commander's shot). */
     singleList.innerHTML = `<div class="songgrid">${singles.map(s => singleTileHTML(s, isMine, target)).join("")}</div>`;
     wirePlayer(singleList);
+    if (isMine) swapper().then(m => m.wire(singleList, id => singles.find(x => x.id === id))).catch(() => {});
     if (isMine) singleList.querySelectorAll("[data-delsingle]").forEach(b => b.onclick = async () => {
       if (!confirmClick(b, "Delete this single?")) return;
       const s = singles.find(x => x.id === b.dataset.delsingle); if (!s) return;
