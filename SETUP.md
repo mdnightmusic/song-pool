@@ -1,3 +1,7 @@
+## v34.13.0: Feedback
+
+The board is `#/feedback` (`feedback.js`, `feedback.css`, and `board.js`, which Studio shares). Publish `firestore.rules` before the site: it adds `feedback` and each member's `votes`. Admins set where something is, reply, and put two of the same together from its own page.
+
 ## v34.12.0
 
 The Firestore rules change with this one (`from`, `len` and `kept` on a listing). They're already published.

@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.12.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.12.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.12.0";
-import { sleeper, lately } from "./listening.js?v=34.12.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.12.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.13.0"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.13.0"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.13.0";
+import { sleeper, lately } from "./listening.js?v=34.13.0"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.13.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -126,7 +126,7 @@ function toastUndo(msg, opts = {}) {
 /* v31.1.0: one drawn icon set in place of emoji, so they match on every phone. */
 const ICONS = { tag: "M3 12.500V4a1 1 0 0 1 1-1h8.500L21 11.500 12.500 20zM7.500 7.500h.01", grid: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z", call: "M5 4h4l2 5-2.500 1.500a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z", cam: "M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 10l5-3v10l-5-3",
   heart: "M12 20.5S3.5 15.6 3.5 9.4A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.8c0 6.2-8.5 11.1-8.5 11.1z",
-  comment: "M20.5 11.6a8 8 0 0 1-11.8 7L4 20l1.4-4.6a8 8 0 1 1 15.1-3.8z",
+  up: "M12 19V5.5M6 11.5l6-6 6 6", comment: "M20.5 11.6a8 8 0 0 1-11.8 7L4 20l1.4-4.6a8 8 0 1 1 15.1-3.8z",
   reshare: "M17 3l3.5 3.5L17 10M3.5 12V9.5a3 3 0 0 1 3-3h14M7 21l-3.5-3.5L7 14M20.5 12v2.5a3 3 0 0 1-3 3h-14",
   home: "M4 10.5 12 4l8 6.5V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19zM9.5 20.5v-6h5v6",
   disc: "M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0 -17 0M9.5 12a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0 -5 0",
@@ -5117,6 +5117,12 @@ const market = () => marketUp || (marketUp = part("market").then(m => m.setup({
 const marketStatus = (id, status) => updateDoc(doc(db, "market", id), { status, updatedAt: serverTimestamp() });
 function marketTab(p) { const v = $("#view"); v.dataset.pid = ""; if (!marketOn()) { v.innerHTML = '<div class="empty">The Market isn\'t open yet.</div>'; return; } v.innerHTML = '<div class="empty">Loading…</div>'; const here = location.hash; market().then(m => { if (location.hash === here && v.isConnected) { const box = document.createElement("div"); v.replaceChildren(box); routeSubs.push(m.open(box, p)); } }).catch(e => toast(errText(e), true)); }
 /* A song on its way there from its own page: its file and cover are copied, so changing the project later changes nothing for the people who have it */
+/* Feedback (feedback.js): bugs and features people send in and vote for */
+let boardUp = null; const board = () => boardUp || (boardUp = part("feedback").then(m => m.setup({
+  db, me: email, admin: access === "admin", doc, collection, query, limit, getDocs, updateDoc, writeBatch, increment, serverTimestamp, esc, ico, run, toast, errText, confirmClick, repaint, needNet, moreMenu, profiles: loadProfiles, nameOf: displayLabel, when: fmtWhen, blocked: who => isBlockedNow(lowerEm(who)),
+  version: () => `Song Pool ${APP_VERSION.slice(1)}, ${window.songPoolApp ? "Windows app" : inPhoneApp ? "phone app" : innerWidth < 760 ? "phone" : "browser"}`, report: what => safetyKit().then(({ m, x }) => m.openReport(x, what)).catch(e => toast(errText(e), true))
+})).catch(e => { boardUp = null; throw e; }));
+function feedbackTab(p) { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const here = location.hash; board().then(m => { if (location.hash !== here || !v.isConnected) return; const box = document.createElement("div"); v.replaceChildren(box); routeSubs.push(m.open(box, p)); }).catch(e => toast(errText(e), true)); }
 const giveSong = (f, t, cover) => market().then(m => m.give({ title: t.t || "Song", bpm: t.bpm, k: t.k, file: async () => { const r = await fetch(audioSrcOf(f), { cache: "no-store" }); if (!r.ok) throw new Error("That song couldn't be opened."); return new File([await r.blob()], String(t.t || "Song").replace(/[\\/:*?"<>|]+/g, " ") + ".mp3", { type: "audio/mpeg" }); }, cover: cover && (async () => { const r = await fetch(cover, { cache: "no-store" }); return r.ok ? prepareCover(new File([await r.blob()], "cover.jpg", { type: r.headers.get("content-type") || "image/jpeg" })) : null; }) })).catch(e => toast(errText(e), true));
 const appsLine = () => inPhoneApp ? "" : `<p class="gate-get"><span>For Windows</span>${inPoolApp() ? "" : getLink(GET.pool, "Song Pool", "Download Song Pool for Windows", "")}${getLink(GET.studio, "Studio", "Download Song Pool Studio for Windows", "")}</p>`;
 function renderLogin(mode = "in", keepEmail = "") {
@@ -5422,6 +5428,7 @@ function openProfileMenu() {
     <a class="p-row" href="#/profile" style="text-decoration:none" id="pmView">${ico("user")}<span>View public profile<small>what members see</small></span></a>
     ${access === "admin" ? `<button type="button" class="p-row" id="pmVerify">${ico("shield")}<span>${myProfile.verified ? "Verified ✓" : "Verify my account"}<small>admins only — the blue tick</small></span></button>` : ""}
     <button type="button" class="p-row" id="pmWhatsNew">${ico("spark")}<span>What's New<small>latest updates &amp; fixes</small></span></button>
+    <a class="p-row" href="#/feedback" style="text-decoration:none">${ico("comment")}<span>Feedback<small>bugs, features, votes</small></span></a>
     ${access === "admin" ? `<a class="p-row" href="#/admin" style="text-decoration:none">${ico("shield")}<span>Admin<small>members, approvals</small></span></a>` : ""}
     <button type="button" class="p-row danger-item" id="pmOut">${ico("out")}<span>Sign out<small>${esc(email)}</small></span></button>`;
   document.body.appendChild(pop);
@@ -5523,6 +5530,7 @@ function openSettingsPop(at) {
       <div id="setDl"></div>
       <div class="setsec">Updates</div>
       <div class="setrow"><div><div class="setrow-t">Song Pool ${esc(APP_VERSION)}${window.songPoolApp ? ` · Windows app ${esc(window.songPoolApp.version)}` : ""}</div><div class="setrow-d" id="setUpMsg" role="status">Updates arrive on their own.</div></div><button type="button" class="ghost" id="setUpdate">Check for updates</button></div>
+      <div class="setrow"><div><div class="setrow-t">Feedback</div><div class="setrow-d">Tell us what's broken or missing, and vote for what gets built next.</div></div><button type="button" class="ghost" id="setFb">Open</button></div>
       <div class="setsec">Privacy and terms</div>
       <div class="setrow"><div><div class="setrow-t">What Song Pool keeps, and the rules</div><div class="setrow-d setlegal">${legalLink("privacy", "Privacy policy")}${legalLink("terms", "Terms")}</div></div></div>
       <div class="setsec">Account</div>
@@ -5530,6 +5538,7 @@ function openSettingsPop(at) {
       ${p.owner === true ? "" : `<div class="setrow"><div><div class="setrow-t">Delete my account</div><div class="setrow-d">Removes your profile and everything you've posted. It can't be undone.</div></div><button type="button" class="ghost danger" id="setGone">Delete</button></div>`}
     </div>`;
   wrap.appendChild(pop);
+  pop.querySelector("#setFb").onclick = () => { closeSettingsPop(); location.hash = "#/feedback"; };
   document.body.appendChild(wrap);
   /* ---- popup lifecycle: Close button, Escape, backdrop tap (small
      movement only, like the post popup). Toggling any setting NEVER
@@ -5655,8 +5664,17 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.12.0";
+const APP_VERSION = "v34.13.0";
 const WHATS_NEW = [
+{
+  "version": "v34.13.0 - Feedback",
+  "date": "29 Dec 2026",
+  "items": [
+    "<b>Feedback</b> — send in bugs you've hit and features you want, for Song Pool or Studio. It's in the menu under your name, and in Settings.",
+    "<b>Vote for what's next</b> — if somebody's already sent in the same thing, it shows up as you type, so you can vote for theirs. The most voted get built first.",
+    "<b>See where things are</b> — Open, On the way and Done, with a reply when there's something to say."
+  ]
+},
 {
   "version": "v34.12.0 - Market previews you can hear",
   "date": "29 Dec 2026",
@@ -6906,7 +6924,7 @@ function route() {
   if (route.at !== undefined && route.at !== here) { pageTop(p.includes("post")); closePostPopup(); } /* an open post belongs to the page it was opened on */
   route.at = here;
   const seg = p[0] === "people" ? "friends" : p[0];
-  const key = ["studio", "admin", "friends", "library", "market", "search", "messages", "settings", "notes", "profile"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
+  const key = ["studio", "admin", "friends", "library", "market", "search", "messages", "settings", "notes", "profile", "feedback"].includes(seg) ? seg : seg === "page" || seg === "portfolio" ? "profile" : seg === "projects" || seg === "p" || seg === "from-studio" ? "projects" : "feed";
   document.querySelectorAll("nav a").forEach(a => { a.classList.toggle("on", a.dataset.nav === key); a.classList.toggle("near", key === "friends" && a.dataset.nav === "messages"); }); /* near: phones reach Friends through Messages */
   if (p[0] === "p" && p[1] && p[2] === "song" && p[3]) return renderSong(p[1], p[3]);
   if (p[0] === "page") { const v = $("#view"); v.dataset.pid = ""; v.innerHTML = '<div class="empty">Loading…</div>'; const box = document.createElement("div"); part("page-builder").then(m => { if (parts()[0] !== "page") return; v.replaceChildren(box); return m.openBuilder(pageKit(), box); }).catch(e => toast(errText(e), true)); return; }
@@ -6917,6 +6935,7 @@ function route() {
   if (p[0] === "p" && p[1]) return renderProject(p[1]);
   if (p[0] === "studio") return studioTab();
   if (p[0] === "market") return marketTab(p);
+  if (p[0] === "feedback") return feedbackTab(p);
   if (p[0] === "projects") return renderHome();
   if (p[0] === "search") return renderSearch(p);
   if (p[0] === "library" && p[1] === "playlist" && p[2]) return renderPlaylist(undefined, p[2]);
@@ -8822,9 +8841,9 @@ async function entryRefOf(who) {
 async function pageDown(who) { try { const u = await getDoc(doc(db, "users", who)), h = u.exists() && storedHandle(u.data()); if (isValidHandle(h)) await Promise.all(["pages", "portfolios"].map(c => deleteDoc(doc(db, c, h)))); } catch (e) { console.warn("page:", e); } }
 const safetyKit = () => part("safety").then(m => ({ m, x: {
   certain: async fn => { needNet(); mustLand++; try { return await fn(); } finally { mustLand--; } }, /* no "saved for later" here */
-  db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, onSnapshot, serverTimestamp, arrayRemove,
+  db, user, email, mail, projects, doc, collection, query, where, getDoc, getDocs, setDoc, updateDoc, deleteDoc, deleteUser, writeBatch, increment, onSnapshot, serverTimestamp, arrayRemove,
   esc, run, toast, repaint, confirmClick, errText, authErr, fmtWhen, loadProfiles, profileHref, storedHandle, sweepStaleDialogs, storagePathsOf, deleteStored, wipeProject, lower: lowerEm, ms: tsMsAny,
-  takeDown: id => marketStatus(id, "down"), eraseMarket: async x => (await part("market")).eraseMarket(x), nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
+  takeDown: id => marketStatus(id, "down"), eraseMarket: async x => (await part("market")).eraseMarket(x), eraseFeedback: async x => (await part("feedback")).eraseFeedback(x), dropFeedback: id => deleteDoc(doc(db, "feedback", id)), nameOf: displayLabel, removePost: id => deleteFeedPostsCascade30922([id]), ban: async who => { await pageDown(who); return updateDoc(await entryRefOf(who), { banned: true, bannedAt: serverTimestamp(), bannedBy: email }); },
   leave: async p => { await (await songPage).takeBackVotes(songKit(), p.id).catch(() => {}); return updateDoc(doc(db, "projects", p.id), Object.fromEntries(["members", "editors", "admins"].map(k => [k, (p[k] || []).filter(e => e !== email)]))); },
   decline: pid => { const b = writeBatch(db); b.update(doc(db, "projects", pid), new FieldPath("invited", email), deleteField()); b.delete(inviteRef(email, pid)); return b.commit(); },
   hasPassword: hasPassword(), newPassword: pw => updatePassword(user, pw), resetMail: () => sendPasswordResetEmail(auth, user.email),

@@ -17,9 +17,9 @@ export function dialog(x, title, body) {
 }
 
 /* ---- Report ---- */
-/* what: { kind: "post" | "person" | "listing", id, about, name, text } */
+/* what: { kind: "post" | "person" | "listing" | "feedback", id, about, name, text } */
 export function openReport(x, what) {
-  const d = dialog(x, what.kind === "post" ? "Report this post" : what.kind === "listing" ? "Report this listing" : `Report ${what.name}`, `<form class="sf-form">
+  const d = dialog(x, what.kind === "post" ? "Report this post" : what.kind === "listing" ? "Report this listing" : what.kind === "feedback" ? "Report this" : `Report ${what.name}`, `<form class="sf-form">
     <p class="note">Only the people who run Song Pool see this. ${x.esc(what.name)} isn't told.</p>
     <div class="sf-why" role="radiogroup" aria-label="What's wrong?">${REASONS.map((r, i) => `<label><input type="radio" name="why" value="${i}" required><span>${r}</span></label>`).join("")}</div>
     <label>Anything else? (optional)<textarea maxlength="500" rows="3"></textarea></label>
@@ -43,9 +43,9 @@ export function wireReports(x, box, count) {
     count.textContent = items.length ? items.length : "";
     x.repaint(box, items.map(r => {
       const who = em => `<a href="${x.esc(x.profileHref(em))}">${x.esc(x.nameOf(em, people))}</a>`, k = x.esc(r.id);
-      return `<div class="row sf-report" data-key="${k}"><div class="grow"><b>${x.esc(r.reason)}</b><small>${r.kind === "post" ? "A post by" : r.kind === "listing" ? "A Market listing by" : "The account"} ${who(r.about)}, reported by ${who(r.by)} · ${x.esc(x.fmtWhen(r.createdAt))}</small>
+      return `<div class="row sf-report" data-key="${k}"><div class="grow"><b>${x.esc(r.reason)}</b><small>${r.kind === "post" ? "A post by" : r.kind === "listing" ? "A Market listing by" : r.kind === "feedback" ? "Feedback from" : "The account"} ${who(r.about)}, reported by ${who(r.by)} · ${x.esc(x.fmtWhen(r.createdAt))}</small>
         ${r.text ? `<p class="sf-quote">${x.esc(r.text)}</p>` : ""}${r.note ? `<p>${x.esc(r.note)}</p>` : ""}</div>
-        <div class="sf-acts">${r.kind === "post" ? `<a class="button" href="#/post/${encodeURIComponent(r.target)}"><button type="button" class="small">Open</button></a><button type="button" class="small danger" data-rp="remove" data-id="${k}">Remove post</button>` : r.kind === "listing" ? `<a class="button" href="#/market/${encodeURIComponent(r.target)}"><button type="button" class="small">Open</button></a><button type="button" class="small danger" data-rp="down" data-id="${k}">Take down</button>` : ""}
+        <div class="sf-acts">${r.kind === "post" ? `<a class="button" href="#/post/${encodeURIComponent(r.target)}"><button type="button" class="small">Open</button></a><button type="button" class="small danger" data-rp="remove" data-id="${k}">Remove post</button>` : r.kind === "listing" ? `<a class="button" href="#/market/${encodeURIComponent(r.target)}"><button type="button" class="small">Open</button></a><button type="button" class="small danger" data-rp="down" data-id="${k}">Take down</button>` : r.kind === "feedback" ? `<a class="button" href="#/feedback/${encodeURIComponent(r.target)}"><button type="button" class="small">Open</button></a><button type="button" class="small danger" data-rp="drop" data-id="${k}">Delete</button>` : ""}
         ${r.about === x.email ? "" : `<button type="button" class="small danger" data-rp="ban" data-id="${k}">Ban</button>`}<button type="button" class="small ok" data-rp="done" data-id="${k}">Done</button></div></div>`;
     }).join("") || '<div class="empty">Nothing reported.</div>');
   };
@@ -55,6 +55,7 @@ export function wireReports(x, box, count) {
     x.run(b, async () => {
       if (what === "remove") { await x.removePost(r.target); x.toast("Post removed."); }
       if (what === "down") { try { await x.takeDown(r.target); x.toast("Taken down."); } catch (e) { if (e.code !== "not-found") throw e; x.toast("Its owner already deleted it."); } }
+      if (what === "drop") { await x.dropFeedback(r.target); x.toast("Deleted."); }
       if (what === "ban") { await x.ban(r.about); return x.toast("Banned. They're locked out until you undo it."); }
       /* everyone's report about the same thing goes with it */
       const b2 = x.writeBatch(x.db); items.filter(i => i.kind === r.kind && i.target === r.target).forEach(i => b2.delete(x.doc(x.db, "reports", i.id))); await b2.commit();
@@ -134,6 +135,7 @@ export async function eraseAccount(x, say) {
   for (const s of await mineIn(["notes"], "ownerEmail")) { await wipeUnder(["notes", s.id], ["comments"]); await wipe([s.ref]); }
   for (const s of await all(col("users", me, "singles"))) { note([s]); await wipeUnder(["users", me, "singles", s.id], ["feedback"]); await wipe([s.ref]); }
   say("Removing what you put on the Market…"); await x.eraseMarket(x);
+  say("Removing your feedback and votes…"); await x.eraseFeedback(x);
   say("Removing your projects…");
   for (const p of x.projects) {
     if (p.owner !== me) { await wipe((await mineIn(["projects", p.id, "proposals"], "by")).map(s => s.ref)); await x.leave(p); continue; }
