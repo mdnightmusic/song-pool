@@ -1160,7 +1160,28 @@ service cloud.firestore {
               .hasOnly(["lyrics", "lyricsText", "lyricsUpdatedAt", "lyricsUpdatedBy"])
           && resource.data.authorEmail.lower() == me().lower()
           && resource.data.kind == "song")
+        // v34.14.0: the author can put new sound under their own song post. Only a
+        // file in their own singles folder, and nothing else about the post moves.
+        || (request.resource.data.diff(resource.data).affectedKeys()
+              .hasOnly(["audioUrl", "storagePath", "fileName", "fileType", "fileSize", "coverURL", "made", "dataUrl"])
+          && resource.data.kind == "song"
+          && resource.data.authorEmail.lower() == me().lower()
+          && newSoundOk())
       );
+      function newSoundOk() {
+        let d = request.resource.data;
+        return d.audioUrl is string && d.audioUrl.size() <= 2000
+          && d.audioUrl.matches("https://firebasestorage[.]googleapis[.]com/.*")
+          && d.storagePath is string && d.storagePath.size() <= 600
+          && d.storagePath.split("/").size() == 4
+          && d.storagePath.split("/")[0] == "users" && d.storagePath.split("/")[1] == me()
+          && d.storagePath.split("/")[2] == "singles"
+          && d.fileSize is int && d.fileSize > 0 && d.fileSize <= 50 * 1024 * 1024
+          && d.get("fileName", "") is string && d.get("fileName", "").size() <= 300
+          && d.get("fileType", "") in ["audio/mpeg", "audio/mp3"]
+          && d.get("made", "") in ["", "studio"] && d.get("dataUrl", "") == ""
+          && d.get("coverURL", "") is string && d.get("coverURL", "").size() <= 2000;
+      }
       allow delete: if approved()
         && (resource.data.authorEmail.lower() == me().lower()
             || isAdmin()

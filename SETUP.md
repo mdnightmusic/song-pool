@@ -1,3 +1,7 @@
+## v34.14.0: Swap a single's audio
+
+`single-swap.js` puts new sound under a single and its post. Publish `firestore.rules` before the site: it lets an author change only the audio (and cover) of their own song post, to a file in their own singles folder. The old file goes unless something else still uses it.
+
 ## v34.13.0: Feedback
 
 The board is `#/feedback` (`feedback.js`, `feedback.css`, and `board.js`, which Studio shares). Publish `firestore.rules` before the site: it adds `feedback` and each member's `votes`. Admins set where something is, reply, and put two of the same together from its own page.
