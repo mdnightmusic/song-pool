@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.11.1"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.11.1"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.11.1";
-import { sleeper, lately } from "./listening.js?v=34.11.1"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.11.1"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.11.2"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.11.2"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.11.2";
+import { sleeper, lately } from "./listening.js?v=34.11.2"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.11.2"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -2533,7 +2533,7 @@ function effectiveHandle(u, id) {
 }
 async function assertHandleAvailable(raw) {
   const h = normHandle(raw);
-  if (!h) throw new Error("Pick a handle — lowercase letters, numbers, _ and . (e.g. khaylymcondon).");
+  if (!h) throw new Error("Pick a handle — lowercase letters, numbers, _ and . (e.g. yourname).");
   if (!isValidHandle(h)) throw new Error(`“@${h}” isn't a valid handle. Use 3–30 lowercase letters, numbers, _ or . — no spaces, can't start or end with . or _, and no consecutive dots. Try “${h.replace(/\s+/g, "_")}”.`);
   const me = (myProfile && myProfile.email) || email; /* eslint-disable-line no-redeclare */
   const cur = normHandle((myProfile && myProfile.handle) || handleOf(email));
@@ -4530,7 +4530,7 @@ async function ensureProfile() {
        Only an admin (Admin → Verify accounts) can change `verified`.
        v28: strip `verified` from the WRITE only — never from the in-memory
        profile the UI renders from. Deleting it from `data` before
-       `myProfile = data` meant non-admins (and the khaylym accounts) lost
+       `myProfile = data` meant non-admins (and test accounts) lost
        their tick on their OWN views (pill, profile page, editor, popover)
        while other accounts reading Firestore straight still saw it. */
     const writeData = { ...data };
@@ -5658,8 +5658,15 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.11.1";
+const APP_VERSION = "v34.11.2";
 const WHATS_NEW = [
+{
+  "version": "v34.11.2 - tidier terms and privacy",
+  "date": "29 Dec 2026",
+  "items": [
+    "The terms and privacy pages have simpler contact details. What they promise hasn't changed."
+  ]
+},
 {
   "version": "v34.11.1 - the Market in Studio",
   "date": "29 Dec 2026",
@@ -6504,13 +6511,13 @@ const WHATS_NEW = [
   {
     version: "v29 — Uploads work on every account, not just the owner's", date: "13 Dec 2026",
     items: [
-      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> — non-admin accounts (like khaylym condon) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed — and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require."
+      "<b>Test-account uploads fixed (pfp, banner, songs, covers)</b> — non-admin accounts (like a member's) were getting storage/unauthorized on every upload while the owner account worked. The Storage rules were looking up the allowlist and project docs with the wrong function syntax for Storage, so every check for a non-owner silently failed — and the owner's shortcut needs no lookup, which is why main never saw it. The rules now use the syntax Firebase's Storage docs actually require."
     ]
   },
   {
     version: "v28 — Verified tick shows on your own profile", date: "13 Dec 2026",
     items: [
-      "<b>Your blue tick is back on your own views</b> — a verified non-admin account (like khaylym condon) wasn't seeing its tick on its own profile page, top-right pill, or Edit profile, even though everyone else could see it. Sign-in was stripping the tick out of what the page renders from. Fixed: the tick now survives sign-in everywhere it should — no re-verifying needed."
+      "<b>Your blue tick is back on your own views</b> — a verified non-admin account (like a member's) wasn't seeing its tick on its own profile page, top-right pill, or Edit profile, even though everyone else could see it. Sign-in was stripping the tick out of what the page renders from. Fixed: the tick now survives sign-in everywhere it should — no re-verifying needed."
     ]
   },
   {
