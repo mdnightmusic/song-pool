@@ -444,6 +444,56 @@ service cloud.firestore {
         && request.resource.data.at == request.time && copied();
     }
 
+    // ---- feedback/{id} --------------------------------------------------------
+    // Bugs and features members send in, and vote for. A vote is a note of my own,
+    // users/{me}/votes/{id}, written in the same go as the count: one each.
+    match /feedback/{fid} {
+      function was() { return resource.data; }
+      function now() { return request.resource.data; }
+      function changed() { return now().diff(was()).affectedKeys(); }
+      function myVote() { return /databases/$(database)/documents/users/$(me())/votes/$(fid); }
+      function wordsOk() {
+        let n = now();
+        return n.kind in ["bug", "idea"] && n.app in ["pool", "studio"]
+          && n.title is string && n.title.size() >= 1 && n.title.size() <= 100
+          && n.about is string && n.about.size() <= 1000;
+      }
+      allow read: if approved();
+      allow create: if approved() && wordsOk()
+        && fid.matches("[0-9]{13}-[a-z0-9]{8}")
+        && 9999999999999 - int(fid.split("-")[0]) > request.time.toMillis() - 21600000
+        && 9999999999999 - int(fid.split("-")[0]) < request.time.toMillis() + 21600000
+        && now().keys().hasOnly(["by", "kind", "app", "title", "about", "ver", "votes", "status", "same", "reply", "createdAt", "updatedAt"])
+        && now().by == me() && now().votes == 1 && now().status == "open" && now().same == "" && now().reply == ""
+        && now().ver is string && now().ver.size() <= 60
+        && now().createdAt == request.time && now().updatedAt == request.time
+        && existsAfter(myVote());
+      // One more, or one fewer: only with my own note coming or going.
+      allow update: if approved() && changed().hasOnly(["votes"])
+        && ((now().votes == was().votes + 1 && !exists(myVote()) && existsAfter(myVote()))
+          || (now().votes == was().votes - 1 && exists(myVote()) && !existsAfter(myVote())));
+      // Whoever sent it: its words, until somebody else has voted for them. Or their name, when they leave.
+      allow update: if approved() && was().by == me()
+        && ((was().status == "open" && was().votes <= 1 && wordsOk() && now().updatedAt == request.time
+            && changed().hasOnly(["title", "about", "kind", "app", "updatedAt"]))
+          || (changed().hasOnly(["by"]) && now().by == ""));
+      allow update: if isAdmin() && wordsOk()
+        && changed().hasOnly(["title", "kind", "app", "status", "same", "reply", "updatedAt"])
+        && now().status in ["open", "planned", "doing", "done", "no", "same"]
+        && now().same is string && now().same.size() <= 40 && now().same != fid && (now().status == "same") == (now().same != "")
+        && now().reply is string && now().reply.size() <= 600 && now().updatedAt == request.time;
+      allow delete: if isAdmin() || (approved() && was().by == me() && was().votes <= 1);
+    }
+    match /users/{em}/votes/{fid} {
+      function post() { return /databases/$(database)/documents/feedback/$(fid); }
+      allow read: if approved() && em == me();
+      allow create: if approved() && em == me()
+        && request.resource.data.keys().hasOnly(["at"]) && request.resource.data.at == request.time
+        && getAfter(post()).data.votes == (exists(post()) ? get(post()).data.votes : 0) + 1;
+      allow delete: if approved() && em == me()
+        && (!existsAfter(post()) || getAfter(post()).data.votes == get(post()).data.votes - 1);
+    }
+
     // ---- reports/{me~kind~target} -------------------------------------------
     // One per person per thing. Only admins can read them.
     match /reports/{rid} {
@@ -451,7 +501,7 @@ service cloud.firestore {
       allow create: if approved()
         && request.resource.data.keys().hasOnly(["by", "kind", "target", "about", "reason", "note", "text", "createdAt"])
         && request.resource.data.by == me()
-        && request.resource.data.kind in ["post", "person", "listing"]
+        && request.resource.data.kind in ["post", "person", "listing", "feedback"]
         && request.resource.data.target is string && request.resource.data.target.size() <= 300
         && rid == me() + "~" + request.resource.data.kind + "~" + request.resource.data.target
         && request.resource.data.about is string && request.resource.data.about.size() <= 300
@@ -463,6 +513,8 @@ service cloud.firestore {
             ? exists(/databases/$(database)/documents/posts/$(request.resource.data.target))
             : request.resource.data.kind == "listing"
             ? exists(/databases/$(database)/documents/market/$(request.resource.data.target))
+            : request.resource.data.kind == "feedback"
+            ? exists(/databases/$(database)/documents/feedback/$(request.resource.data.target))
             : exists(/databases/$(database)/documents/users/$(request.resource.data.target)));
       allow update: if false;
     }
