@@ -386,11 +386,24 @@ service cloud.firestore {
         || request.resource.data.lastSeenMs == resource.data.get("lastSeenMs", 0);
     }
 
+    // Studio's Game Mode: the level and badges on a profile have to be the ones
+    // in that person's own game record. Only looked up when they change.
+    function gameShownOk() {
+      let now = request.resource.data.get("game", null);
+      let was = resource == null ? null : resource.data.get("game", null);
+      return now == was || now == null
+        || (now.keys().hasOnly(["level", "badges"]) && now.badges is list && now.badges.size() <= 3
+            && existsAfter(/databases/$(database)/documents/users/$(me())/game/profile)
+            && now.level == getAfter(/databases/$(database)/documents/users/$(me())/game/profile).data.level
+            && getAfter(/databases/$(database)/documents/users/$(me())/game/profile).data.badges.hasAll(now.badges));
+    }
+
     match /users/{em} {
       allow get, list: if approved();
       allow create: if approved() && em == me()
         && request.resource.data.email == me()
         && ownerTagOk()
+        && gameShownOk()
         && request.resource.data.get("verified", false) == false
         && request.resource.data.get("tag", "") == ""
         && request.resource.data.get("handle", "").matches("[a-z0-9_.]{0,30}")
@@ -402,6 +415,7 @@ service cloud.firestore {
       allow update: if approved() && em == me()
         && request.resource.data.email == me()
         && ownerTagOk()
+        && gameShownOk()
         && lastSeenOk()
         && handleChangeOk()
         && handleHeld(resource.data.get("handle", ""))
@@ -420,6 +434,36 @@ service cloud.firestore {
       // v31.7.0: my blocks, mutes and alert settings. Nobody else, admins included.
       match /private/{doc} {
         allow read, write: if approved() && em == me();
+      }
+
+      // Studio's Game Mode. XP only goes up, by 2,000 at most, 20 seconds
+      // apart, and the level has to be the one that much XP gives. Badges and
+      // unlocks are only ever added. "start" says when a weekly run began.
+      match /game/{doc} {
+        function shapeOk() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(["xp", "level", "streak_count", "streak_best", "last_active_date", "xp_today", "xp_today_date", "badges", "unlocked_rewards", "high_scores", "updatedAt"])
+            && d.xp is int && d.level is int && d.level >= 1 && d.level <= 1000
+            && d.xp >= (d.level - 1) * (d.level - 1) * 100 && d.xp < d.level * d.level * 100
+            && d.streak_count is int && d.streak_count >= 0 && d.streak_best is int && d.streak_best >= d.streak_count && d.streak_best <= 20000
+            && d.last_active_date is string && d.last_active_date.matches("([0-9]{4}-[0-9]{2}-[0-9]{2})?")
+            && d.xp_today is int && d.xp_today >= 0 && d.xp_today <= 5000
+            && d.xp_today_date is string && d.xp_today_date.matches("([0-9]{4}-[0-9]{2}-[0-9]{2})?")
+            && d.badges is list && d.badges.size() <= 60 && d.unlocked_rewards is list && d.unlocked_rewards.size() <= 200
+            && d.high_scores is map && d.high_scores.size() <= 200
+            && d.updatedAt == request.time;
+        }
+        allow read, delete: if approved() && em == me() && doc in ["profile", "start"];
+        allow create: if approved() && em == me() && doc == "profile" && shapeOk() && request.resource.data.xp >= 0 && request.resource.data.xp <= 2000;
+        allow update: if approved() && em == me() && doc == "profile" && shapeOk()
+          && request.resource.data.xp >= resource.data.xp && request.resource.data.xp - resource.data.xp <= 2000
+          && request.time >= resource.data.updatedAt + duration.value(20, "s")
+          && request.resource.data.badges.hasAll(resource.data.badges)
+          && request.resource.data.unlocked_rewards.hasAll(resource.data.unlocked_rewards);
+        allow create, update: if approved() && em == me() && doc == "start"
+          && request.resource.data.keys().hasOnly(["week", "at"])
+          && request.resource.data.week is string && request.resource.data.week.size() <= 40
+          && request.resource.data.at == request.time;
       }
 
       // v32.9.0: my library: songs I hearted or kept. Nobody else, admins
@@ -552,6 +596,52 @@ service cloud.firestore {
           && request.resource.data.read == false
           && request.resource.data.createdAt == request.time
           && wantsAlert(em, request.resource.data.type);
+      }
+    }
+
+    // ---- Studio's Game Mode: ghosts and the weekly challenge ------------------
+    // A run is when each note was hit, so somebody else can race it. Only your
+    // best one is kept, and it only ever gets better.
+    function runOk(u, keys) {
+      let d = request.resource.data;
+      return approved() && u == me() && d.keys().hasOnly(keys)
+        && d.score is int && d.score >= 0 && d.score <= 100000000
+        && d.name is string && d.name.size() <= 100
+        && d.rank in ["S", "A", "B", "C"] && d.level in ["easy", "normal", "hard"]
+        && d.ghost is string && d.ghost.size() > 1 && d.ghost.size() <= 60000
+        && d.at == request.time
+        && (resource == null || d.score > resource.data.score);
+    }
+    match /ghosts/{chart}/runs/{u} {
+      allow read: if approved();
+      allow create, update: if chart.size() <= 120 && runOk(u, ["score", "name", "rank", "level", "ghost", "at"]);
+      allow delete: if approved() && (u == me() || isSiteOwner());
+    }
+    match /weekly/{week} {
+      allow read: if approved();
+      allow create, update: if isSiteOwner()
+        && request.resource.data.max is int && request.resource.data.ms is int && request.resource.data.ms > 5000
+        && request.resource.data.opens is timestamp && request.resource.data.closes is timestamp && request.resource.data.closes > request.resource.data.opens;
+      allow delete: if isSiteOwner();
+      // Its notes and its sound, in pieces small enough to keep here.
+      match /beat/{part} {
+        allow read: if approved();
+        allow create, update: if isSiteOwner() && request.resource.data.keys().hasOnly(["data"]) && request.resource.data.data is string;
+        allow delete: if isSiteOwner();
+      }
+      // No more than the chart can give, while it's on, and not sooner after
+      // starting than the song takes to play.
+      match /entries/{u} {
+        allow read: if approved();
+        allow create, update: if runOk(u, ["score", "name", "rank", "level", "ghost", "at"])
+          && request.resource.data.score <= get(/databases/$(database)/documents/weekly/$(week)).data.max
+          && request.resource.data.level == get(/databases/$(database)/documents/weekly/$(week)).data.level
+          && request.time >= get(/databases/$(database)/documents/weekly/$(week)).data.opens
+          && request.time <= get(/databases/$(database)/documents/weekly/$(week)).data.closes
+          && get(/databases/$(database)/documents/users/$(me())/game/start).data.week == week
+          && request.time >= get(/databases/$(database)/documents/users/$(me())/game/start).data.at
+               + duration.value(get(/databases/$(database)/documents/weekly/$(week)).data.ms, "ms");
+        allow delete: if approved() && (u == me() || isSiteOwner());
       }
     }
 

@@ -1,3 +1,7 @@
+## v34.9.0
+
+**Rules:** new firestore.rules, already published on 28 Dec 2026: a game record for each person, runs other people can race, and the weekly challenge. New file: studio-link.js. Deleting an account removes all of it.
+
 ## v34.8.0
 Songs made in Studio carry `made: "studio"` on their song, single and post. It's set when Studio sends one, or when an uploaded MP3 has Studio's name in it (`madeIn` in app.js). No rules changed.
 

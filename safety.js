@@ -144,6 +144,10 @@ export async function eraseAccount(x, say) {
   for (const s of await all(col("users", me, "invites"))) await x.decline(s.id).catch(() => {});
   await x.deleteDoc(at("calls", me)).catch(() => {});
   await wipeUnder(["users", me], ["notifications", "dmReads", "invites", "library", "playlists", "private"]);
+  /* Studio's Game Mode: the level, the runs other people race, and the weekly scores */
+  await wipe(["profile", "start"].map(d => at("users", me, "game", d)));
+  await wipe(["warm-up", "night-shift"].flatMap(c => [1, 2, 3].flatMap(v => ["easy", "normal", "hard"].map(l => at("ghosts", `${c}_${v}_${l}`, "runs", me)))));
+  await wipe((await all(col("weekly"))).map(w => at("weekly", w.id, "entries", me)));
   say("Removing your files and profile…");
   const prof = await x.getDoc(at("users", me)); if (prof.exists()) note([prof]);
   for (const p of files) await x.deleteStored(p);
