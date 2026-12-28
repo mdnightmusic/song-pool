@@ -24,11 +24,11 @@ import {
   getStorage, ref as sref, uploadBytesResumable, getDownloadURL, deleteObject, getBlob
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-storage.js";
 import { firebaseConfig, APP_NAME } from "./firebase-config.js";
-import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.11.0"; /* their songs, in our player */
-import * as queued from "./queue.js?v=34.11.0"; /* what plays next */
-import { wireDrag } from "./drag.js?v=34.11.0";
-import { sleeper, lately } from "./listening.js?v=34.11.0"; /* the sleep timer, and recently played */
-import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.11.0"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
+import { deck as setupDeck, queues, works, loud } from "./deck.js?v=34.11.1"; /* their songs, in our player */
+import * as queued from "./queue.js?v=34.11.1"; /* what plays next */
+import { wireDrag } from "./drag.js?v=34.11.1";
+import { sleeper, lately } from "./listening.js?v=34.11.1"; /* the sleep timer, and recently played */
+import { songIn, shortLinkIn, nameIn, kindOf, embedOf, frameOf, video, plain, setup as setupPlayers } from "./players.js?v=34.11.1"; /* loaded with the app, not with part(): posts draw at once, and a wait here would let the page finish loading before the listeners below are on */
 
 /* v32: offline. Firestore keeps a copy of what you've opened on this device, and holds what you write until
    there's a connection. A save then never "finishes", so nothing may sit waiting on it: these stand in for the
@@ -5658,8 +5658,16 @@ function openSettingsPop(at) {
    auto-shows once per browser per release (localStorage key below the
    version) and stays reopenable from the profile popover. No build step —
    edit this list, bump APP_VERSION + the storage key, ship it. */
-const APP_VERSION = "v34.11.0";
+const APP_VERSION = "v34.11.1";
 const WHATS_NEW = [
+{
+  "version": "v34.11.1 - the Market in Studio",
+  "date": "29 Dec 2026",
+  "items": [
+    "The Market is in Song Pool Studio too: hear free beats, loops and kits there, and drop them straight into your song.",
+    "The page that connects Studio now says everything it uses your account for."
+  ]
+},
 {
   "version": "v34.11.0 - The Market",
   "date": "29 Dec 2026",
